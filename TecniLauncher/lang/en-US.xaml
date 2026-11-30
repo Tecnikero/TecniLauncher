@@ -371,4 +371,13 @@
     <sys:String x:Key="Consent_Control">Data is kept for at most 30 days. You can change your mind at any time in Settings › Privacy and statistics; turning it off requests deletion of your data.</sys:String>
     <sys:String x:Key="Consent_Accept">Accept statistics</sys:String>
     <sys:String x:Key="Consent_Decline">Don't participate</sys:String>
+    <sys:String x:Key="Perfil_Jugar">Play</sys:String>
+    <sys:String x:Key="Perfil_JugarTooltip">Launch this profile</sys:String>
+    <sys:String x:Key="Msg_YaAbriendo">An instance is already launching. Cancel it if you want to open another one.</sys:String>
+    <sys:String x:Key="Settings_VersionMod">Version to install</sys:String>
+    <sys:String x:Key="Settings_VersionModDesc">Which version is installed when you press Install and when updating mods. Stable ones usually cause fewer problems.</sys:String>
+    <sys:String x:Key="Settings_VersionModRelease">Latest stable</sys:String>
+    <sys:String x:Key="Settings_VersionModUltima">Newest</sys:String>
+    <sys:String x:Key="Perfil_Mods">Mods</sys:String>
+    <sys:String x:Key="Perfil_ModsTooltip">View and add mods, shaders and textures for this profile</sys:String>
 </ResourceDictionary>

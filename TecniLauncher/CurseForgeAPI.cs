@@ -312,7 +312,7 @@ namespace TecniLauncher
                     if (string.IsNullOrEmpty(modId) || !vistos.Add(modId)) continue;
 
                     var (candidatas, bloqueadas) = await ObtenerListaVersionesConBloqueo(modId, versionMC, loader);
-                    var elegida = candidatas.FirstOrDefault(v => v.Tipo == "release") ?? candidatas.FirstOrDefault();
+                    var elegida = ModVersion.Elegir(candidatas);
 
                     if (elegida != null) cola.Enqueue(elegida);
                     else

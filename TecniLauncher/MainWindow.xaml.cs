@@ -50,7 +50,7 @@ namespace TecniLauncher
         private bool modoOnline = true;
         private List<Noticia> listaNoticias = new List<Noticia>();
         private int indiceActual = 0;
-        internal const string VERSION_ACTUAL = "1.6.2";
+        internal const string VERSION_ACTUAL = "1.6.3";
         private CancellationTokenSource _ctsLoaderVersiones;
         private readonly Dictionary<string, string> _cacheProyectosLocales = new();
         private readonly Dictionary<string, string> _cacheProyectosLocalesCf = new();
@@ -320,15 +320,28 @@ namespace TecniLauncher
             NavigationHelper.Navegar(VistaPerfiles, VistaJugar, VistaPerfiles, VistaAjustes, VistaMods, vistaTecniClients, VistaModpacks);
         }
         private void MenuMods_Click(object sender, RoutedEventArgs e)
+            => AbrirComplementos(comboPerfilRapido.SelectedItem as Perfil);
+
+        /// <summary>Abre Complementos con ese perfil ya elegido (por defecto, el seleccionado en Jugar).</summary>
+        private void AbrirComplementos(Perfil? perfil)
         {
+            MenuModsBtn.IsChecked = true;
             NavigationHelper.Navegar(VistaMods, VistaJugar, VistaPerfiles,
                                      VistaAjustes, VistaMods, vistaTecniClients, VistaModpacks);
 
             comboPerfilesMods.ItemsSource = null;
             comboPerfilesMods.ItemsSource = Core.Perfiles;
 
-            if (comboPerfilesMods.Items.Count > 0)
+            if (perfil != null && Core.Perfiles.Contains(perfil))
+                comboPerfilesMods.SelectedItem = perfil;
+            else if (comboPerfilesMods.Items.Count > 0)
                 comboPerfilesMods.SelectedIndex = 0;
+        }
+
+        /// <summary>Botón Mods de cada tarjeta en Perfiles.</summary>
+        private void BtnModsPerfil_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is Perfil perfil) AbrirComplementos(perfil);
         }
         private void MenuTecniClients_Click(object sender, RoutedEventArgs e)
         {
@@ -1029,11 +1042,48 @@ namespace TecniLauncher
             listaPerfilesUI.ItemsSource = null;
             listaPerfilesUI.ItemsSource = Core.Perfiles;
 
-            comboPerfilRapido.ItemsSource = null;
-            comboPerfilRapido.ItemsSource = Core.Perfiles;
-            //comboPerfilRapido.DisplayMemberPath = "Nombre";
+            // Se conserva el perfil elegido (o el último guardado): tras cerrar o crashear el juego no salta a otro.
+            string? elegido = (comboPerfilRapido.SelectedItem as Perfil)?.Nombre;
+            if (string.IsNullOrEmpty(elegido)) elegido = Core.UltimoPerfil;
 
-            if (comboPerfilRapido.Items.Count > 0) comboPerfilRapido.SelectedIndex = 0;
+            _refrescandoPerfiles = true;
+            try
+            {
+                comboPerfilRapido.ItemsSource = null;
+                comboPerfilRapido.ItemsSource = Core.Perfiles;
+                var perfil = Core.Perfiles.FirstOrDefault(p => string.Equals(p.Nombre, elegido, StringComparison.OrdinalIgnoreCase));
+                if (perfil != null) comboPerfilRapido.SelectedItem = perfil;
+                else if (comboPerfilRapido.Items.Count > 0) comboPerfilRapido.SelectedIndex = 0;
+            }
+            finally { _refrescandoPerfiles = false; }
+            GuardarPerfilElegido(); // el elegido pudo renombrarse o borrarse
+        }
+        private bool _refrescandoPerfiles;
+        private void ComboPerfilRapido_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_refrescandoPerfiles) GuardarPerfilElegido();
+        }
+        private void GuardarPerfilElegido()
+        {
+            if (comboPerfilRapido.SelectedItem is not Perfil p || p.Nombre == Core.UltimoPerfil) return;
+            Core.UltimoPerfil = p.Nombre;
+            Core.GuardarConfiguracion();
+        }
+        /// <summary>Botón Jugar de cada tarjeta en Perfiles: elige ese perfil, va a Jugar y lo abre.</summary>
+        private void BtnJugarPerfil_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is not Perfil perfil) return;
+            MenuJugarBtn.IsChecked = true;
+            NavigationHelper.Navegar(VistaJugar, VistaJugar, VistaPerfiles, VistaAjustes, VistaMods, vistaTecniClients, VistaModpacks);
+            MostrarPestanaJugar(false);
+            if (_ctsLanzar != null)
+            {
+                // Ya se está abriendo otra: se deja ver la barra con Cancelar en vez de lanzar dos.
+                Aviso(Core.T("Msg_YaAbriendo"));
+                return;
+            }
+            comboPerfilRapido.SelectedItem = perfil;
+            BtnJugar_Click(btnJugar, e);
         }
         private async Task CargarVersionesVanilla()
         {
@@ -2330,7 +2380,7 @@ namespace TecniLauncher
                         var lista = fuente == FuenteContenido.CurseForge
                             ? await CurseForgeAPI.ObtenerListaVersiones(projectId, versionMC, loader)
                             : await ModrinthAPI.ObtenerListaVersiones(projectId, versionMC, loader);
-                        version = lista.FirstOrDefault(v => v.Tipo == "release") ?? lista.FirstOrDefault();
+                        version = ModVersion.Elegir(lista);
 
                         // Si la plataforma elegida no tiene versión compatible, se prueba la otra.
                         if (version == null && tarjeta != null)
@@ -2341,7 +2391,7 @@ namespace TecniLauncher
                                 var otra = fuente == FuenteContenido.CurseForge
                                     ? await ModrinthAPI.ObtenerListaVersiones(otroId, versionMC, loader)
                                     : await CurseForgeAPI.ObtenerListaVersiones(otroId, versionMC, loader);
-                                version = otra.FirstOrDefault(v => v.Tipo == "release") ?? otra.FirstOrDefault();
+                                version = ModVersion.Elegir(otra);
                             }
                         }
 
@@ -3087,6 +3137,7 @@ namespace TecniLauncher
             chkDiscordRpc.IsChecked = Core.DiscordRpcActivado;
             _cargandoFuentePreferida = true;
             comboFuentePreferida.SelectedIndex = Core.FuentePreferidaEnum == FuenteContenido.CurseForge ? 1 : 0;
+            comboVersionMod.SelectedIndex = Core.PreferirUltimaVersion ? 1 : 0;
             _cargandoFuentePreferida = false;
             AplicarVisibilidadConsola();
         }
@@ -3183,6 +3234,13 @@ namespace TecniLauncher
             Core.FuentePreferida = comboFuentePreferida.SelectedIndex == 1 ? "CurseForge" : "Modrinth";
             Core.GuardarConfiguracion();
             AplicarPreferenciaATarjetas();
+        }
+
+        private void ComboVersionMod_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_cargandoFuentePreferida || comboVersionMod == null) return;
+            Core.PreferirUltimaVersion = comboVersionMod.SelectedIndex == 1;
+            Core.GuardarConfiguracion();
         }
 
         private void ChkDiscordRpc_Click(object sender, RoutedEventArgs e)

@@ -253,6 +253,16 @@ namespace TecniLauncher
         public string Fecha { get; set; }
         public string NombreArchivo { get; set; }
         public string UrlDescarga { get; set; }
+        /// <summary>sha1 del archivo principal (solo Modrinth).</summary>
+        public string? Sha1 { get; set; }
+        /// <summary>
+        /// Elige la versión a instalar de una lista ordenada de más nueva a más antigua:
+        /// la última estable (release) por defecto, o la última a secas si el usuario lo prefiere.
+        /// </summary>
+        public static ModVersion? Elegir(IEnumerable<ModVersion> lista) =>
+            Core.PreferirUltimaVersion
+                ? lista.FirstOrDefault()
+                : lista.FirstOrDefault(v => v.Tipo == "release") ?? lista.FirstOrDefault();
         public string ColorTipo => Tipo == "release" ? "#2ecc71" : (Tipo == "beta" ? "#f1c40f" : "#e74c3c");
         public FuenteContenido Fuente { get; set; } = FuenteContenido.Modrinth;
         public bool EsCurseForge => Fuente == FuenteContenido.CurseForge;
@@ -448,6 +458,7 @@ namespace TecniLauncher
                 TipoComplemento.Textura => new[] { "minecraft" },
                 _ => new[] { "iris", "optifine", "canvas", "vanilla" }
             };
+            var revisar = new List<(string Hash, string ProjectId)>();
 
             try
             {
@@ -477,9 +488,29 @@ namespace TecniLauncher
                         if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(nombre) || string.IsNullOrEmpty(sha1)) continue;
                         if (string.Equals(sha1, entrada.Name, StringComparison.OrdinalIgnoreCase)) continue; // ya es la última
 
+                        // Modrinth devuelve la última a secas: si es beta/alpha y el usuario prefiere estables, se busca la última release.
+                        if (!Core.PreferirUltimaVersion && (Str(entrada.Value, "version_type") ?? "release") != "release")
+                        {
+                            if (Str(entrada.Value, "project_id") is string pid) revisar.Add((entrada.Name, pid));
+                            continue;
+                        }
+
                         resultado[entrada.Name] = new ActualizacionArchivo(url, nombre, sha1.ToLowerInvariant(), Str(entrada.Value, "version_number") ?? "");
                     }
                 }
+
+                await Parallel.ForEachAsync(revisar, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (r, _) =>
+                {
+                    var versiones = await ObtenerListaVersiones(r.ProjectId, versionMC, tipo == TipoComplemento.Mod ? loader : null);
+                    var estable = ModVersion.Elegir(versiones);
+                    if (estable == null || estable.Tipo != "release" || string.IsNullOrEmpty(estable.Sha1)) return;
+                    if (string.Equals(estable.Sha1, r.Hash, StringComparison.OrdinalIgnoreCase)) return;
+                    // Si lo instalado es más nuevo que la última estable (p. ej. una beta elegida a mano), no se baja de versión.
+                    int idxActual = versiones.FindIndex(v => string.Equals(v.Sha1, r.Hash, StringComparison.OrdinalIgnoreCase));
+                    if (idxActual >= 0 && idxActual < versiones.IndexOf(estable)) return;
+                    lock (resultado)
+                        resultado[r.Hash] = new ActualizacionArchivo(estable.UrlDescarga, estable.NombreArchivo, estable.Sha1, estable.NombreVersion);
+                });
             }
             catch (Exception ex)
             {
@@ -512,7 +543,8 @@ namespace TecniLauncher
                     Tipo = Str(v, "version_type") ?? "release",
                     Fecha = fechaBonita ?? "",
                     NombreArchivo = Str(archivo, "filename") ?? "",
-                    UrlDescarga = Str(archivo, "url") ?? ""
+                    UrlDescarga = Str(archivo, "url") ?? "",
+                    Sha1 = archivo.TryGetProperty("hashes", out var hsv) ? Str(hsv, "sha1")?.ToLowerInvariant() : null
                 };
                 if (version.NombreArchivo == "" || version.UrlDescarga == "") return null;
 
@@ -627,7 +659,7 @@ namespace TecniLauncher
                     if (elegida == null)
                     {
                         var candidatas = await ObtenerListaVersiones(projectId, versionMC, loader);
-                        elegida = candidatas.FirstOrDefault(v => v.Tipo == "release") ?? candidatas.FirstOrDefault();
+                        elegida = ModVersion.Elegir(candidatas);
                     }
 
                     if (elegida != null) cola.Enqueue(elegida);

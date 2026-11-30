@@ -37,6 +37,10 @@ namespace TecniLauncher
         public static FuenteContenido FuentePreferidaEnum =>
             string.Equals(FuentePreferida, "CurseForge", StringComparison.OrdinalIgnoreCase) ? FuenteContenido.CurseForge : FuenteContenido.Modrinth;
         public static bool ConsolaDepuracionActiva { get; set; } = false;
+        /// <summary>Nombre del último perfil elegido en Jugar (se vuelve a seleccionar al abrir o tras cerrar el juego).</summary>
+        public static string UltimoPerfil { get; set; } = "";
+        /// <summary>false (por defecto): instalar la última versión estable del mod. true: la última, aunque sea beta/alpha.</summary>
+        public static bool PreferirUltimaVersion { get; set; } = false;
         public static string T(string clave, params object[] args)
         {
             string texto = System.Windows.Application.Current?.TryFindResource(clave) as string ?? clave;
@@ -129,7 +133,9 @@ namespace TecniLauncher
                     DiscordRpcActivado,
                     FuentePreferida,
                     ConsolaDepuracionActiva,
-                    UltimasNovedadesVistas
+                    UltimasNovedadesVistas,
+                    UltimoPerfil,
+                    PreferirUltimaVersion
                 };
                 string json = JsonSerializer.Serialize(datos, new JsonSerializerOptions { WriteIndented = true });
                 EscribirAtomico(archivo, json);
@@ -157,6 +163,8 @@ namespace TecniLauncher
                     if (doc.RootElement.TryGetProperty("FuentePreferida", out var fp)) FuentePreferida = fp.GetString() == "CurseForge" ? "CurseForge" : "Modrinth";
                     if (doc.RootElement.TryGetProperty("ConsolaDepuracionActiva", out var cons)) ConsolaDepuracionActiva = cons.GetBoolean();
                     if (doc.RootElement.TryGetProperty("UltimasNovedadesVistas", out var nov)) UltimasNovedadesVistas = nov.GetString() ?? "";
+                    if (doc.RootElement.TryGetProperty("UltimoPerfil", out var up)) UltimoPerfil = up.GetString() ?? "";
+                    if (doc.RootElement.TryGetProperty("PreferirUltimaVersion", out var puv) && puv.ValueKind is JsonValueKind.True or JsonValueKind.False) PreferirUltimaVersion = puv.GetBoolean();
                 }
             }
             catch (Exception exLog) { LogService.Error("No se pudo cargar la configuración (se usan valores por defecto)", exLog); }

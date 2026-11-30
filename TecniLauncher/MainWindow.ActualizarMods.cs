@@ -106,7 +106,7 @@ namespace TecniLauncher
                 try
                 {
                     var versiones = await CurseForgeAPI.ObtenerListaVersiones(ids[h.Huella], versionMc, loader);
-                    var ultima = versiones.FirstOrDefault(v => v.Tipo == "release") ?? versiones.FirstOrDefault();
+                    var ultima = ModVersion.Elegir(versiones);
                     if (ultima == null || string.IsNullOrEmpty(ultima.UrlDescarga) || !ModpacksApi.EsUrlPermitida(ultima.UrlDescarga)) return;
                     if (string.Equals(SinDeshabilitado(h.Archivo.Name), ultima.NombreArchivo, StringComparison.OrdinalIgnoreCase)) return;
                     encontrados.Add(new ActualizacionPendiente(h.Archivo.FullName, SinDeshabilitado(h.Archivo.Name), ultima.UrlDescarga, ultima.NombreArchivo, null, ultima.NombreVersion));

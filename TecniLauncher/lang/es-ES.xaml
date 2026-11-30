@@ -372,4 +372,13 @@
     <sys:String x:Key="Consent_Control">Los datos se guardan como máximo 30 días. Puedes cambiar de opinión cuando quieras en Ajustes › Privacidad y estadísticas; al desactivarlo se pide el borrado de tus datos.</sys:String>
     <sys:String x:Key="Consent_Accept">Aceptar estadísticas</sys:String>
     <sys:String x:Key="Consent_Decline">No participar</sys:String>
+    <sys:String x:Key="Perfil_Jugar">Jugar</sys:String>
+    <sys:String x:Key="Perfil_JugarTooltip">Abrir este perfil</sys:String>
+    <sys:String x:Key="Msg_YaAbriendo">Ya se está abriendo una instancia. Cancélala si quieres abrir otra.</sys:String>
+    <sys:String x:Key="Settings_VersionMod">Versión a instalar</sys:String>
+    <sys:String x:Key="Settings_VersionModDesc">Qué versión se instala al pulsar Instalar y al actualizar mods. Las estables suelen dar menos problemas.</sys:String>
+    <sys:String x:Key="Settings_VersionModRelease">Última estable</sys:String>
+    <sys:String x:Key="Settings_VersionModUltima">La más reciente</sys:String>
+    <sys:String x:Key="Perfil_Mods">Mods</sys:String>
+    <sys:String x:Key="Perfil_ModsTooltip">Ver y añadir mods, shaders y texturas de este perfil</sys:String>
 </ResourceDictionary>
