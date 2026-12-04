@@ -36,6 +36,7 @@ export interface LibraryProfile {
   gameDir: string;
   gameDirStatus: PathStatus;
   memoryMb: number | null;
+  secondsPlayed: number;
   icon: IconView;
   imported: boolean;
 }
@@ -44,7 +45,10 @@ export interface LibraryView {
   folder: string;
   hasData: boolean;
   revision: number;
+  /** En orden de pantalla: el último jugado (si se conoce) primero. */
   profiles: LibraryProfile[];
+  /** Último perfil con el que Minecraft arrancó bien. Hoy siempre `null` (esquema 1). */
+  lastPlayedId: string | null;
 }
 
 export interface LegacyProfile {

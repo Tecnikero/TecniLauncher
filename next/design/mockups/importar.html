@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA · Asistente de importación · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .behind { filter: blur(1px); opacity: .5; }
+  .wiz { width: min(720px, calc(100% - 48px)); max-height: calc(100% - 48px); display: flex; flex-direction: column; }
+  .wiz header { padding: 22px 26px 0; }
+  .wiz h2 { margin: 0; font-size: 19px; }
+  .wiz .sub { color: var(--text-sub); margin-top: 4px; line-height: 1.45; }
+  .steps { display: flex; gap: 6px; margin: 16px 0 0; list-style: none; padding: 0; counter-reset: s; }
+  .steps li { flex: 1; display: flex; gap: 8px; align-items: center; color: var(--text-muted); font-weight: 600; font-size: 12px; padding-bottom: 10px; border-bottom: 2px solid var(--border-soft); counter-increment: s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps li::before { content: counter(s); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-card-alt); font-size: 11px; flex: none; }
+  .steps li.done { color: var(--text-sub); border-color: var(--success); }
+  .steps li.done::before { content: "✓"; background: rgba(34,197,94,.2); color: #4ade80; }
+  .steps li.on { color: var(--text); border-color: var(--accent); }
+  .steps li.on::before { background: var(--accent); color: #fff; }
+  .wiz .body { padding: 18px 26px; overflow: auto; min-height: 0; flex: 1; }
+  .wiz footer { padding: 14px 26px 20px; display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--border-soft); }
+  .wiz footer .info { color: var(--text-sub); font-size: 12px; margin-right: auto; }
+  .prow { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-soft); background: var(--bg-card); }
+  .prow + .prow { margin-top: 6px; }
+  .prow.off { opacity: .6; }
+  .chk { width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--border-strong); flex: none; margin-top: 2px; display: grid; place-items: center; font-size: 12px; font-weight: 900; color: #fff; }
+  .chk.on { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .prow img, .prow .ph-ic { width: 36px; height: 36px; border-radius: 9px; image-rendering: pixelated; flex: none; background: var(--bg-card-alt); display: grid; place-items: center; font-weight: 700; color: var(--text-sub); }
+  .prow .n { font-weight: 600; }
+  .prow .m { color: var(--text-sub); font-size: 12px; margin-top: 2px; }
+  .prow .details { margin-top: 0; }
+  .src { display: flex; gap: 14px; align-items: center; }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .sum div { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 10px; padding: 12px; }
+  .sum b { font-size: 22px; display: block; }
+  .sum span { color: var(--text-sub); font-size: 12px; }
+  ul.plain { margin: 6px 0 0; padding-left: 18px; color: var(--text-sub); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="proposal-bar" style="background:#1d1704">
+  <span>Paso del asistente:</span>
+  <button data-show="origen" data-group="step">1 · Origen</button>
+  <button data-show="perfiles" data-group="step" class="on">2 · Perfiles</button>
+  <button data-show="avisos" data-group="step">3 · Avisos</button>
+  <button data-show="confirmar" data-group="step">4 · Confirmar</button>
+  <button data-show="hecho" data-group="step">Resultado</button>
+</div>
+<div class="stage">
+<div class="window">
+  <main class="main behind" aria-hidden="true">
+    <header class="page-head" style="--c: var(--col-play)"><div class="page-icon"></div><div><h1>Jugar</h1><p>Todavía no tienes perfiles.</p></div></header>
+  </main>
+
+  <div class="overlay">
+    <section class="modal wiz" role="dialog" aria-modal="true" aria-labelledby="wiz-title">
+      <header>
+        <h2 id="wiz-title">Traer tus perfiles de TecniLauncher</h2>
+        <div class="sub">Se copian a KeroLauncher Next. <b style="color:var(--text)">El launcher anterior, tus mundos y tus mods no se modifican.</b></div>
+        <ol class="steps" aria-label="Pasos">
+          <li class="done">Origen</li><li class="on" aria-current="step">Perfiles</li><li>Avisos</li><li>Confirmar</li>
+        </ol>
+        <span class="note">WPF: no existe (su «Importar» es por código)</span><span class="note new">Hoy en Next: vista previa (Fase 2A) + comando kero-import</span>
+      </header>
+
+      <!-- 1 · Origen -->
+      <div class="body" data-panel-group="step" data-panel="origen" hidden>
+        <div class="card src"><img src="assets/kero-logo.png" alt="" style="width:40px;height:40px;border-radius:10px">
+          <div style="flex:1;min-width:0"><div style="font-weight:600">TecniLauncher encontrado</div><div style="color:var(--text-sub);font-size:12px;margin-top:2px">5 perfiles · ajustes del launcher</div>
+          <details class="more"><summary>Ver carpeta</summary><div class="body">C:\Users\Ejemplo\AppData\Roaming\.TecniLauncher</div></details></div>
+          <span class="badge ok">✓ Lista</span></div>
+        <p style="color:var(--text-sub)">¿Está en otro sitio? <span class="btn small">Elegir otra carpeta…</span></p>
+        <div class="notice info"><div><b>Qué no se importa</b>Sesiones, contraseñas y tokens nunca se leen. Tendrás que iniciar sesión de nuevo en Ajustes › Cuenta.</div></div>
+      </div>
+
+      <!-- 2 · Perfiles -->
+      <div class="body" data-panel-group="step" data-panel="perfiles">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><b>Elige qué perfiles traer</b><span style="color:var(--text-sub);font-size:12px;margin-left:auto">4 de 5</span><span class="btn small">Todos</span><span class="btn small">Ninguno</span></div>
+        <div class="prow"><span class="chk on demo-focus">✓</span><img src="assets/icons/icon1.png" alt=""><div style="flex:1;min-width:0"><div class="n">Survival 1.21</div><div class="m">1.21.1 · Vanilla · 2 h 1 min</div></div><span class="badge ok">Listo</span></div>
+        <div class="prow"><span class="chk on">✓</span><img src="assets/icons/icon2.png" alt=""><div style="flex:1;min-width:0"><div class="n">Fabric Mods <span class="badge">último usado</span></div><div class="m">1.20.4 · Fabric 0.15.11 · 12 h 40 min</div></div><span class="badge ok">Listo</span></div>
+        <div class="prow"><span class="chk on">✓</span><span class="ph-ic">P</span><div style="flex:1;min-width:0"><div class="n">Pack Ñandú</div><div class="m">1.20.1 · Forge 47.2.0</div>
+          <details class="more"><summary>1 aviso</summary><div class="body" style="font-family:var(--font)">La carpeta del perfil no existe en este equipo. Se importa igual; podrás elegir otra carpeta después.</div></details></div><span class="badge warn">1 aviso</span></div>
+        <div class="prow"><span class="chk on">✓</span><img src="assets/icons/icon5.png" alt=""><div style="flex:1;min-width:0"><div class="n">Neo</div><div class="m">1.21.1 · NeoForge</div></div><span class="badge ok">Listo</span></div>
+        <div class="prow off"><span class="chk"></span><img src="assets/icons/icon7.png" alt=""><div style="flex:1;min-width:0"><div class="n">Survival técnico con amigos — temporada 3 (servidor privado)</div><div class="m">1.20.1 · Quilt · memoria no válida, se usará la de por defecto</div></div><span class="badge warn">1 aviso</span></div>
+      </div>
+
+      <!-- 3 · Avisos -->
+      <div class="body" data-panel-group="step" data-panel="avisos" hidden>
+        <b>Ajustes</b>
+        <div class="prow" style="margin:8px 0 16px"><span class="chk on">✓</span><div style="flex:1"><div class="n">Traer también los ajustes del launcher</div><div class="m">Nombre sin conexión, idioma, resolución, fuente preferida y Discord.</div>
+          <details class="more"><summary>Ver valores</summary><div class="body" style="font-family:var(--font)">Nombre sin conexión: Ñandú_07 · Idioma: es-ES · Ventana: 1280 × 720 · Fuente: CurseForge · Discord: sí</div></details></div></div>
+        <b>Avisos (3)</b>
+        <div class="notice warn" style="margin-top:8px"><div><b>2 perfiles apuntan a carpetas que no existen</b>Se importan igual. El juego creará la carpeta al jugar o podrás elegir otra.
+          <details class="more"><summary>Ver perfiles y rutas</summary><div class="body">Pack Ñandú → C:\Users\Test\AppData\Roaming\.TecniLauncher\Instances\Pack Ñandú<br>Quilt → C:\Users\Test\AppData\Roaming\.TecniLauncher\Instances\Quilt</div></details></div></div>
+        <div class="notice warn" style="margin-top:8px"><div><b>1 valor de memoria no válido</b>Se usará la memoria por defecto.</div></div>
+        <p style="color:var(--text-sub);margin-top:14px">Entradas que no se pueden leer: <b style="color:var(--text)">2</b> <details class="more" style="display:inline-block;margin:0 0 0 6px"><summary>Ver</summary><div class="body" style="font-family:var(--font)">Entrada n.º 3: no tiene nombre · Entrada n.º 8: no es un perfil</div></details></p>
+      </div>
+
+      <!-- 4 · Confirmar -->
+      <div class="body" data-panel-group="step" data-panel="confirmar" hidden>
+        <div class="sum"><div><b>4</b><span>perfiles nuevos</span></div><div><b>Sí</b><span>ajustes del launcher</span></div><div><b>3</b><span>avisos revisados</span></div></div>
+        <div class="notice info"><div><b>Antes de importar</b>
+          <ul class="plain"><li>Se hace una copia de seguridad de los datos de Next.</li><li>El launcher anterior no se toca: puedes seguir usándolo.</li><li>Los perfiles que ya importaste antes aparecen marcados para que decidas.</li></ul></div></div>
+        <details class="more"><summary>Detalles técnicos</summary><div class="body">Destino: C:\Users\Ejemplo\AppData\Roaming\KeroLauncher Next\state.json<br>Origen: C:\Users\Ejemplo\AppData\Roaming\.TecniLauncher\Data\perfiles.json</div></details>
+      </div>
+
+      <!-- Resultado -->
+      <div class="body" data-panel-group="step" data-panel="hecho" hidden>
+        <div class="notice" style="background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.35)"><div><b style="color:#4ade80">4 perfiles importados</b>Ya aparecen en Jugar. Los ajustes también se aplicaron.</div></div>
+        <div class="notice err" style="margin-top:10px"><div><b>Ejemplo de fallo</b>No se pudo guardar porque otra ventana de KeroLauncher está escribiendo. No se ha cambiado nada; ciérrala e inténtalo de nuevo.
+          <details class="more"><summary>Detalles</summary><div class="body">kero-storage: Locked (state.lock, pid 4120, creado hace 12 s)</div></details></div></div>
+      </div>
+
+      <footer>
+        <span class="info">Puedes volver aquí desde Ajustes › Launcher.</span>
+        <span class="btn ghost">Ahora no</span>
+        <span class="btn">Atrás</span>
+        <span class="btn primary demo-focus">Siguiente</span>
+      </footer>
+    </section>
+  </div>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  kero({ title: "Asistente de importación (primer arranque y Ajustes)", active: "play" });
+  // Ajusta los pasos marcados y el botón final según el panel visible (solo visual).
+  const order = ["origen", "perfiles", "avisos", "confirmar", "hecho"];
+  document.querySelectorAll('[data-group="step"]').forEach((b) => b.addEventListener("click", () => {
+    const i = order.indexOf(b.dataset.show);
+    document.querySelectorAll(".steps li").forEach((li, j) => { li.className = j < i ? "done" : j === i ? "on" : ""; });
+    const next = document.querySelector("footer .primary");
+    next.textContent = i === 3 ? "Importar 4 perfiles" : i === 4 ? "Ir a Jugar" : "Siguiente";
+  }));
+  document.querySelector('[data-show="perfiles"]').click();
+  const s = new URLSearchParams(location.search).get("step");
+  if (s) document.querySelector(`[data-show="${s}"]`)?.click();
+</script>
+</body>
+</html>

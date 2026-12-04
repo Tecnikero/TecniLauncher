@@ -1,23 +1,23 @@
-# KeroLauncher Next · app de escritorio (Fase 2A)
+# KeroLauncher Next · app de escritorio (Fase 2B: estructura visual y Jugar)
 
-Primera interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**, en **modo solo lectura**.
+Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**, en **modo solo lectura**. Sigue el diseño
+aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquetas de `next/design/`.
 
-- **Biblioteca:** elegir una carpeta de datos de Next y ver sus perfiles (versión, loader, carpeta).
-- **Importar perfiles:** elegir la carpeta del launcher antiguo y ver una **vista previa** (perfiles,
-  ajustes compatibles, advertencias, entradas omitidas). Se pueden marcar perfiles, pero no hay
-  botón para aplicar: la importación real sigue siendo el comando `kero-import`.
-- **Ajustes:** pestañas «Launcher» y «Cuenta» que solo informan de lo que llegará más adelante.
+- **Barra lateral:** Jugar y Ajustes activos. Complementos, ModPacks, KeroClient y Amigos se ven
+  pero están deshabilitados y explicados. Por debajo de 1000 px solo muestra iconos.
+- **Jugar:** elegir la carpeta de datos de Next, buscar y seleccionar perfiles (teclado: Ctrl+F,
+  flechas, Inicio/Fin, Esc) y ver el detalle real del perfil (versión, loader, tiempo jugado,
+  memoria, carpeta). El último jugado iría arriba y seleccionado, pero `state.json` (esquema 1) aún
+  no guarda ese dato, así que se selecciona el primero. Cambiar la selección no reordena nada.
+- **Ajustes:** pestañas «Launcher» y «Cuenta» que informan de lo que llegará. Desde «Datos y
+  almacenamiento» se abre la **vista previa de importación** del launcher anterior (solo lectura;
+  la importación real sigue siendo el comando `kero-import`).
 
-No hay botón Jugar, ni inicio de sesión, Amigos, descargas ni actualizaciones.
+Deshabilitado y explicado: JUGAR, crear/editar perfiles, usar código, mods, abrir carpeta,
+compartir, cuentas, instalaciones e importar. No hay datos ficticios ni noticias en la app.
 
-> **Interfaz provisional.** Esta interfaz es una herramienta técnica para probar el núcleo; **no es
-> el diseño final** de KeroLauncher Next y no está aprobada como tal.
->
-> - La versión final tomará como referencia el KeroLauncher WPF actual y conservará su identidad
->   visual.
-> - Antes de ampliar o rediseñar pantallas se revisará la interfaz actual del WPF y se aprobará una
->   propuesta visual.
-> - Hasta entonces no se hacen cambios de diseño en esta app.
+Ventana: mínimo 800 × 520 (D14); si no cabe, el contenido se desplaza. Barra de título nativa por
+ahora; la barra propia de Windows (D11) llega en otra entrega.
 
 Identificador de la app: `online.tecnistudio.kerolauncher.next`.
 
@@ -78,6 +78,7 @@ webview del sistema (WebKitGTK en Linux).
 | `typescript` | 6.0.3 | Tipos. No la 7: `svelte-check` 4.7 solo admite TS 5 y 6 |
 | `svelte-check` | 4.7.9 | Comprobación de tipos de `.svelte` |
 | `@tsconfig/svelte` | 5.0.9 | Configuración base de TypeScript para Svelte |
+| `@types/node` | 24.19.4 | Tipos de `node:test` para las pruebas de `tests/` |
 
 Requisitos del sistema: Rust 1.92 o posterior, Node.js (probado con 24), y el webview de cada
 sistema (Windows: WebView2; Linux: `libwebkit2gtk-4.1-dev` y los paquetes de
@@ -89,6 +90,7 @@ https://tauri.app/start/prerequisites/; macOS: Xcode Command Line Tools).
 cd next/apps/desktop
 npm ci                     # dependencias locales
 npm run check              # svelte-check + comprobación de HTML
+npm test                   # pruebas de src/lib (node --test)
 npm run build              # solo la interfaz (dist/)
 npm run tauri -- dev       # app con recarga en caliente
 npm run tauri -- build --debug --no-bundle   # ejecutable sin instalador
@@ -105,7 +107,7 @@ $d = Join-Path $env:TEMP "kero-ui-demo"
 Copy-Item -Recurse crates\kero-legacy\tests\fixtures\normal "$d\legacy-normal"
 Copy-Item -Recurse crates\kero-legacy\tests\fixtures\messy  "$d\legacy-messy"
 New-Item -ItemType Directory "$d\next-vacia" | Out-Null
-# Biblioteca con datos: importar el fixture con el comando (vista previa y luego --confirm <código>)
+# Datos de Next: importar el fixture con el comando (vista previa y luego --confirm <código>)
 cargo run -q -p kero-import --bin kero-import -- --legacy-root "$d\legacy-normal" --dest "$d\next-datos" --all-profiles --settings
 ```
 

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA · Complementos · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Estructura del WPF actual (VistaMods). Cambios: contraste, ventana pequeña y teclado. */
+  .tgt { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
+  .tgt .fld { flex: 1; min-width: 0; }
+  .lab { display: block; color: var(--text-sub); font-size: 12px; font-weight: 600; margin: 0 0 6px 2px; }
+  .tgt .input { height: 42px; font-weight: 600; }
+  .tgt .input img { width: 24px; height: 24px; border-radius: 6px; image-rendering: pixelated; }
+  .chip { height: 42px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-soft); white-space: nowrap; }
+  .chip span { color: var(--text-sub); font-size: 12px; }
+  .chip b.v { color: var(--col-play); } .chip b.l { color: var(--col-profiles); }
+  .sbar { display: flex; gap: 10px; margin-bottom: 8px; }
+  .sbar .input { flex: 1; height: 44px; }
+  .sbar .btn { height: 44px; min-width: 130px; font-weight: 700; }
+  .tabrow { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border-soft); }
+  .tabrow .tabs { border: 0; }
+  .tabrow .tabs button { background: none; border: 0; font: inherit; font-weight: 600; color: var(--text-sub); padding: 8px 2px 10px; border-bottom: 2px solid transparent; cursor: pointer; }
+  .tabrow .tabs button.on { color: var(--text); border-color: var(--col-mods); }
+  .tabrow .seg { margin-bottom: 6px; }
+  .tabrow .seg button { background: none; border: 0; font: inherit; font-weight: 600; color: var(--text-sub); padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .tabrow .seg button.on { background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+  .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; margin: 12px 0 10px; }
+  .filters .input { height: 36px; }
+  .filters .reset { width: 36px; height: 36px; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 10px; padding-bottom: 6px; }
+  .item { background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; min-height: 196px; }
+  .item:hover, .item:focus-within { border-color: rgba(160,124,255,.55); background: #1a1c22; }
+  .item.rec { border-color: rgba(245,165,36,.45); }
+  .item.done { border-color: rgba(34,197,94,.38); }
+  .item .top { display: flex; gap: 12px; }
+  .item .ic, .irow .ic { width: 48px; height: 48px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 18px; flex: none; }
+  .item .hd { min-width: 0; flex: 1; }
+  .item h3 { margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .by { color: var(--text-sub); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { display: flex; align-items: center; flex-wrap: wrap; row-gap: 3px; margin-top: 5px; min-width: 0; }
+  .src { width: 13px; height: 13px; margin-right: 5px; fill: var(--col-modrinth); flex: none; }
+  .src.cf { width: 14px; height: 14px; margin-right: 7px; fill: var(--col-curseforge); }
+  .dl { width: 11px; height: 11px; margin-right: 4px; fill: none; stroke: var(--text-sub); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .meta .n { color: var(--text-sub); font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .recb { margin-left: 8px; background: rgba(245,165,36,.15); color: var(--warning); font-size: 10px; padding: 1px 5px; }
+  .item p { margin: 10px 0 0; color: var(--text-sub); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .item .act { margin-top: auto; padding-top: 8px; display: flex; gap: 8px; }
+  /* Instalar: WPF usa texto blanco sobre #A07CFF (3,1:1). Propuesta: texto oscuro (6,1:1). */
+  .inst { flex: 1; height: 34px; border: 0; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; background: var(--col-mods); color: #14100a; cursor: pointer; }
+  .inst.ok { background: #15803d; color: #fff; cursor: default; }           /* WPF #1F9D55 + blanco = 3,5:1 → 5,0:1 */
+  .inst.busy { background: #2e3442; color: #c5c9d0; cursor: progress; }
+  .more-btn { width: 38px; height: 34px; border: 0; border-radius: 9px; background: var(--bg-card-alt); color: var(--text); font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; }
+  .more-btn:hover { background: var(--bg-hover); }
+  .ihead { display: flex; align-items: center; justify-content: space-between; margin: 12px 4px 10px 2px; }
+  .ihead span { color: var(--text-sub); font-size: 12px; font-weight: 600; }
+  .irow { display: flex; align-items: center; gap: 14px; background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 14px; margin-bottom: 6px; }
+  .irow .ic { width: 40px; height: 40px; border-radius: 9px; font-size: 16px; }
+  .irow .info { flex: 1; min-width: 0; }
+  .irow .t { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .irow .d { display: flex; align-items: center; margin-top: 3px; color: var(--text-sub); font-size: 11px; min-width: 0; }
+  .irow .d span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .irow.off .ic, .irow.off .info { opacity: .55; }   /* WPF 0,45: el texto quedaba por debajo de 4,5:1 */
+  .irow .switch { border: 0; cursor: pointer; }
+  .vmodal { width: 600px; max-width: calc(100% - 40px); max-height: calc(100% - 40px); padding: 26px; display: flex; flex-direction: column; }
+  .vmodal h2 { margin: 0; font-size: 20px; }
+  .vmodal .sub { color: var(--text-sub); margin-top: 4px; }
+  .vlist { margin-top: 14px; overflow: auto; min-height: 0; flex: 1; }
+  .vrow { display: flex; align-items: center; gap: 12px; background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 10px; padding: 12px 14px; margin: 0 4px 6px 0; }
+  .vrow .vi { flex: 1; min-width: 0; }
+  .vrow .t { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vrow .d { display: flex; align-items: center; gap: 8px; margin-top: 5px; color: var(--text-sub); font-size: 12px; }
+  .vrow .d .src { margin: 0; width: 15px; height: 15px; }
+  .vmodal .close { margin-top: 14px; height: 40px; }
+  .kbd { color: var(--text-sub); font-size: 11px; }
+
+  /* Ventana mínima: el perfil y sus datos pasan a una sola línea compacta; filtros en 2 columnas; tarjetas más estrechas. */
+  .window.small .main { padding: 40px 22px 18px; }
+  .window.small .page-head { margin-bottom: 10px; }
+  .window.small .tgt .lab { display: none; }
+  .window.small .tgt .input, .window.small .chip { height: 36px; }
+  .window.small .chip { padding: 0 10px; }
+  .window.small .sbar .input, .window.small .sbar .btn { height: 38px; }
+  .window.small .sbar .btn { min-width: 0; }
+  .window.small .filters { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; margin: 10px 0 8px; }
+  .window.small .filters .lab { display: none; }
+  .window.small .grid { grid-template-columns: repeat(auto-fill, minmax(222px, 1fr)); gap: 8px; }
+  .window.small .item { min-height: 176px; padding: 12px; }
+  .window.small .item .ic { width: 40px; height: 40px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="lg-mr" viewBox="0 0 24 24"><path d="M12.252.004a11.78 11.768 0 0 0-8.92 3.73 11 10.999 0 0 0-2.17 3.11 11.37 11.359 0 0 0-1.16 5.169c0 1.42.17 2.5.6 3.77.24.759.77 1.899 1.17 2.529a12.3 12.298 0 0 0 8.85 5.639c.44.05 2.54.07 2.76.02.2-.04.22.1-.26-1.7l-.36-1.37-1.01-.06a8.5 8.489 0 0 1-5.18-1.8 5.34 5.34 0 0 1-1.3-1.26c0-.05.34-.28.74-.5a37.572 37.545 0 0 1 2.88-1.629c.03 0 .5.45 1.06.98l1 .97 2.07-.43 2.06-.43 1.47-1.47c.8-.8 1.48-1.5 1.48-1.52 0-.09-.42-1.63-.46-1.7-.04-.06-.2-.03-1.02.18-.53.13-1.2.3-1.45.4l-.48.15-.53.53-.53.53-.93.1-.93.07-.52-.5a2.7 2.7 0 0 1-.96-1.7l-.13-.6.43-.57c.68-.9.68-.9 1.46-1.1.4-.1.65-.2.83-.33.13-.099.65-.579 1.14-1.069l.9-.9-.7-.7-.7-.7-1.95.54c-1.07.3-1.96.53-1.97.53-.03 0-2.23 2.48-2.63 2.97l-.29.35.28 1.03c.16.56.3 1.16.31 1.34l.03.3-.34.23c-.37.23-2.22 1.3-2.84 1.63-.36.2-.37.2-.44.1-.08-.1-.23-.6-.32-1.03-.18-.86-.17-2.75.02-3.73a8.84 8.839 0 0 1 7.9-6.93c.43-.03.77-.08.78-.1.06-.17.5-2.999.47-3.039-.01-.02-.1-.02-.2-.03Zm3.68.67c-.2 0-.3.1-.37.38-.06.23-.46 2.42-.46 2.52 0 .04.1.11.22.16a8.51 8.499 0 0 1 2.99 2 8.38 8.379 0 0 1 2.16 3.449 6.9 6.9 0 0 1 .4 2.8c0 1.07 0 1.27-.1 1.73a9.37 9.369 0 0 1-1.76 3.769c-.32.4-.98 1.06-1.37 1.38-.38.32-1.54 1.1-1.7 1.14-.1.03-.1.06-.07.26.03.18.64 2.56.7 2.78l.06.06a12.07 12.058 0 0 0 7.27-9.4c.13-.77.13-2.58 0-3.4a11.96 11.948 0 0 0-5.73-8.578c-.7-.42-2.05-1.06-2.25-1.06Z"/></symbol>
+  <symbol id="lg-cf" viewBox="0 0 24 24"><path d="M18.326 9.2145S23.2261 8.4418 24 6.1882h-7.5066V4.4H0l2.0318 2.3576V9.173s5.1267-.2665 7.1098 1.2372c2.7146 2.516-3.053 5.917-3.053 5.917L5.0995 19.6c1.5465-1.4726 4.494-3.3775 9.8983-3.2857-2.0565.65-4.1245 1.6651-5.7344 3.2857h10.9248l-1.0288-3.2726s-7.918-4.6688-.8336-7.1127z"/></symbol>
+</svg>
+<div class="proposal-bar" style="background:#1d1704">
+  <span>Vista:</span>
+  <button data-show="browse" data-group="view" class="on">Explorar</button>
+  <button data-show="installed" data-group="view">Instalados</button>
+  <button data-show="versions" data-group="ov">Abrir «Versiones» (⋯)</button>
+</div>
+<div class="stage">
+<div class="window">
+  <main class="main">
+    <header class="page-head" style="--c: var(--col-mods)">
+      <div class="page-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></div>
+      <div><h1 data-t="c.title">Tienda de complementos</h1></div>
+      <span class="note">Igual que el WPF: misma organización y orden</span><span class="note next">Hoy en Next: nada</span>
+    </header>
+
+    <!-- Perfil objetivo + versión y loader (WPF: comboPerfilesMods, txtModVersion, badgeLoader) -->
+    <div class="tgt">
+      <div class="fld"><label class="lab" data-t="c.target">Perfil objetivo</label>
+        <div class="input select" tabindex="0" role="combobox" aria-expanded="false" aria-label="Perfil objetivo"><img src="assets/icons/icon2.png" alt="">Fabric Mods</div></div>
+      <div class="chip"><span data-t="c.version">Versión</span><b class="v">1.20.4</b></div>
+      <div class="chip"><span>Loader</span><b class="l">Fabric</b></div>
+    </div>
+
+    <!-- Buscador + Buscar (WPF: txtBuscadorMods, Mods_BtnSearch) -->
+    <div class="sbar" role="search">
+      <div class="input" tabindex="0" role="textbox" aria-label="Buscar complementos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l4 4"/></svg><span class="ph" data-t="c.ph">Buscar (ej: Sodium)...</span></div>
+      <button class="btn tinted" style="--c: var(--col-mods)" data-t="c.search">🔍 Buscar</button>
+    </div>
+
+    <!-- Pestañas Explorar / Instalados + tipo Mods / Texturas / Shaders -->
+    <div class="tabrow">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="on" aria-selected="true" data-show="browse" data-group="view" data-t="c.browse">☁️ Explorar</button>
+        <button role="tab" aria-selected="false" data-show="installed" data-group="view" data-t="c.installedTab">📂 Instalados</button>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Tipo de complemento">
+        <button role="radio" aria-checked="true" class="on" style="--c: var(--col-mods)" data-t="c.mods">🧩 Mods</button>
+        <button role="radio" aria-checked="false" style="--c: var(--col-textures)" data-t="c.tex">🎨 Texturas</button>
+        <button role="radio" aria-checked="false" style="--c: var(--warning)" data-t="c.shaders">✨ Shaders</button>
+      </div>
+    </div>
+
+    <!-- EXPLORAR -->
+    <div data-panel-group="view" data-panel="browse" style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="filters">
+        <div><label class="lab" data-t="c.cat">Categoría</label><div class="input select" tabindex="0" role="combobox" aria-label="Categoría" data-t="c.all">Todas</div></div>
+        <div><label class="lab" data-t="c.mcv">Versión de Minecraft</label><div class="input select" tabindex="0" role="combobox" aria-label="Versión de Minecraft">1.20.4</div></div>
+        <div><label class="lab">Loader</label><div class="input select" tabindex="0" role="combobox" aria-label="Loader">Fabric</div></div>
+        <button class="btn reset" aria-label="Volver a los valores del perfil" title="Volver a los valores del perfil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
+      </div>
+      <div class="scroll">
+      <div class="grid">
+        <article class="item rec done">
+          <div class="top"><div class="ic" style="background:#1f3b2c;color:#5fd08f" aria-hidden="true">S</div><div class="hd"><h3 title="Sodium">Sodium</h3><div class="by">CaffeineMC</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">48,2 M</span><span class="badge recb" data-t="c.rec">⭐ Recomendado</span></div></div></div>
+          <p>Motor de renderizado moderno que mejora mucho los FPS sin cambiar el aspecto del juego.</p>
+          <div class="act"><button class="inst ok" disabled data-t="c.installed">✔ Instalado</button><button class="more-btn" aria-label="Versiones de Sodium" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item rec">
+          <div class="top"><div class="ic" style="background:#2b2346;color:#b79bff" aria-hidden="true">I</div><div class="hd"><h3 title="Iris Shaders">Iris Shaders</h3><div class="by">coderbot</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">21,4 M</span><span class="badge recb" data-t="c.rec">⭐ Recomendado</span></div></div></div>
+          <p>Carga packs de shaders y funciona junto a Sodium.</p>
+          <div class="act"><button class="inst demo-focus" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de Iris Shaders" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#16323a;color:#38bdf8" aria-hidden="true">L</div><div class="hd"><h3 title="Lithium">Lithium</h3><div class="by">CaffeineMC</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">30,1 M</span></div></div></div>
+          <p>Optimiza la lógica del mundo y del servidor sin cambiar mecánicas.</p>
+          <div class="act"><button class="inst busy" disabled aria-busy="true"><span data-t="c.installing">⏳ Instalando…</span></button><button class="more-btn" aria-label="Versiones de Lithium" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#3b2a1a;color:#f0915f" aria-hidden="true">J</div><div class="hd"><h3 title="JourneyMap">JourneyMap</h3><div class="by">techbrew</div><div class="meta"><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">290 M</span></div></div></div>
+          <p>Mapa en tiempo real del mundo mientras exploras, con puntos de ruta y minimapa.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de JourneyMap" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#3a1c2c;color:#f472b6" aria-hidden="true">M</div><div class="hd"><h3 title="Mod Menu">Mod Menu</h3><div class="by">Prospector</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">60,3 M</span></div></div></div>
+          <p>Lista de mods dentro del juego con acceso rápido a su configuración.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de Mod Menu" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#2a2e36;color:#c5c9d0" aria-hidden="true">E</div><div class="hd"><h3 title="Entity Culling">Entity Culling</h3><div class="by">tr7zw</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">25,7 M</span></div></div></div>
+          <p>No dibuja entidades que no se ven. Útil en granjas y bases grandes.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de Entity Culling" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#1d2d45;color:#7aa2ff" aria-hidden="true">A</div><div class="hd"><h3 title="AppleSkin">AppleSkin</h3><div class="by">squeek502</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">52,9 M</span></div></div></div>
+          <p>Muestra en la barra de hambre cuánto alimenta cada comida y la saturación.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de AppleSkin" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#33301a;color:#e5d36a" aria-hidden="true">C</div><div class="hd"><h3 title="Continuity">Continuity</h3><div class="by">Pepper_Bell</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">9,8 M</span></div></div></div>
+          <p>Texturas conectadas para cristal, estanterías y otros bloques.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de Continuity" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+        <article class="item">
+          <div class="top"><div class="ic" style="background:#2c1f3d;color:#c99bff" aria-hidden="true">Z</div><div class="hd"><h3 title="Zoomify">Zoomify</h3><div class="by">isXander</div><div class="meta"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="n">14,5 M</span></div></div></div>
+          <p>Zoom configurable con transiciones suaves, al estilo de OptiFine.</p>
+          <div class="act"><button class="inst" data-t="c.install">📥 Instalar</button><button class="more-btn" aria-label="Versiones de Zoomify" title="Versiones" data-show="versions" data-group="ov">⋯</button></div>
+        </article>
+      </div>
+      </div>
+      <div><span class="note">Teclado: Tab recorre perfil → buscador → Buscar → pestañas → tipo → filtros → tarjetas. Flechas dentro de pestañas y tipo. Intro en el buscador busca. Esc cierra «Versiones».</span></div>
+    </div>
+
+    <!-- INSTALADOS (WPF: txtContadorInstalados, btnActualizarMods, listaModsInstaladosGestor) -->
+    <div data-panel-group="view" data-panel="installed" hidden style="flex-direction:column;min-height:0;flex:1">
+      <div class="ihead"><span data-t="c.count">4 activos · 2 desactivados</span><button class="btn small" data-t="c.updates">Buscar actualizaciones</button></div>
+      <div class="scroll">
+        <div class="irow"><div class="ic" style="background:#1f3b2c;color:#5fd08f" aria-hidden="true">S</div><div class="info"><div class="t">Sodium</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><span>0.5.8 · sodium-fabric-0.5.8+mc1.20.4.jar</span></div></div><button class="switch on" role="switch" aria-checked="true" aria-label="Activar o desactivar Sodium" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+        <div class="irow"><div class="ic" style="background:#3a1c2c;color:#f472b6" aria-hidden="true">M</div><div class="info"><div class="t">Mod Menu</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><span>9.0.0 · modmenu-9.0.0.jar</span></div></div><button class="switch on" role="switch" aria-checked="true" aria-label="Activar o desactivar Mod Menu" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+        <div class="irow"><div class="ic" style="background:#16323a;color:#38bdf8" aria-hidden="true">L</div><div class="info"><div class="t">Lithium</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span>0.12.1 · lithium-fabric-mc1.20.4-0.12.1.jar</span></div></div><button class="switch on" role="switch" aria-checked="true" aria-label="Activar o desactivar Lithium" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+        <div class="irow"><div class="ic" style="background:#2a2e36;color:#c5c9d0" aria-hidden="true">F</div><div class="info"><div class="t">Fabric API</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><span>0.97.0 · fabric-api-0.97.0+1.20.4.jar</span></div></div><button class="switch on" role="switch" aria-checked="true" aria-label="Activar o desactivar Fabric API" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+        <div class="irow off"><div class="ic" style="background:#1d2d45;color:#7aa2ff" aria-hidden="true">A</div><div class="info"><div class="t">AppleSkin</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><svg class="src cf" role="img" aria-label="Disponible en CurseForge"><title>Disponible en CurseForge</title><use href="#lg-cf"/></svg><span>2.5.1 · appleskin-fabric-mc1.20.3-2.5.1.jar</span></div></div><button class="switch" role="switch" aria-checked="false" aria-label="Activar o desactivar AppleSkin" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+        <div class="irow off"><div class="ic" style="background:#2a2e36;color:#c5c9d0" aria-hidden="true">?</div><div class="info"><div class="t">mod-desconocido.jar</div><div class="d"><span>Archivo local · no está en Modrinth ni en CurseForge</span></div></div><button class="switch" role="switch" aria-checked="false" aria-label="Activar o desactivar mod-desconocido.jar" title="Activar o desactivar"></button><button class="btn small danger" data-t="c.delete">Eliminar</button></div>
+      </div>
+    </div>
+
+    <!-- Versiones disponibles (WPF: OverlayVersiones) -->
+    <div data-panel-group="ov" data-panel="none"></div>
+    <div class="overlay" data-panel-group="ov" data-panel="versions" hidden role="dialog" aria-modal="true" aria-labelledby="vtitle">
+      <div class="modal vmodal">
+        <h2 id="vtitle">Iris Shaders</h2>
+        <div class="sub" data-t="c.vsub">Selecciona una versión compatible para instalar</div>
+        <div style="margin-top:14px"><span class="seg" role="tablist"><span class="on" style="--c: var(--col-modrinth)"><svg class="src" style="width:13px;height:13px;margin-right:6px;vertical-align:-2px"><use href="#lg-mr"/></svg>Modrinth</span><span style="--c: var(--col-curseforge)"><svg class="src cf" style="vertical-align:-2px;margin-right:6px"><use href="#lg-cf"/></svg>CurseForge</span></span>
+          <span class="note">WPF: estas pestañas solo salen si el mod está en las dos fuentes</span></div>
+        <div class="vlist">
+          <div class="vrow"><div class="vi"><div class="t">iris-mc1.20.4-1.7.0.jar</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span class="badge ok">Release</span><span>12/03/2026</span></div></div><button class="btn small" data-t="c.install">📥 Instalar</button></div>
+          <div class="vrow"><div class="vi"><div class="t">iris-mc1.20.4-1.6.17.jar</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span class="badge ok">Release</span><span>28/01/2026</span></div></div><button class="btn small" data-t="c.install">📥 Instalar</button></div>
+          <div class="vrow"><div class="vi"><div class="t">iris-mc1.20.4-1.7.0-beta.2.jar</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span class="badge warn">Beta</span><span>02/03/2026</span></div></div><button class="btn small" data-t="c.install">📥 Instalar</button></div>
+          <div class="vrow"><div class="vi"><div class="t">iris-mc1.20.4-1.6.11.jar</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span class="badge ok">Release</span><span>19/12/2025</span></div></div><button class="btn small" data-t="c.install">📥 Instalar</button></div>
+          <div class="vrow"><div class="vi"><div class="t">iris-mc1.20.4-1.6.4.jar</div><div class="d"><svg class="src" role="img" aria-label="Disponible en Modrinth"><title>Disponible en Modrinth</title><use href="#lg-mr"/></svg><span class="badge ok">Release</span><span>07/11/2025</span></div></div><button class="btn small" data-t="c.install">📥 Instalar</button></div>
+        </div>
+        <button class="btn close" data-show="none" data-group="ov" data-t="c.close">Cerrar</button>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  Object.assign(KERO_T.es, { "c.title": "Tienda de complementos", "c.target": "Perfil objetivo", "c.version": "Versión", "c.ph": "Buscar (ej: Sodium)...", "c.search": "🔍 Buscar", "c.browse": "☁️ Explorar", "c.installedTab": "📂 Instalados", "c.mods": "🧩 Mods", "c.tex": "🎨 Texturas", "c.shaders": "✨ Shaders", "c.cat": "Categoría", "c.all": "Todas", "c.mcv": "Versión de Minecraft", "c.install": "📥 Instalar", "c.installed": "✔ Instalado", "c.installing": "⏳ Instalando…", "c.rec": "⭐ Recomendado", "c.count": "4 activos · 2 desactivados", "c.updates": "Buscar actualizaciones", "c.delete": "Eliminar", "c.vsub": "Selecciona una versión compatible para instalar", "c.close": "Cerrar" });
+  Object.assign(KERO_T.en, { "c.title": "Add-ons store", "c.target": "Target profile", "c.version": "Version", "c.ph": "Search (e.g. Sodium)...", "c.search": "🔍 Search", "c.browse": "☁️ Browse", "c.installedTab": "📂 Installed", "c.mods": "🧩 Mods", "c.tex": "🎨 Resource Packs", "c.shaders": "✨ Shaders", "c.cat": "Category", "c.all": "All", "c.mcv": "Minecraft version", "c.install": "📥 Install", "c.installed": "✔ Installed", "c.installing": "⏳ Installing…", "c.rec": "⭐ Recommended", "c.count": "4 enabled · 2 disabled", "c.updates": "Check for updates", "c.delete": "Delete", "c.vsub": "Select a compatible version to install", "c.close": "Close" });
+  Object.assign(KERO_T.pt, { "c.title": "Loja de complementos", "c.target": "Perfil alvo", "c.version": "Versão", "c.ph": "Buscar (ex: Sodium)...", "c.search": "🔍 Buscar", "c.browse": "☁️ Explorar", "c.installedTab": "📂 Instalados", "c.mods": "🧩 Mods", "c.tex": "🎨 Texturas", "c.shaders": "✨ Shaders", "c.cat": "Categoria", "c.all": "Todas", "c.mcv": "Versão do Minecraft", "c.install": "📥 Instalar", "c.installed": "✔ Instalado", "c.installing": "⏳ Instalando…", "c.rec": "⭐ Recomendado", "c.count": "4 ativos · 2 desativados", "c.updates": "Buscar atualizações", "c.delete": "Excluir", "c.vsub": "Selecione uma versão compatível para instalar", "c.close": "Fechar" });
+  kero({ title: "Complementos", active: "addons" });
+  // Paneles flex: el atributo hidden ya los oculta; al mostrarlos recuperan su display.
+  document.querySelectorAll('[data-panel-group="view"]').forEach(p => { p.style.display = "flex"; });
+</script>
+</body>
+</html>

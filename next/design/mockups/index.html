@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA VISUAL · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 24px; line-height: 1.55; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .lead { color: var(--text-sub); }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 22px; }
+  .list a { display: block; padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-soft); color: var(--text); text-decoration: none; }
+  .list a:hover { border-color: var(--accent); }
+  .list b { display: block; margin-bottom: 4px; }
+  .list span { color: var(--text-sub); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="proposal-bar" role="note"><strong>PROPUESTA VISUAL · NO ES LA APP</strong><span>Maquetas estáticas con datos ficticios. Sin red, cuentas, instalaciones ni escritura de datos.</span></div>
+<div class="wrap">
+  <h1>KeroLauncher Next · propuesta visual</h1>
+  <p class="lead">Basada en la identidad del launcher WPF actual. Pendiente de aprobación: nada de esto está implementado. El documento completo está en <code>next/docs/ui-design-proposal.md</code>.</p>
+  <p class="lead">En cada maqueta, la barra superior permite cambiar idioma (es / en / pt), probar la ventana mínima (900 × 600), ver qué existe hoy («Notas») y el foco de teclado.</p>
+  <div class="list">
+    <a href="jugar.html"><b>Jugar · aprobado</b><span>Último perfil jugado arriba y seleccionado. Inicio diario: elegir perfil y jugar. Estados listo, preparando y error.</span></a>
+    <a href="complementos.html"><b>Complementos · aprobado</b><span>Igual que el WPF actual: perfil objetivo, Buscar, Explorar/Instalados, Mods/Texturas/Shaders, filtros y tarjetas con fuentes.</span></a>
+    <a href="modpacks.html"><b>ModPacks · aprobado</b><span>Sección propia, como en el WPF: búsqueda, tarjetas y detalle con versión e instalación.</span></a>
+    <a href="ajustes-launcher.html"><b>Ajustes · Launcher</b><span>Opciones del WPF reagrupadas e importación.</span></a>
+    <a href="ajustes-cuenta.html"><b>Ajustes · Cuenta</b><span>Microsoft, TecniStudio, sin conexión, skin y Amigos (próximamente).</span></a>
+    <a href="importar.html"><b>Asistente de importación</b><span>Origen, selección, avisos, confirmación y resultado.</span></a>
+  </div>
+</div>
+</body>
+</html>

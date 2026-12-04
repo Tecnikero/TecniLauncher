@@ -5,6 +5,9 @@
   import StatePanel from "../components/StatePanel.svelte";
   import ProfileIcon from "../components/ProfileIcon.svelte";
   import PathBadge from "../components/PathBadge.svelte";
+  import Icon from "../components/Icon.svelte";
+
+  let { onBack }: { onBack?: () => void } = $props();
 
   let view = $state<Load<LegacyPreviewView>>({ kind: "idle" });
   let chosen = $state(false);
@@ -54,10 +57,14 @@
 </script>
 
 <section class="page">
+  {#if onBack}
+    <button class="ghost back" onclick={onBack}><Icon name="back" />Ajustes</button>
+  {/if}
   <header class="page-header">
+    <div class="page-icon import"><Icon name="import" size={20} /></div>
     <div>
-      <h1>Importar perfiles</h1>
-      <p class="dim">Qué se podría traer del launcher antiguo (TecniLauncher WPF).</p>
+      <h1>Importar desde TecniLauncher</h1>
+      <p class="dim">Vista previa de lo que se podría traer del launcher anterior.</p>
     </div>
     <div class="actions">
       {#if chosen}
@@ -124,7 +131,7 @@
                 <span class="info">
                   <span class="name">
                     {p.name}
-                    {#if data.lastProfile === p.name}<span class="badge neutral">último usado</span>{/if}
+                    {#if data.lastProfile === p.name}<span class="badge neutral">último jugado</span>{/if}
                   </span>
                   <span class="dim">
                     Minecraft {p.minecraftVersion || "(sin versión)"} · {p.loader}{p.loaderVersion
@@ -191,6 +198,12 @@
 </section>
 
 <style>
+  .back {
+    align-self: flex-start;
+    margin: -8px 0 -6px -10px;
+    padding: 0 10px;
+  }
+
   .preview-banner {
     border: 1px solid rgba(245, 165, 36, 0.45);
     background: var(--warning-dim);

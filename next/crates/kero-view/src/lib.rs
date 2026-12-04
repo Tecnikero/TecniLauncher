@@ -108,7 +108,15 @@ pub struct LibraryView {
     /// `false` si la carpeta no tiene `state.json` todavía.
     pub has_data: bool,
     pub revision: u64,
+    /// Perfiles en el orden en que se muestran: el último jugado (si se conoce) va primero y el
+    /// resto conserva el orden guardado. Cambiar la selección en la interfaz no altera este orden.
     pub profiles: Vec<LibraryProfile>,
+    /// ID del último perfil con el que Minecraft arrancó correctamente.
+    ///
+    /// El esquema 1 de `state.json` todavía no guarda este dato (Next aún no lanza el juego), así
+    /// que hoy siempre es `None` y la interfaz selecciona el primer perfil. Cuando exista, solo se
+    /// actualizará al arrancar Minecraft correctamente, nunca al seleccionar un perfil.
+    pub last_played_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -122,6 +130,8 @@ pub struct LibraryProfile {
     pub game_dir: String,
     pub game_dir_status: PathStatus,
     pub memory_mb: Option<u32>,
+    /// Tiempo jugado guardado (importado del WPF o registrado por Next).
+    pub seconds_played: u64,
     pub icon: IconView,
     /// Importado del launcher WPF.
     pub imported: bool,
@@ -131,13 +141,28 @@ pub struct LibraryProfile {
 pub fn library_view(folder: &Path) -> Result<LibraryView, ViewError> {
     let folder = existing_folder(folder)?;
     let loaded = load(&folder).map_err(store_error)?;
-    let profiles = loaded.state.profiles.iter().map(library_profile).collect();
+    let mut profiles: Vec<LibraryProfile> =
+        loaded.state.profiles.iter().map(library_profile).collect();
+    // El esquema 1 no guarda el último perfil jugado (ver `LibraryView::last_played_id`).
+    let last_played_id: Option<String> = None;
+    let last_played_id = last_played_first(&mut profiles, last_played_id.as_deref());
     Ok(LibraryView {
         folder: folder.display().to_string(),
         has_data: loaded.existed,
         revision: loaded.state.revision,
         profiles,
+        last_played_id,
     })
+}
+
+/// Pone primero el perfil `last` y deja el resto en su orden. Devuelve `last` solo si existe en
+/// la lista (un ID de un perfil borrado se ignora).
+pub fn last_played_first(profiles: &mut Vec<LibraryProfile>, last: Option<&str>) -> Option<String> {
+    let last = last?;
+    let pos = profiles.iter().position(|p| p.id == last)?;
+    let p = profiles.remove(pos);
+    profiles.insert(0, p);
+    Some(last.to_owned())
 }
 
 fn library_profile(p: &StoredProfile) -> LibraryProfile {
@@ -150,6 +175,7 @@ fn library_profile(p: &StoredProfile) -> LibraryProfile {
         game_dir: p.game_dir.path.clone(),
         game_dir_status: PathStatus::of(check_game_dir(&p.game_dir_path())),
         memory_mb: p.memory_mb,
+        seconds_played: p.seconds_played,
         icon: match &p.icon {
             StoredIcon::Builtin(n) => IconView::Builtin { index: *n },
             StoredIcon::Url(_) => IconView::Remote,
@@ -345,5 +371,55 @@ fn existing_folder(folder: &Path) -> Result<PathBuf, ViewError> {
             ErrorCode::Io,
             format!("{}: {e}", resolved.display()),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(id: &str) -> LibraryProfile {
+        LibraryProfile {
+            id: id.into(),
+            name: id.into(),
+            minecraft_version: "1.20.4".into(),
+            loader: "Fabric".into(),
+            loader_version: None,
+            game_dir: String::new(),
+            game_dir_status: PathStatus {
+                group: "pending",
+                label: String::new(),
+            },
+            memory_mb: None,
+            seconds_played: 0,
+            icon: IconView::Default,
+            imported: false,
+        }
+    }
+
+    fn ids(v: &[LibraryProfile]) -> Vec<&str> {
+        v.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn last_played_goes_first_and_the_rest_keep_their_order() {
+        let mut v = vec![p("a"), p("b"), p("c"), p("d")];
+        assert_eq!(last_played_first(&mut v, Some("c")), Some("c".into()));
+        assert_eq!(ids(&v), ["c", "a", "b", "d"]);
+    }
+
+    #[test]
+    fn unknown_or_missing_last_played_keeps_the_order() {
+        let mut v = vec![p("a"), p("b")];
+        assert_eq!(last_played_first(&mut v, None), None);
+        assert_eq!(last_played_first(&mut v, Some("borrado")), None);
+        assert_eq!(ids(&v), ["a", "b"]);
+    }
+
+    #[test]
+    fn last_played_already_first_is_unchanged() {
+        let mut v = vec![p("a"), p("b")];
+        assert_eq!(last_played_first(&mut v, Some("a")), Some("a".into()));
+        assert_eq!(ids(&v), ["a", "b"]);
     }
 }

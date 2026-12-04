@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA · Ajustes: Launcher · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .settings { max-width: 820px; }
+  .settings .card { margin-bottom: 20px; }
+  .res { display: flex; align-items: center; gap: 8px; }
+  .res .input { width: 72px; justify-content: center; height: 34px; }
+  .stabs { margin-bottom: 18px; }
+  .stabs a { color: inherit; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+<div class="window">
+  <main class="main">
+    <header class="page-head" style="--c: var(--col-settings)">
+      <div class="page-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h7M15 18h5M15 4v4M9 10v4M13 16v4"/></svg></div>
+      <div><h1 data-t="nav.settings">Ajustes</h1></div>
+    </header>
+    <div class="tabs stabs" style="--c: var(--accent)">
+      <span class="on demo-focus" data-t="st.launcher">Launcher</span>
+      <a href="ajustes-cuenta.html"><span data-t="st.account">Cuenta</span></a>
+    </div>
+
+    <div class="scroll"><div class="settings">
+      <div class="section-label" style="--c:#5b8cff" data-t="st.lang">Idioma</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.lang.t">Idioma del launcher</div><div class="d" data-t="st.lang.d">Se aplica al momento, sin reiniciar.</div></div><span class="input select" style="width:210px" data-t="st.lang.v">Español</span></div>
+      </div>
+
+      <div class="section-label" style="--c:#a07cff" data-t="st.game">Juego</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.res.t">Resolución de la ventana</div><div class="d" data-t="st.res.d">Tamaño con el que se abre Minecraft.</div></div><div class="res"><span class="input">854</span>×<span class="input">480</span></div></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.fs.t">Pantalla completa</div><div class="d" data-t="st.fs.d">Ignora la resolución y ocupa toda la pantalla.</div></div><span class="switch"></span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.hide.t">Ocultar el launcher al jugar</div><div class="d" data-t="st.hide.d">Vuelve a aparecer al cerrar el juego.</div></div><span class="switch on"></span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.snap.t">Mostrar snapshots</div><div class="d" data-t="st.snap.d">Permite elegir versiones experimentales y betas.</div></div><span class="switch"></span></div>
+      </div>
+
+      <div class="section-label" style="--c:#a07cff" data-t="st.content">Contenido</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.src.t">Fuente preferida</div><div class="d" data-t="st.src.d">Dónde se busca primero en Complementos y ModPacks.</div></div><span class="input select" style="width:170px">Modrinth</span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.ver.t">Versión de los mods</div><div class="d" data-t="st.ver.d">Estable evita versiones beta al instalar y actualizar.</div></div><span class="input select" style="width:170px">Estable</span></div>
+      </div>
+
+      <div class="section-label" style="--c:#2ec4b6" data-t="st.data">Datos y almacenamiento</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.folder.t">Carpeta de datos</div><div class="d" data-t="st.folder.d">Perfiles, ajustes y copias de seguridad de KeroLauncher Next.</div>
+          <details class="more"><summary data-t="st.path">Ver ruta</summary><div class="body">C:\Users\Ejemplo\AppData\Roaming\KeroLauncher Next</div></details></div>
+          <span class="btn" data-t="st.open">Abrir</span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.import.t">Importar desde TecniLauncher</div><div class="d" data-t="st.import.d">Trae perfiles y ajustes del launcher anterior. Primero verás una vista previa; el launcher anterior no se modifica.</div></div>
+          <a class="btn tinted" style="--c: var(--col-profiles)" href="importar.html" data-t="st.import.b">Abrir asistente</a></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.cache.t">Limpiar caché</div><div class="d" data-t="st.cache.d">Elimina instaladores antiguos, registros grandes y archivos temporales. Tus mundos, mods y perfiles no se tocan.</div><div class="d" style="color:var(--accent);font-weight:600">1,2 GB</div></div><span class="btn" data-t="st.cache.b">Limpiar</span></div>
+      </div>
+
+      <div class="section-label" style="--c:#7c87f5" data-t="st.int">Integraciones y privacidad</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.rpc.t">Estado en Discord</div><div class="d" data-t="st.rpc.d">Muestra en Discord a qué estás jugando.</div></div><span class="switch on"></span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.an.t">Estadísticas anónimas</div><div class="d" data-t="st.an.d">Ayudan a mejorar el launcher. Nunca incluyen tu cuenta, tus mundos ni tus archivos.</div><details class="more"><summary data-t="st.an.more">Qué se envía</summary><div class="body" style="font-family:var(--font)">Versión del launcher, sistema operativo y errores. Política de privacidad en tecnistudio.online.</div></details></div><span class="switch"></span></div>
+      </div>
+
+      <div class="section-label" style="--c:#22c55e" data-t="st.adv">Avanzado</div>
+      <div class="card">
+        <div class="row"><div class="txt"><div class="t" data-t="st.dbg.t">Consola de depuración</div><div class="d" data-t="st.dbg.d">Añade una pestaña «Consola» en Jugar con el registro del juego.</div></div><span class="switch"></span></div>
+        <div class="row"><div class="txt"><div class="t" data-t="st.upd.t">Actualizaciones</div><div class="d" data-t="st.upd.d">KeroLauncher Next 0.1.0 · actualizaciones firmadas.</div></div><span class="btn" data-t="st.upd.b">Buscar ahora</span></div>
+      </div>
+      <p style="text-align:center;color:var(--text-muted);font-size:12px">KeroLauncher Next · TecniStudio</p>
+    </div></div>
+  </main>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  Object.assign(KERO_T.es, { "st.launcher": "Launcher", "st.account": "Cuenta", "st.lang.v": "Español", "st.lang": "Idioma", "st.lang.t": "Idioma del launcher", "st.lang.d": "Se aplica al momento, sin reiniciar.", "st.game": "Juego", "st.res.t": "Resolución de la ventana", "st.res.d": "Tamaño con el que se abre Minecraft.", "st.fs.t": "Pantalla completa", "st.fs.d": "Ignora la resolución y ocupa toda la pantalla.", "st.hide.t": "Ocultar el launcher al jugar", "st.hide.d": "Vuelve a aparecer al cerrar el juego.", "st.snap.t": "Mostrar snapshots", "st.snap.d": "Permite elegir versiones experimentales y betas.", "st.content": "Contenido", "st.src.t": "Fuente preferida", "st.src.d": "Dónde se busca primero en Complementos y ModPacks.", "st.ver.t": "Versión de los mods", "st.ver.d": "Estable evita versiones beta al instalar y actualizar.", "st.data": "Datos y almacenamiento", "st.folder.t": "Carpeta de datos", "st.folder.d": "Perfiles, ajustes y copias de seguridad de KeroLauncher Next.", "st.path": "Ver ruta", "st.open": "Abrir", "st.import.t": "Importar desde TecniLauncher", "st.import.d": "Trae perfiles y ajustes del launcher anterior. Primero verás una vista previa; el launcher anterior no se modifica.", "st.import.b": "Abrir asistente", "st.cache.t": "Limpiar caché", "st.cache.d": "Elimina instaladores antiguos, registros grandes y archivos temporales. Tus mundos, mods y perfiles no se tocan.", "st.cache.b": "Limpiar", "st.int": "Integraciones y privacidad", "st.rpc.t": "Estado en Discord", "st.rpc.d": "Muestra en Discord a qué estás jugando.", "st.an.t": "Estadísticas anónimas", "st.an.d": "Ayudan a mejorar el launcher. Nunca incluyen tu cuenta, tus mundos ni tus archivos.", "st.an.more": "Qué se envía", "st.adv": "Avanzado", "st.dbg.t": "Consola de depuración", "st.dbg.d": "Añade una pestaña «Consola» en Jugar con el registro del juego.", "st.upd.t": "Actualizaciones", "st.upd.d": "KeroLauncher Next 0.1.0 · actualizaciones firmadas.", "st.upd.b": "Buscar ahora" });
+  Object.assign(KERO_T.en, { "st.launcher": "Launcher", "st.account": "Account", "st.lang.v": "English", "st.lang": "Language", "st.lang.t": "Launcher language", "st.lang.d": "Applied right away, no restart needed.", "st.game": "Game", "st.res.t": "Window resolution", "st.res.d": "Size Minecraft opens with.", "st.fs.t": "Fullscreen", "st.fs.d": "Ignores the resolution and fills the whole screen.", "st.hide.t": "Hide the launcher while playing", "st.hide.d": "It comes back when the game closes.", "st.snap.t": "Show snapshots", "st.snap.d": "Allows selecting experimental and beta versions.", "st.content": "Content", "st.src.t": "Preferred source", "st.src.d": "Where Add-ons and ModPacks search first.", "st.ver.t": "Mod version", "st.ver.d": "Stable avoids beta versions when installing and updating.", "st.data": "Data and storage", "st.folder.t": "Data folder", "st.folder.d": "Profiles, settings and backups of KeroLauncher Next.", "st.path": "Show path", "st.open": "Open", "st.import.t": "Import from TecniLauncher", "st.import.d": "Brings profiles and settings from the previous launcher. You will see a preview first; the previous launcher is not modified.", "st.import.b": "Open wizard", "st.cache.t": "Clear cache", "st.cache.d": "Removes old installers, heavy logs and temporary files. Your worlds, mods and profiles are not touched.", "st.cache.b": "Clear", "st.int": "Integrations and privacy", "st.rpc.t": "Discord status", "st.rpc.d": "Shows on Discord what you are playing.", "st.an.t": "Anonymous statistics", "st.an.d": "They help improve the launcher. They never include your account, your worlds or your files.", "st.an.more": "What is sent", "st.adv": "Advanced", "st.dbg.t": "Debug console", "st.dbg.d": "Adds a “Console” tab in Play with the game log.", "st.upd.t": "Updates", "st.upd.d": "KeroLauncher Next 0.1.0 · signed updates.", "st.upd.b": "Check now" });
+  Object.assign(KERO_T.pt, { "st.launcher": "Launcher", "st.account": "Conta", "st.lang.v": "Português (Brasil)", "st.lang": "Idioma", "st.lang.t": "Idioma do launcher", "st.lang.d": "Aplicado na hora, sem reiniciar.", "st.game": "Jogo", "st.res.t": "Resolução da janela", "st.res.d": "Tamanho com que o Minecraft é aberto.", "st.fs.t": "Tela cheia", "st.fs.d": "Ignora a resolução e ocupa a tela inteira.", "st.hide.t": "Ocultar o launcher ao jogar", "st.hide.d": "Ele volta a aparecer quando o jogo é fechado.", "st.snap.t": "Mostrar snapshots", "st.snap.d": "Permite selecionar versões experimentais e betas.", "st.content": "Conteúdo", "st.src.t": "Fonte preferida", "st.src.d": "Onde Complementos e ModPacks procuram primeiro.", "st.ver.t": "Versão dos mods", "st.ver.d": "Estável evita versões beta ao instalar e atualizar.", "st.data": "Dados e armazenamento", "st.folder.t": "Pasta de dados", "st.folder.d": "Perfis, configurações e cópias de segurança do KeroLauncher Next.", "st.path": "Ver caminho", "st.open": "Abrir", "st.import.t": "Importar do TecniLauncher", "st.import.d": "Traz perfis e configurações do launcher anterior. Primeiro você verá uma prévia; o launcher anterior não é modificado.", "st.import.b": "Abrir assistente", "st.cache.t": "Limpar cache", "st.cache.d": "Remove instaladores antigos, logs pesados e arquivos temporários. Seus mundos, mods e perfis não são afetados.", "st.cache.b": "Limpar", "st.int": "Integrações e privacidade", "st.rpc.t": "Status no Discord", "st.rpc.d": "Mostra no Discord o que você está jogando.", "st.an.t": "Estatísticas anônimas", "st.an.d": "Ajudam a melhorar o launcher. Nunca incluem sua conta, seus mundos ou seus arquivos.", "st.an.more": "O que é enviado", "st.adv": "Avançado", "st.dbg.t": "Console de depuração", "st.dbg.d": "Adiciona uma aba «Console» em Jogar com o log do jogo.", "st.upd.t": "Atualizações", "st.upd.d": "KeroLauncher Next 0.1.0 · atualizações assinadas.", "st.upd.b": "Verificar agora" });
+  kero({ title: "Ajustes · Launcher", active: "settings" });
+</script>
+</body>
+</html>

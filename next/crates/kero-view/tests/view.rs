@@ -112,11 +112,20 @@ fn library_lists_profiles_without_writing() {
         "incompatible"
     };
     assert_eq!(neo.game_dir_status.group, expected);
+    // Tiempo jugado real del almacén; el último jugado aún no se guarda (esquema 1).
+    assert!(v.profiles.iter().any(|p| p.seconds_played > 0));
+    assert_eq!(v.last_played_id, None);
 
     // Sin URLs de iconos hacia la interfaz.
     let json = serde_json::to_string(&v).unwrap();
     assert!(!json.contains("https://"), "{json}");
-    for key in ["\"minecraftVersion\"", "\"gameDirStatus\"", "\"hasData\""] {
+    for key in [
+        "\"minecraftVersion\"",
+        "\"gameDirStatus\"",
+        "\"hasData\"",
+        "\"secondsPlayed\"",
+        "\"lastPlayedId\"",
+    ] {
         assert!(json.contains(key), "falta {key}");
     }
     // Nada nuevo: ni bloqueo, ni temporales, ni copias.

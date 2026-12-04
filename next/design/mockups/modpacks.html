@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA · ModPacks · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Estructura del WPF actual (VistaModpacks). Cambios: contraste, ventana pequeña y teclado. */
+  .srow { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .srow .seg button { background: none; border: 0; font: inherit; font-weight: 600; color: var(--text-sub); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  .srow .seg button.on { background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+  .sbar { display: flex; gap: 10px; margin-bottom: 14px; }
+  .sbar .input { flex: 1; height: 44px; }
+  .sbar .btn { height: 44px; width: 130px; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding-bottom: 6px; }
+  .pk { display: flex; gap: 14px; background: var(--bg-card); border: 1px solid var(--border-soft); border-radius: 12px; padding: 14px; min-height: 158px; }
+  .pk:hover, .pk:focus-within { border-color: rgba(46,196,182,.55); background: #1a1c22; }
+  .pk .ic { width: 62px; height: 62px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 22px; flex: none; }
+  .pk .bd { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+  .pk h3 { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pk .by { color: var(--text-sub); font-size: 12px; margin-top: 2px; }
+  .pk p { margin: 8px 0 10px; color: var(--text-sub); font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .pk .btn { margin-top: auto; align-self: flex-start; }
+  .back { align-self: flex-start; margin-bottom: 12px; }
+  .dhead { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .dhead .ic { width: 80px; height: 80px; border-radius: 16px; display: grid; place-items: center; font-weight: 800; font-size: 30px; background: #1d3a36; color: #2ec4b6; flex: none; }
+  .dhead .tt { flex: 1; min-width: 200px; }
+  .dhead h2 { margin: 0; font-size: 22px; }
+  .dhead .by { color: var(--text-sub); margin-top: 4px; }
+  .dhead .ctl { display: flex; gap: 10px; align-items: flex-end; }
+  .dhead .ctl .input { width: 170px; height: 44px; }
+  .dhead .ctl .btn { height: 44px; min-width: 130px; font-weight: 700; }
+  .lab { display: block; color: var(--text-sub); font-size: 12px; font-weight: 600; margin: 0 0 6px 2px; }
+  .prog { margin-top: 16px; }
+  .prog .s { display: flex; justify-content: space-between; color: var(--text-sub); font-size: 12px; margin-bottom: 6px; }
+  .prog .progress i { background: var(--col-modpacks); }
+  .desc { margin-top: 14px; overflow: auto; min-height: 0; flex: 1; line-height: 1.6; color: #c9ced6; }
+  .desc h3 { margin: 0 0 6px; font-size: 15px; color: var(--text); }
+  .desc p { margin: 0 0 12px; }
+  .desc ul { margin: 0 0 12px; padding-left: 20px; }
+  .window.small .main { padding: 40px 22px 18px; }
+  .window.small .grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+  .window.small .pk { min-height: 140px; padding: 12px; gap: 12px; }
+  .window.small .pk .ic { width: 48px; height: 48px; font-size: 18px; }
+  .window.small .pk p { -webkit-line-clamp: 2; }
+  .window.small .sbar .input, .window.small .sbar .btn { height: 38px; }
+  .window.small .dhead .ic { width: 60px; height: 60px; font-size: 22px; }
+</style>
+</head>
+<body>
+<div class="proposal-bar" style="background:#1d1704">
+  <span>Vista:</span>
+  <button data-show="list" data-group="mp" class="on">Búsqueda</button>
+  <button data-show="detail" data-group="mp">Detalle</button>
+  <button data-show="installing" data-group="mp">Instalando</button>
+</div>
+<div class="stage">
+<div class="window">
+  <main class="main">
+    <!-- BÚSQUEDA (WPF: PanelBusquedaModpacks) -->
+    <div data-panel-group="mp" data-panel="list" style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <header class="page-head" style="--c: var(--col-modpacks)">
+        <div class="page-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></div>
+        <div><h1 data-t="m.title">Explorar modpacks</h1><p data-t="m.sub">Busca e instala paquetes de mods completos desde Modrinth o CurseForge</p></div>
+        <span class="note">Igual que el WPF: sección propia en la barra lateral</span><span class="note next">Hoy en Next: nada</span>
+      </header>
+      <div class="srow">
+        <div class="seg" role="radiogroup" aria-label="Fuente">
+          <button role="radio" aria-checked="true" class="on" style="--c: var(--col-modrinth)">Modrinth</button>
+          <button role="radio" aria-checked="false" style="--c: var(--col-curseforge)">CurseForge</button>
+        </div>
+        <span class="note">WPF: en ModPacks la fuente se elige aquí (no cambia)</span>
+      </div>
+      <div class="sbar" role="search">
+        <div class="input" tabindex="0" role="textbox" aria-label="Buscar modpacks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l4 4"/></svg><span class="ph" data-t="m.ph">Buscar modpacks…</span></div>
+        <button class="btn tinted" style="--c: var(--col-modpacks)" data-t="m.search">Buscar</button>
+      </div>
+      <div class="scroll"><div class="grid">
+        <article class="pk">
+          <div class="ic" style="background:#1d3a36;color:#2ec4b6" aria-hidden="true">F</div>
+          <div class="bd"><h3 title="Fabulously Optimized">Fabulously Optimized</h3><div class="by">robotkoer</div><p>Rendimiento y gráficos mejorados sin cambiar la jugabilidad. Ideal para equipos modestos.</p>
+            <button class="btn small demo-focus" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+        <article class="pk">
+          <div class="ic" style="background:#2b2346;color:#b79bff" aria-hidden="true">A</div>
+          <div class="bd"><h3 title="All of Fabric 7">All of Fabric 7</h3><div class="by">Deadlydiamond98</div><p>Más de 300 mods de Fabric con tecnología, magia y exploración para jugar largo tiempo.</p>
+            <button class="btn small" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+        <article class="pk">
+          <div class="ic" style="background:#3b2a1a;color:#f0915f" aria-hidden="true">C</div>
+          <div class="bd"><h3 title="Cobblemon Official Pack">Cobblemon Official Pack</h3><div class="by">Cobblemon</div><p>Pack oficial con Cobblemon y mods de calidad de vida probados juntos.</p>
+            <button class="btn small" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+        <article class="pk">
+          <div class="ic" style="background:#16323a;color:#38bdf8" aria-hidden="true">B</div>
+          <div class="bd"><h3 title="Better Adventures+">Better Adventures+</h3><div class="by">BAdventures</div><p>Aventura con nuevas estructuras, mazmorras y jefes, manteniendo el estilo vanilla.</p>
+            <button class="btn small" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+        <article class="pk">
+          <div class="ic" style="background:#33301a;color:#e5d36a" aria-hidden="true">S</div>
+          <div class="bd"><h3 title="Simply Optimized">Simply Optimized</h3><div class="by">Hexeption</div><p>Solo mods de rendimiento. Pensado para servidores y partidas con amigos.</p>
+            <button class="btn small" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+        <article class="pk">
+          <div class="ic" style="background:#3a1c2c;color:#f472b6" aria-hidden="true">P</div>
+          <div class="bd"><h3 title="Prominence II">Prominence II</h3><div class="by">Elic</div><p>RPG con clases, jefes y una historia larga en un mundo renovado.</p>
+            <button class="btn small" data-show="detail" data-group="mp" data-t="m.details">Ver detalles</button></div>
+        </article>
+      </div></div>
+    </div>
+
+    <!-- DETALLE (WPF: PanelDetalleModpack) -->
+    <div data-panel-group="mp" data-panel="detail" hidden style="flex-direction:column;min-height:0;flex:1">
+      <button class="btn ghost back demo-focus" data-show="list" data-group="mp" data-t="m.back">← Volver a la búsqueda</button>
+      <div class="card" style="display:flex;flex-direction:column;min-height:0;flex:1">
+        <div class="dhead">
+          <div class="ic" aria-hidden="true">F</div>
+          <div class="tt"><h2>Fabulously Optimized</h2><div class="by" data-t="m.by">Por robotkoer</div></div>
+          <div class="ctl">
+            <div><label class="lab" data-t="m.ver">Versión</label><div class="input select" tabindex="0" role="combobox" aria-label="Versión del modpack">6.1.0 · 1.20.4</div></div>
+            <button class="btn primary" data-t="m.install">Instalar</button>
+          </div>
+        </div>
+        <div class="desc">
+          <span class="note">WPF: la descripción usa un WebView. Propuesta: mismo contenido, colores del launcher</span>
+          <h3>Rendimiento sin complicaciones</h3>
+          <p>Fabulously Optimized reúne mods de rendimiento y de gráficos que funcionan juntos. Mejora los FPS y añade opciones de vídeo sin cambiar la jugabilidad.</p>
+          <ul><li>Sodium, Lithium y Entity Culling para más FPS.</li><li>Iris para usar shaders si quieres.</li><li>Zoom, tiempo de carga menor y mejores menús.</li></ul>
+          <p>Al instalar se crea un perfil nuevo con este nombre. Después lo eliges en Jugar.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- DETALLE · instalando (WPF: PanelProgresoDescarga, Txt_DescargandoModpackZip) -->
+    <div data-panel-group="mp" data-panel="installing" hidden style="flex-direction:column;min-height:0;flex:1">
+      <button class="btn ghost back" data-show="list" data-group="mp" data-t="m.back">← Volver a la búsqueda</button>
+      <div class="card">
+        <div class="dhead">
+          <div class="ic" aria-hidden="true">F</div>
+          <div class="tt"><h2>Fabulously Optimized</h2><div class="by" data-t="m.by">Por robotkoer</div></div>
+          <div class="ctl">
+            <div><label class="lab" data-t="m.ver">Versión</label><div class="input select" aria-disabled="true" style="opacity:.6">6.1.0 · 1.20.4</div></div>
+            <button class="btn primary" disabled data-t="m.installingBtn">Instalando…</button>
+          </div>
+        </div>
+        <div class="prog" role="status">
+          <div class="s"><span data-t="m.dl">Descargando modpack... 58%</span><span>87 de 150 archivos</span></div>
+          <div class="progress" role="progressbar" aria-valuenow="58" aria-valuemin="0" aria-valuemax="100"><i style="width:58%"></i></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  Object.assign(KERO_T.es, { "m.title": "Explorar modpacks", "m.sub": "Busca e instala paquetes de mods completos desde Modrinth o CurseForge", "m.ph": "Buscar modpacks…", "m.search": "Buscar", "m.details": "Ver detalles", "m.back": "← Volver a la búsqueda", "m.by": "Por robotkoer", "m.ver": "Versión", "m.install": "Instalar", "m.installingBtn": "Instalando…", "m.dl": "Descargando modpack... 58%" });
+  Object.assign(KERO_T.en, { "m.title": "Explore modpacks", "m.sub": "Search and install complete mod packs from Modrinth or CurseForge", "m.ph": "Search modpacks…", "m.search": "Search", "m.details": "View details", "m.back": "← Back to search", "m.by": "By robotkoer", "m.ver": "Version", "m.install": "Install", "m.installingBtn": "Installing…", "m.dl": "Downloading modpack... 58%" });
+  Object.assign(KERO_T.pt, { "m.title": "Explorar modpacks", "m.sub": "Pesquise e instale pacotes de mods completos do Modrinth ou do CurseForge", "m.ph": "Buscar modpacks…", "m.search": "Buscar", "m.details": "Ver detalhes", "m.back": "← Voltar à busca", "m.by": "Por robotkoer", "m.ver": "Versão", "m.install": "Instalar", "m.installingBtn": "Instalando…", "m.dl": "Baixando modpack... 58%" });
+  kero({ title: "ModPacks", active: "modpacks" });
+  document.querySelectorAll('[data-panel-group="mp"]').forEach(p => { p.style.display = "flex"; });
+</script>
+</body>
+</html>

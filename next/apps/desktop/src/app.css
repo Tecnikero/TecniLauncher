@@ -1,25 +1,39 @@
-/* Paleta del launcher WPF (MainWindow.xaml) para mantener la identidad de KeroLauncher. */
+/* Estilo aprobado de KeroLauncher Next (next/docs/ui-design-proposal.md, revisión 4).
+   Paleta del launcher WPF (MainWindow.xaml) con los ajustes de contraste aprobados:
+   D3 botones principales pequeños en #3A68D8, D4 texto atenuado #7D838D, foco visible #9DBBFF. */
 :root {
   --bg: #0e0f12;
   --bg-sidebar: #121418;
   --bg-card: #17191e;
   --bg-card-alt: #1e2127;
   --bg-hover: #23262d;
-  --border: #2a2e36;
-  --text: #e6e8ec;
-  --text-dim: #9aa0aa;
-  --text-faint: #6b717c;
+  --border: #22252b;
+  --border-strong: #2e323a;
+  --text: #edeef0;
+  --text-dim: #8a9099;
+  --text-faint: #7d838d;
   --accent: #5b8cff;
+  --accent-strong: #3a68d8;
   --accent-hover: #7aa2ff;
   --accent-dim: rgba(91, 140, 255, 0.14);
+  --focus: #9dbbff;
   --success: #22c55e;
   --success-dim: rgba(34, 197, 94, 0.14);
   --warning: #f5a524;
   --warning-dim: rgba(245, 165, 36, 0.14);
   --danger: #f05252;
   --danger-dim: rgba(240, 82, 82, 0.14);
-  --radius: 10px;
+  /* Color de cada sección (D13). */
+  --col-play: #5b8cff;
+  --col-profiles: #f5a524;
+  --col-mods: #a07cff;
+  --col-modpacks: #2ec4b6;
+  --col-client: #f472b6;
+  --col-settings: #94a3b8;
+  --radius: 12px;
+  --radius-big: 16px;
   color-scheme: dark;
+  /* D7: fuente del sistema (Segoe UI en Windows). */
   font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -38,17 +52,36 @@ body,
   height: 100%;
 }
 
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  border: 1px solid var(--border);
-  background: var(--bg-card-alt);
-  border-radius: 8px;
-  padding: 8px 14px;
+/* App de escritorio: arrastrar no selecciona la interfaz; rutas, IDs y campos sí se pueden copiar. */
+body {
+  user-select: none;
 }
 
-button:hover:not(:disabled) {
+input,
+textarea,
+.mono,
+.selectable {
+  user-select: text;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: var(--bg-card-alt);
+  border-radius: 9px;
+  padding: 0 14px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--bg-hover);
 }
 
@@ -57,27 +90,48 @@ button:disabled {
   cursor: not-allowed;
 }
 
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #0b1020;
-  font-weight: 600;
+/* Acción que aún no existe: sigue enfocable para poder leer la explicación. */
+button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
-button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+/* D3: blanco sobre #3A68D8 = 5,1:1. */
+button.primary {
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+button.primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: #4574e0;
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--text-dim);
+}
+
+button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+input {
+  font: inherit;
+  color: var(--text);
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 h1 {
@@ -86,10 +140,12 @@ h1 {
 
 h2 {
   font-size: 16px;
+  font-weight: 600;
 }
 
 h3 {
   font-size: 14px;
+  font-weight: 600;
 }
 
 p {
@@ -102,6 +158,10 @@ p {
 
 .faint {
   color: var(--text-faint);
+}
+
+.small {
+  font-size: 12px;
 }
 
 .mono {
@@ -118,11 +178,13 @@ p {
 }
 
 .badge {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 600;
-  border-radius: 6px;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 2px 7px;
   white-space: nowrap;
 }
 
@@ -143,7 +205,7 @@ p {
 
 .badge.danger {
   background: var(--danger-dim);
-  color: var(--danger);
+  color: #ff8a8a;
 }
 
 .badge.neutral {
@@ -151,25 +213,79 @@ p {
   color: var(--text-dim);
 }
 
+/* Colores de loader del WPF. */
+.badge.l-fabric {
+  background: rgba(219, 208, 180, 0.15);
+  color: #dbd0b4;
+}
+.badge.l-forge {
+  background: rgba(232, 116, 59, 0.15);
+  color: #f0915f;
+}
+.badge.l-neoforge {
+  background: rgba(240, 160, 48, 0.15);
+  color: #f5b655;
+}
+.badge.l-quilt {
+  background: rgba(160, 124, 255, 0.15);
+  color: #b79bff;
+}
+.badge.l-vanilla {
+  background: rgba(34, 197, 94, 0.15);
+  color: #4ade80;
+}
+
 .page {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 28px 32px 40px;
+  padding: 28px 32px 32px;
   max-width: 1100px;
 }
 
 .page-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 14px;
 }
 
 .page-header .actions {
+  margin-left: auto;
   display: flex;
   gap: 8px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Icono de color de la cabecera de cada página. */
+.page-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.page-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.page-icon.play {
+  background: rgba(91, 140, 255, 0.15);
+  color: var(--col-play);
+}
+
+.page-icon.settings {
+  background: rgba(148, 163, 184, 0.15);
+  color: var(--col-settings);
+}
+
+.page-icon.import {
+  background: rgba(245, 165, 36, 0.15);
+  color: var(--col-profiles);
 }
 
 .folder-line {
@@ -177,4 +293,13 @@ p {
   align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

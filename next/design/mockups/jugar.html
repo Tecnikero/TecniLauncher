@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PROPUESTA · Jugar · KeroLauncher Next</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .play-grid { display: grid; grid-template-columns: 300px 1fr; gap: 18px; min-height: 0; flex: 1; }
+  .window.small .play-grid { grid-template-columns: 230px 1fr; gap: 14px; }
+
+  .plist { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+  .plist .items { overflow: auto; display: flex; flex-direction: column; gap: 4px; min-height: 0; flex: 1; }
+  .pitem { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; }
+  .pitem:hover { background: var(--bg-hover); }
+  .pitem.sel { background: var(--accent-dim); border-color: rgba(91,140,255,.45); }
+  .picon { width: 38px; height: 38px; border-radius: 9px; background: var(--bg-card-alt); flex: none; display: grid; place-items: center; font-weight: 700; color: var(--text-sub); image-rendering: pixelated; object-fit: cover; }
+  .pitem .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pitem .m { color: var(--text-sub); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pitem > div { min-width: 0; flex: 1; }
+  .lastp { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: var(--col-play); }
+  .lastp svg { width: 15px; height: 15px; }
+  .plist .foot { display: flex; gap: 8px; }
+  .plist .foot .btn { flex: 1; padding: 0 8px; }
+
+  .detail { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .hero { display: flex; gap: 18px; align-items: flex-start; }
+  .hero .big { width: 72px; height: 72px; border-radius: 16px; image-rendering: pixelated; flex: none; }
+  .hero h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+  .hero .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .stats { display: flex; gap: 22px; margin-top: 14px; color: var(--text-sub); flex-wrap: wrap; }
+  .stats b { color: var(--text); font-weight: 600; }
+  .stats .t { color: var(--warning); display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+  .stats svg { width: 13px; height: 13px; }
+  .quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+
+  .news { position: relative; border-radius: var(--radius-big); overflow: hidden; min-height: 130px; flex: 1; max-height: 230px;
+          background: linear-gradient(120deg, #1b2a4a, #2b1d3f 55%, #13161c); border: 1px solid var(--border-soft); display: flex; align-items: flex-end; }
+  .news .in { padding: 18px 20px; display: flex; gap: 16px; align-items: flex-end; width: 100%; }
+  .news h3 { margin: 0 0 4px; font-size: 18px; }
+  .news p { margin: 0; color: #c9ced6; max-width: 520px; line-height: 1.45; }
+  .news .ctl { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .news .dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.3); }
+  .news .dot.on { background: #fff; width: 18px; border-radius: 4px; }
+  .news .tag { position: absolute; top: 14px; left: 16px; }
+
+  .launch { position: relative; display: flex; align-items: center; gap: 18px; padding: 14px 16px; border-radius: 14px; }
+  .launch .state { flex: 1; min-width: 0; }
+  .launch .state .t { font-weight: 600; }
+  .launch .state .s { color: var(--text-sub); font-size: 12px; margin-top: 3px; }
+  .launch .progress { margin-top: 8px; }
+  .window.small .play-btn { min-width: 0; padding: 0 22px; }
+</style>
+</head>
+<body>
+<div class="proposal-bar" style="background:#1d1704">
+  <span>Estado de la barra de lanzamiento:</span>
+  <button data-show="ready" data-group="launch" class="on">Listo</button>
+  <button data-show="busy" data-group="launch">Preparando</button>
+  <button data-show="error" data-group="launch">Error</button>
+</div>
+<div class="stage">
+<div class="window">
+  <main class="main">
+    <header class="page-head" style="--c: var(--col-play)">
+      <div class="page-icon"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg></div>
+      <div><h1 data-t="p.title">Jugar</h1><p data-t="p.sub">Elige un perfil y entra al juego.</p></div>
+      <span class="note">WPF: «Jugar» y «Perfiles» se unen aquí</span><span class="note new">Hoy en Next: solo lista de perfiles (lectura)</span>
+    </header>
+
+    <div class="play-grid">
+      <!-- Lista de perfiles: selección rápida, siempre visible -->
+      <section class="plist" aria-label="Perfiles">
+        <div class="input demo-focus" role="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l4 4"/></svg><span class="ph" data-t="p.search">Buscar perfil…</span></div>
+        <div class="items" role="listbox" aria-label="Perfiles">
+          <div class="pitem sel demo-focus" role="option" aria-selected="true" tabindex="0"><img class="picon" src="assets/icons/icon2.png" alt=""><div><div class="n">Fabric Mods</div><div class="m">1.20.4 · Fabric</div></div><span class="lastp" title="" data-tt="p.last"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
+          <div class="pitem" role="option"><img class="picon" src="assets/icons/icon1.png" alt=""><div><div class="n">Survival 1.21</div><div class="m">1.21.1 · Vanilla</div></div></div>
+          <div class="pitem" role="option"><span class="picon">P</span><div><div class="n">Pack Ñandú</div><div class="m">1.20.1 · Forge</div></div></div>
+          <div class="pitem" role="option"><img class="picon" src="assets/icons/icon5.png" alt=""><div><div class="n">Neo</div><div class="m">1.21.1 · NeoForge</div></div></div>
+          <div class="pitem" role="option"><img class="picon" src="assets/icons/icon7.png" alt=""><div><div class="n" title="Survival técnico con amigos — temporada 3 (servidor privado)">Survival técnico con amigos — temporada 3 (servidor privado)</div><div class="m">1.20.1 · Quilt</div></div></div>
+          <div class="pitem" role="option"><img class="picon" src="assets/icons/icon9.png" alt=""><div><div class="n">Creativo</div><div class="m">1.19.2 · Vanilla</div></div></div>
+        </div>
+        <div class="foot">
+          <span class="btn tinted" style="--c: var(--col-profiles)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span data-t="p.new">Crear perfil</span></span>
+          <span class="btn" title="Importar instancia con un código de 6 cifras"><span data-t="p.code">Usar código</span></span>
+        </div>
+        <div><span class="note next" style="white-space:normal;margin:0 0 6px">APROBADO · Al abrir: el último perfil jugado va arriba y queda seleccionado. Cambiar la selección no reordena la lista. «Último jugado» solo cambia cuando Minecraft arranca bien.</span> <span class="note">WPF → migrar: crear, editar, compartir, código</span>
+        </div>
+      </section>
+
+      <!-- Perfil elegido -->
+      <section class="detail" aria-label="Perfil seleccionado">
+        <div class="card">
+          <div class="hero">
+            <img class="big" src="assets/icons/icon2.png" alt="">
+            <div style="flex:1;min-width:0">
+              <h2>Fabric Mods</h2>
+              <div class="badges"><span class="badge ver">1.20.4</span><span class="badge l-fabric">Fabric 0.15.11</span><span class="badge" data-t="p.lastb">Último jugado · hace 2 h</span></div>
+              <div class="stats">
+                <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>12 h 40 min</span>
+                <span><span data-t="p.ram">Memoria</span> <b>6 GB</b></span>
+                <span><span data-t="p.mods">Mods</span> <b>42</b></span>
+              </div>
+              <div class="quick">
+                <span class="btn tinted" style="--c: var(--col-mods)"><span data-t="p.manage">Mods y contenido</span></span>
+                <span class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg><span data-t="p.folder">Abrir carpeta</span></span>
+                <span class="btn" data-t="p.share">Compartir</span>
+                <span class="btn ghost" aria-label="Más: editar, eliminar"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></span>
+              </div>
+              <details class="more"><summary data-t="p.tech">Detalles técnicos</summary>
+                <div class="body">Carpeta: C:\Users\Ejemplo\AppData\Roaming\.TecniLauncher\Instances\Fabric Mods<br>ID: c3dcc985-6a91-38de-89b1-1e0cae074e10<br>Java: incluido (21)</div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <div class="news" aria-label="Novedades">
+          <span class="note" style="position:absolute;top:14px;right:16px">WPF → migrar (noticias de GitHub)</span>
+          <span class="badge tag" data-t="p.news">Novedades</span>
+          <div class="in">
+            <div><h3>Evento de verano en KeroClient</h3><p>Perfil optimizado para PvP con 30 mods probados. Disponible del 10 al 31 de enero.</p></div>
+            <div class="ctl"><span class="dot on"></span><span class="dot"></span><span class="dot"></span></div>
+          </div>
+        </div>
+
+        <!-- Barra de lanzamiento: estados listo / preparando / error -->
+        <div class="card launch" data-panel-group="launch" data-panel="ready">
+          <span class="note" style="position:absolute;top:-9px;left:10px">WPF → migrar: lanzar, instalar loaders, Java</span>
+          <div class="state"><div class="t" data-t="p.ready">Listo para jugar</div><div class="s" data-t="p.readysub">Todo está instalado. Se abrirá Minecraft 1.20.4 con Fabric.</div></div>
+          <button class="play-btn demo-focus"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg><span data-t="p.play">JUGAR AHORA</span></button>
+        </div>
+        <div class="card launch" data-panel-group="launch" data-panel="busy" hidden>
+          <div class="state">
+            <div class="t">Descargando bibliotecas…</div>
+            <div class="s">128 de 310 archivos · 41 % · unos 30 s</div>
+            <div class="progress" role="progressbar" aria-valuenow="41" aria-valuemin="0" aria-valuemax="100"><i style="width:41%"></i></div>
+          </div>
+          <span class="btn">Cancelar</span>
+          <button class="play-btn" disabled style="opacity:.55"><span>PREPARANDO…</span></button>
+        </div>
+        <div class="card launch" data-panel-group="launch" data-panel="error" hidden style="align-items:flex-start;border-color:rgba(240,82,82,.35)">
+          <div class="state">
+            <div class="t" style="color:#ff8a8a">No se pudo iniciar «Fabric Mods»</div>
+            <div class="s">Falta Java 21. KeroLauncher puede descargarlo e intentarlo de nuevo.</div>
+            <details class="more"><summary>Ver detalles del error</summary>
+              <div class="body">java.lang.UnsupportedClassVersionError: net/fabricmc/loader/impl/launch/knot/KnotClient (class file version 65.0)<br>Registro: …\logs\launcher-2026-12-04.log</div>
+            </details>
+          </div>
+          <span class="btn">Copiar informe</span>
+          <button class="play-btn" style="min-width:0"><span>REINTENTAR</span></button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+<script src="shell.js"></script>
+<script>
+  Object.assign(KERO_T.es, { "p.title": "Jugar", "p.sub": "Elige un perfil y entra al juego.", "p.search": "Buscar perfil…", "p.new": "Crear perfil", "p.code": "Usar código", "p.last": "Último jugado", "p.lastb": "Último jugado · hace 2 h", "p.ram": "Memoria", "p.mods": "Mods", "p.manage": "Mods y contenido", "p.folder": "Abrir carpeta", "p.share": "Compartir", "p.tech": "Detalles técnicos", "p.news": "Novedades", "p.ready": "Listo para jugar", "p.readysub": "Todo está instalado. Se abrirá Minecraft 1.20.4 con Fabric.", "p.play": "JUGAR AHORA" });
+  Object.assign(KERO_T.en, { "p.title": "Play", "p.sub": "Pick a profile and jump into the game.", "p.search": "Search profile…", "p.new": "Create profile", "p.code": "Use code", "p.last": "Last played", "p.lastb": "Last played · 2 h ago", "p.ram": "Memory", "p.mods": "Mods", "p.manage": "Mods and content", "p.folder": "Open folder", "p.share": "Share", "p.tech": "Technical details", "p.news": "News", "p.ready": "Ready to play", "p.readysub": "Everything is installed. Minecraft 1.20.4 with Fabric will open.", "p.play": "PLAY NOW" });
+  Object.assign(KERO_T.pt, { "p.title": "Jogar", "p.sub": "Escolha um perfil e entre no jogo.", "p.search": "Buscar perfil…", "p.new": "Criar perfil", "p.code": "Usar código", "p.last": "Último jogado", "p.lastb": "Último jogado · há 2 h", "p.ram": "Memória", "p.mods": "Mods", "p.manage": "Mods e conteúdo", "p.folder": "Abrir pasta", "p.share": "Compartilhar", "p.tech": "Detalhes técnicos", "p.news": "Novidades", "p.ready": "Pronto para jogar", "p.readysub": "Tudo está instalado. O Minecraft 1.20.4 com Fabric será aberto.", "p.play": "JOGAR AGORA" });
+  kero({ title: "Jugar y selección de perfil", active: "play" });
+</script>
+</body>
+</html>

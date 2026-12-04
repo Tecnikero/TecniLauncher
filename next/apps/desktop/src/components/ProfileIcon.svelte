@@ -2,7 +2,11 @@
   import { builtinIcon } from "../lib/icons";
   import type { IconView } from "../lib/types";
 
-  let { icon, name }: { icon: IconView; name: string } = $props();
+  let {
+    icon,
+    name,
+    size = "md",
+  }: { icon: IconView; name: string; size?: "md" | "lg" } = $props();
 
   // Solo iconos incluidos en la app. Los remotos no se cargan: se muestra la inicial.
   const src = $derived(icon.kind === "builtin" ? builtinIcon(icon.index) : undefined);
@@ -12,7 +16,7 @@
   );
 </script>
 
-<div class="icon" {title}>
+<div class="icon {size}" {title}>
   {#if src}
     <img {src} alt="" width="40" height="40" />
   {:else}
@@ -24,25 +28,41 @@
 <style>
   .icon {
     position: relative;
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
     flex-shrink: 0;
     border-radius: 9px;
     background: var(--bg-card-alt);
-    border: 1px solid var(--border);
     display: grid;
     place-items: center;
   }
 
   img {
     image-rendering: pixelated;
-    width: 32px;
-    height: 32px;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
   }
 
   .initial {
     font-weight: 700;
     color: var(--text-dim);
+  }
+
+  .icon.lg {
+    width: 72px;
+    height: 72px;
+    border-radius: 16px;
+  }
+
+  .icon.lg img {
+    width: 72px;
+    height: 72px;
+    border-radius: 16px;
+  }
+
+  .icon.lg .initial {
+    font-size: 28px;
   }
 
   .remote-dot {
