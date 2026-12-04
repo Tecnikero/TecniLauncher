@@ -12,7 +12,10 @@ use crate::read::{read_json, ReadOutcome};
 use crate::Warning;
 
 /// Devuelve los ajustes y el nombre del último perfil (`UltimoPerfil`), si lo hay.
-pub(crate) fn read_config(data: &Path, warnings: &mut Vec<Warning>) -> Option<(Settings, Option<String>)> {
+pub(crate) fn read_config(
+    data: &Path,
+    warnings: &mut Vec<Warning>,
+) -> Option<(Settings, Option<String>)> {
     let obj = match read_json(&data.join("config.json")) {
         ReadOutcome::Missing => {
             warnings.push(Warning::ConfigFileMissing);
@@ -24,12 +27,17 @@ pub(crate) fn read_config(data: &Path, warnings: &mut Vec<Warning>) -> Option<(S
         }
         ReadOutcome::Json(Value::Object(obj)) => obj,
         ReadOutcome::Json(_) => {
-            warnings.push(Warning::ConfigFileUnreadable { reason: "no es un objeto JSON".to_owned() });
+            warnings.push(Warning::ConfigFileUnreadable {
+                reason: "no es un objeto JSON".to_owned(),
+            });
             return None;
         }
     };
 
-    let mut f = Fields { obj: &obj, warnings };
+    let mut f = Fields {
+        obj: &obj,
+        warnings,
+    };
     let mut s = Settings::default();
 
     if let Some(v) = f.string("UltimoNombreOffline") {
@@ -62,7 +70,11 @@ pub(crate) fn read_config(data: &Path, warnings: &mut Vec<Warning>) -> Option<(S
     }
     if let Some(v) = f.string("FuentePreferida") {
         // Igual que el WPF: solo "CurseForge" exacto elige CurseForge.
-        s.preferred_source = if v == "CurseForge" { ContentSource::CurseForge } else { ContentSource::Modrinth };
+        s.preferred_source = if v == "CurseForge" {
+            ContentSource::CurseForge
+        } else {
+            ContentSource::Modrinth
+        };
     }
     if let Some(v) = f.boolean("ConsolaDepuracionActiva") {
         s.debug_console = v;
@@ -90,7 +102,10 @@ impl Fields<'_> {
     }
 
     fn ignored(&mut self, key: &str, reason: &str) {
-        self.warnings.push(Warning::ConfigFieldIgnored { field: key.to_owned(), reason: reason.to_owned() });
+        self.warnings.push(Warning::ConfigFieldIgnored {
+            field: key.to_owned(),
+            reason: reason.to_owned(),
+        });
     }
 
     fn string(&mut self, key: &str) -> Option<String> {

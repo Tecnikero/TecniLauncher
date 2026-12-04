@@ -1,1 +1,4 @@
 /target
+
+# El .gitignore raíz (Visual Studio) ignora toda carpeta bin/; aquí bin/ es código Rust.
+!crates/*/src/bin/

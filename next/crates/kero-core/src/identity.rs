@@ -29,7 +29,14 @@ pub fn offline_uuid(player_name: &str) -> String {
 /// El mismo UUID con guiones (`8-4-4-4-12`).
 pub fn offline_uuid_hyphenated(player_name: &str) -> String {
     let s = offline_uuid(player_name);
-    format!("{}-{}-{}-{}-{}", &s[0..8], &s[8..12], &s[12..16], &s[16..20], &s[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &s[0..8],
+        &s[8..12],
+        &s[12..16],
+        &s[16..20],
+        &s[20..32]
+    )
 }
 
 #[cfg(test)]
@@ -58,7 +65,10 @@ mod tests {
 
     #[test]
     fn hyphenated_format() {
-        assert_eq!(offline_uuid_hyphenated("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f");
+        assert_eq!(
+            offline_uuid_hyphenated("Notch"),
+            "b50ad385-829d-3141-a216-7e7d7539ba7f"
+        );
     }
 
     #[test]

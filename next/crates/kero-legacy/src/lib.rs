@@ -9,14 +9,17 @@
 //! - Sesiones, secretos, analítica, logs y cachés no se leen.
 
 mod config;
+mod paths;
 mod profiles;
 mod read;
+pub mod report;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use kero_core::{ProfileDraft, Settings};
 
+pub use paths::{path_style, PathStyle};
 pub use read::MAX_FILE_BYTES;
 
 /// Nombre de la carpeta raíz del launcher WPF dentro de `%APPDATA%`.
@@ -44,25 +47,65 @@ pub struct ImportPreview {
     pub skipped: Vec<Skipped>,
 }
 
+impl ImportPreview {
+    /// `true` si se pudo leer algo útil: al menos un perfil o el archivo de configuración.
+    pub fn has_valid_data(&self) -> bool {
+        !self.profiles.is_empty() || self.settings.is_some()
+    }
+}
+
 /// Algo que se importa, pero con un valor dudoso o sustituido.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
     ProfilesFileMissing,
-    ProfilesFileUnreadable { reason: String },
+    ProfilesFileUnreadable {
+        reason: String,
+    },
     /// `perfiles.json` no se pudo leer y se usó la copia `perfiles.json.bak` que deja el WPF.
-    ProfilesReadFromBackup { reason: String },
+    ProfilesReadFromBackup {
+        reason: String,
+    },
     ConfigFileMissing,
-    ConfigFileUnreadable { reason: String },
-    ConfigFieldIgnored { field: String, reason: String },
-    UnknownLanguage { value: String },
-    LastProfileNotFound { name: String },
-    MissingVersion { profile: String },
-    UnknownLoader { profile: String, value: String },
-    InvalidMemory { profile: String, value: i64 },
-    NegativePlayTime { profile: String, value: i64 },
-    UnknownIcon { profile: String, value: String },
-    GameDirMissingFromFile { profile: String, assumed: PathBuf },
-    GameDirNotFound { profile: String, path: PathBuf },
+    ConfigFileUnreadable {
+        reason: String,
+    },
+    ConfigFieldIgnored {
+        field: String,
+        reason: String,
+    },
+    UnknownLanguage {
+        value: String,
+    },
+    LastProfileNotFound {
+        name: String,
+    },
+    MissingVersion {
+        profile: String,
+    },
+    UnknownLoader {
+        profile: String,
+        value: String,
+    },
+    InvalidMemory {
+        profile: String,
+        value: i64,
+    },
+    NegativePlayTime {
+        profile: String,
+        value: i64,
+    },
+    UnknownIcon {
+        profile: String,
+        value: String,
+    },
+    GameDirMissingFromFile {
+        profile: String,
+        assumed: PathBuf,
+    },
+    GameDirNotFound {
+        profile: String,
+        path: PathBuf,
+    },
 }
 
 /// Algo que no se importa.
@@ -82,17 +125,81 @@ pub enum SkipReason {
     InvalidFields { detail: String },
 }
 
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ProfilesFileMissing => write!(f, "no existe Data/perfiles.json"),
+            Self::ProfilesFileUnreadable { reason } => write!(f, "Data/perfiles.json no se pudo leer: {reason}"),
+            Self::ProfilesReadFromBackup { reason } => write!(
+                f,
+                "Data/perfiles.json no se pudo leer ({reason}); se usó la copia Data/perfiles.json.bak"
+            ),
+            Self::ConfigFileMissing => write!(f, "no existe Data/config.json; se usarán los ajustes por defecto"),
+            Self::ConfigFileUnreadable { reason } => {
+                write!(f, "Data/config.json no se pudo leer: {reason}; se usarán los ajustes por defecto")
+            }
+            Self::ConfigFieldIgnored { field, reason } => {
+                write!(f, "ajuste «{field}» ignorado ({reason}); se usa el valor por defecto")
+            }
+            Self::UnknownLanguage { value } => write!(f, "idioma «{value}» no admitido; se usa el idioma por defecto"),
+            Self::LastProfileNotFound { name } => {
+                write!(f, "el último perfil usado («{name}») no está entre los perfiles importados")
+            }
+            Self::MissingVersion { profile } => write!(f, "perfil «{profile}»: no tiene versión de Minecraft"),
+            Self::UnknownLoader { profile, value } if value.is_empty() => {
+                write!(f, "perfil «{profile}»: no tiene loader")
+            }
+            Self::UnknownLoader { profile, value } => write!(f, "perfil «{profile}»: loader desconocido «{value}»"),
+            Self::InvalidMemory { profile, value } => {
+                write!(f, "perfil «{profile}»: memoria RAM no válida ({value} MB); se usará la de por defecto")
+            }
+            Self::NegativePlayTime { profile, value } => {
+                write!(f, "perfil «{profile}»: tiempo jugado negativo ({value} s); se pone a 0")
+            }
+            Self::UnknownIcon { profile, value } => {
+                write!(f, "perfil «{profile}»: icono «{value}» no reconocido; se usa el de por defecto")
+            }
+            Self::GameDirMissingFromFile { profile, assumed } => write!(
+                f,
+                "perfil «{profile}»: no indica carpeta; se supone {}",
+                assumed.display()
+            ),
+            Self::GameDirNotFound { profile, path } => {
+                write!(f, "perfil «{profile}»: la carpeta {} no existe en este equipo", path.display())
+            }
+        }
+    }
+}
+
+impl fmt::Display for SkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAnObject => write!(f, "la entrada no es un perfil (no es un objeto JSON)"),
+            Self::MissingName => write!(f, "no tiene nombre"),
+            Self::DuplicateName => write!(f, "nombre repetido; se conserva el primero"),
+            Self::InvalidFields { detail } => write!(f, "campos con tipo incorrecto: {detail}"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum LegacyError {
     /// No existe la carpeta raíz o no tiene `Data/`.
     NotFound(PathBuf),
-    Io { path: PathBuf, source: std::io::Error },
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 }
 
 impl fmt::Display for LegacyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound(p) => write!(f, "no se encontraron datos del launcher anterior en {}", p.display()),
+            Self::NotFound(p) => write!(
+                f,
+                "no se encontraron datos del launcher anterior en {}",
+                p.display()
+            ),
             Self::Io { path, source } => write!(f, "no se pudo leer {}: {source}", path.display()),
         }
     }
@@ -140,5 +247,12 @@ pub fn read_legacy(root: &Path) -> Result<ImportPreview, LegacyError> {
         None => None,
     };
 
-    Ok(ImportPreview { root: root.to_path_buf(), profiles, settings, last_profile, warnings, skipped })
+    Ok(ImportPreview {
+        root: root.to_path_buf(),
+        profiles,
+        settings,
+        last_profile,
+        warnings,
+        skipped,
+    })
 }

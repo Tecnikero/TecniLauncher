@@ -64,7 +64,11 @@ pub(crate) fn read_profiles(
     let mut out = Vec::new();
     for (index, entry) in list.into_iter().enumerate() {
         let Value::Object(obj) = &entry else {
-            skipped.push(Skipped { index, name: None, reason: SkipReason::NotAnObject });
+            skipped.push(Skipped {
+                index,
+                name: None,
+                reason: SkipReason::NotAnObject,
+            });
             continue;
         };
 
@@ -72,14 +76,22 @@ pub(crate) fn read_profiles(
             Some(n) if !n.trim().is_empty() => n.to_owned(),
             other => {
                 let name = other.map(str::to_owned);
-                skipped.push(Skipped { index, name, reason: SkipReason::MissingName });
+                skipped.push(Skipped {
+                    index,
+                    name,
+                    reason: SkipReason::MissingName,
+                });
                 continue;
             }
         };
 
         // El WPF usa el nombre como clave y como carpeta: un duplicado no es recuperable con seguridad.
         if seen.contains(&name) {
-            skipped.push(Skipped { index, name: Some(name), reason: SkipReason::DuplicateName });
+            skipped.push(Skipped {
+                index,
+                name: Some(name),
+                reason: SkipReason::DuplicateName,
+            });
             continue;
         }
 
@@ -89,7 +101,9 @@ pub(crate) fn read_profiles(
                 skipped.push(Skipped {
                     index,
                     name: Some(name),
-                    reason: SkipReason::InvalidFields { detail: e.to_string() },
+                    reason: SkipReason::InvalidFields {
+                        detail: e.to_string(),
+                    },
                 });
                 continue;
             }
@@ -111,23 +125,39 @@ fn parse_list(path: &Path) -> Result<Option<Vec<Value>>, String> {
     }
 }
 
-fn convert(root: &Path, name: String, p: LegacyPerfil, warnings: &mut Vec<Warning>) -> ImportedProfile {
+fn convert(
+    root: &Path,
+    name: String,
+    p: LegacyPerfil,
+    warnings: &mut Vec<Warning>,
+) -> ImportedProfile {
     let minecraft_version = p.version.map(|v| v.trim().to_owned()).unwrap_or_default();
     if minecraft_version.is_empty() {
-        warnings.push(Warning::MissingVersion { profile: name.clone() });
+        warnings.push(Warning::MissingVersion {
+            profile: name.clone(),
+        });
     }
 
     let loader = Loader::from_legacy_name(p.tipo_loader.as_deref().unwrap_or(""));
     if let Loader::Unknown(value) = &loader {
-        warnings.push(Warning::UnknownLoader { profile: name.clone(), value: value.clone() });
+        warnings.push(Warning::UnknownLoader {
+            profile: name.clone(),
+            value: value.clone(),
+        });
     }
 
-    let loader_version = p.version_loader_exacta.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let loader_version = p
+        .version_loader_exacta
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
 
     let memory_mb = match p.memoria_ram {
         Some(mb) if (1..=MAX_MEMORY_MB).contains(&mb) => Some(mb as u32),
         Some(mb) => {
-            warnings.push(Warning::InvalidMemory { profile: name.clone(), value: mb });
+            warnings.push(Warning::InvalidMemory {
+                profile: name.clone(),
+                value: mb,
+            });
             None
         }
         None => None,
@@ -135,7 +165,10 @@ fn convert(root: &Path, name: String, p: LegacyPerfil, warnings: &mut Vec<Warnin
 
     let seconds_played = match p.segundos_jugados {
         Some(s) if s < 0 => {
-            warnings.push(Warning::NegativePlayTime { profile: name.clone(), value: s });
+            warnings.push(Warning::NegativePlayTime {
+                profile: name.clone(),
+                value: s,
+            });
             0
         }
         Some(s) => s as u64,
@@ -145,7 +178,10 @@ fn convert(root: &Path, name: String, p: LegacyPerfil, warnings: &mut Vec<Warnin
     let icon = parse_icon(p.icono_path.as_deref());
     if let (ProfileIcon::Default, Some(raw)) = (&icon, p.icono_path.as_deref()) {
         if !raw.trim().is_empty() {
-            warnings.push(Warning::UnknownIcon { profile: name.clone(), value: raw.to_owned() });
+            warnings.push(Warning::UnknownIcon {
+                profile: name.clone(),
+                value: raw.to_owned(),
+            });
         }
     }
 
@@ -154,13 +190,19 @@ fn convert(root: &Path, name: String, p: LegacyPerfil, warnings: &mut Vec<Warnin
         None => {
             // Lo mismo que hacía el constructor de Perfil en el WPF.
             let assumed = root.join("Instances").join(&name);
-            warnings.push(Warning::GameDirMissingFromFile { profile: name.clone(), assumed: assumed.clone() });
+            warnings.push(Warning::GameDirMissingFromFile {
+                profile: name.clone(),
+                assumed: assumed.clone(),
+            });
             assumed
         }
     };
     let game_dir_exists = game_dir.is_dir();
     if !game_dir_exists {
-        warnings.push(Warning::GameDirNotFound { profile: name.clone(), path: game_dir.clone() });
+        warnings.push(Warning::GameDirNotFound {
+            profile: name.clone(),
+            path: game_dir.clone(),
+        });
     }
 
     ImportedProfile {
@@ -210,11 +252,26 @@ mod tests {
 
     #[test]
     fn icons() {
-        assert_eq!(parse_icon(Some("/Resources/Icons/icon1.png")), ProfileIcon::Builtin(1));
-        assert_eq!(parse_icon(Some("/Resources/Icons/icon10.png")), ProfileIcon::Builtin(10));
-        assert_eq!(parse_icon(Some("/Resources/Icons/icon0.png")), ProfileIcon::Default);
-        assert_eq!(parse_icon(Some("/Resources/Icons/icon11.png")), ProfileIcon::Default);
-        assert_eq!(parse_icon(Some("/Resources/Icons/iconX.png")), ProfileIcon::Default);
+        assert_eq!(
+            parse_icon(Some("/Resources/Icons/icon1.png")),
+            ProfileIcon::Builtin(1)
+        );
+        assert_eq!(
+            parse_icon(Some("/Resources/Icons/icon10.png")),
+            ProfileIcon::Builtin(10)
+        );
+        assert_eq!(
+            parse_icon(Some("/Resources/Icons/icon0.png")),
+            ProfileIcon::Default
+        );
+        assert_eq!(
+            parse_icon(Some("/Resources/Icons/icon11.png")),
+            ProfileIcon::Default
+        );
+        assert_eq!(
+            parse_icon(Some("/Resources/Icons/iconX.png")),
+            ProfileIcon::Default
+        );
         assert_eq!(
             parse_icon(Some("https://cdn.modrinth.com/a.png")),
             ProfileIcon::Url("https://cdn.modrinth.com/a.png".to_owned())

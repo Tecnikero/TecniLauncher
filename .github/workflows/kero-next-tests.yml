@@ -1,0 +1,52 @@
+# Pruebas del núcleo Rust de KeroLauncher Next (carpeta next/) en Windows, Linux y macOS.
+# No compila ni toca el launcher WPF.
+name: KeroLauncher Next · pruebas
+
+on:
+  push:
+    paths:
+      - "next/**"
+      - ".github/workflows/kero-next-tests.yml"
+  pull_request:
+    paths:
+      - "next/**"
+      - ".github/workflows/kero-next-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kero-next-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: cargo test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: next
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # rustup viene instalado en las imágenes de GitHub; no se usan acciones de terceros.
+      - name: Instalar Rust estable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: cargo test --workspace
+        run: cargo test --workspace
