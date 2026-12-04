@@ -1,0 +1,2 @@
+# Los fixtures deben conservar sus bytes exactos (BOM, bytes nulos, sin fin de línea).
+crates/kero-legacy/tests/fixtures/** -text

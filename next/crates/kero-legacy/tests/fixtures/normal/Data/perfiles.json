@@ -1,0 +1,67 @@
+[
+  {
+    "Nombre": "Survival 1.21",
+    "Version": "1.21.1",
+    "TipoLoader": "Vanilla",
+    "RutaCarpeta": "C:\\Users\\Test\\AppData\\Roaming\\.TecniLauncher\\Instances\\Survival 1.21",
+    "SegundosJugados": 7265,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 4096,
+    "VersionLoaderExacta": null,
+    "IconoPath": "/Resources/Icons/icon3.png",
+    "TiempoJugadoFormateado": "2h 1m",
+    "DetallesVisuales": "Vanilla  \u2022  4 GB RAM"
+  },
+  {
+    "Nombre": "Fabric Mods",
+    "Version": "1.20.4",
+    "TipoLoader": "Fabric",
+    "RutaCarpeta": "C:\\Users\\Test\\AppData\\Roaming\\.TecniLauncher\\Instances\\Fabric Mods",
+    "SegundosJugados": 0,
+    "ModoRendimientoActivado": true,
+    "MemoriaRam": 6144,
+    "VersionLoaderExacta": "0.15.11",
+    "IconoPath": "/Resources/Icons/icon1.png",
+    "TiempoJugadoFormateado": "0h 0m",
+    "DetallesVisuales": "Fabric  \u2022  6 GB RAM"
+  },
+  {
+    "Nombre": "Pack \u00D1and\u00FA",
+    "Version": "1.20.1",
+    "TipoLoader": "Forge",
+    "RutaCarpeta": "C:\\Users\\Test\\AppData\\Roaming\\.TecniLauncher\\Instances\\Pack \u00D1and\u00FA",
+    "SegundosJugados": 0,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 8192,
+    "VersionLoaderExacta": "47.2.0",
+    "IconoPath": "https://cdn.modrinth.com/data/abc/icon.png",
+    "TiempoJugadoFormateado": "0h 0m",
+    "DetallesVisuales": "Forge  \u2022  8 GB RAM"
+  },
+  {
+    "Nombre": "Neo",
+    "Version": "1.21.1",
+    "TipoLoader": "NeoForge",
+    "RutaCarpeta": "C:\\Users\\Test\\AppData\\Roaming\\.TecniLauncher\\Instances\\Neo",
+    "SegundosJugados": 0,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 4096,
+    "VersionLoaderExacta": null,
+    "IconoPath": "/Resources/Icons/icon1.png",
+    "TiempoJugadoFormateado": "0h 0m",
+    "DetallesVisuales": "NeoForge  \u2022  4 GB RAM"
+  },
+  {
+    "Nombre": "Quilt",
+    "Version": "1.20.1",
+    "TipoLoader": "Quilt",
+    "RutaCarpeta": "C:\\Users\\Test\\AppData\\Roaming\\.TecniLauncher\\Instances\\Quilt",
+    "SegundosJugados": 0,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 0,
+    "VersionLoaderExacta": null,
+    "IconoPath": null,
+    "TiempoJugadoFormateado": "0h 0m",
+    "DetallesVisuales": "Quilt  \u2022  0 GB RAM"
+  }
+]

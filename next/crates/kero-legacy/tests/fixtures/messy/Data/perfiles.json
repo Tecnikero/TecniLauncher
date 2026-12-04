@@ -1,0 +1,36 @@
+﻿[
+  {
+    "Nombre": "Bueno",
+    "Version": "1.21.1",
+    "TipoLoader": "Fabric",
+    "RutaCarpeta": "C:\\NoExiste\\Bueno",
+    "SegundosJugados": 60,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 2048,
+    "VersionLoaderExacta": "  ",
+    "IconoPath": "/Resources/Icons/icon10.png",
+    "CampoFuturo": { "x": 1 }
+  },
+  {
+    "Nombre": "Bueno",
+    "Version": "1.20.1",
+    "TipoLoader": "Vanilla",
+    "RutaCarpeta": "C:\\NoExiste\\Bueno2",
+    "MemoriaRam": 2048
+  },
+  { "Nombre": "   ", "Version": "1.21.1", "TipoLoader": "Vanilla", "MemoriaRam": 2048 },
+  { "Version": "1.21.1", "TipoLoader": "Vanilla", "MemoriaRam": 2048 },
+  {
+    "Nombre": "Raro",
+    "Version": "",
+    "TipoLoader": "LiteLoader",
+    "RutaCarpeta": null,
+    "SegundosJugados": -5,
+    "MemoriaRam": -1,
+    "IconoPath": "C:\\Users\\Test\\icono.png"
+  },
+  { "Nombre": "SinLoader", "Version": "1.8.9", "TipoLoader": null, "MemoriaRam": 99999999, "IconoPath": "/Resources/Icons/icon11.png" },
+  { "Nombre": "TiposMalos", "Version": 1.21, "TipoLoader": "Vanilla", "MemoriaRam": "4096" },
+  "no soy un objeto",
+  null
+]
