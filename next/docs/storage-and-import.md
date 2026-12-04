@@ -1,6 +1,13 @@
 # Almacén de Next e importación desde el launcher WPF (Fase 1B)
 
-Estado: implementado y probado en Windows en local. Ubuntu y macOS: pendientes de CI.
+Estado: validado en CI en Windows, Ubuntu y macOS sobre el commit `3da58ca`
+([ejecución 47385390178](https://github.com/Tecnikero/TecniLauncher/actions/runs/47385390178)):
+68 pruebas en Windows y 69 en Ubuntu y macOS. Dos pruebas de enlaces simbólicos son solo de
+Unix y la de *junctions* es solo de Windows.
+
+La prueba de alias por mayúsculas elige su rama al ejecutarse, según el sistema de archivos del
+directorio temporal. El registro del CI no indica qué rama tomó en cada sistema. No se probó una
+carpeta que distinga mayúsculas en Windows. Las limitaciones de abajo siguen vigentes.
 
 ## Capas
 
