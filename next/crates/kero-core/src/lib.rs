@@ -7,6 +7,6 @@ mod identity;
 mod profile;
 mod settings;
 
-pub use identity::{offline_uuid, offline_uuid_hyphenated};
+pub use identity::{name_uuid_v3, offline_uuid, offline_uuid_hyphenated};
 pub use profile::{Loader, Profile, ProfileDraft, ProfileIcon, ProfileId, BUILTIN_ICON_COUNT};
 pub use settings::{ContentSource, Language, Settings};

@@ -253,7 +253,7 @@ fn never_reads_secrets_nor_writes() {
     ] {
         assert!(!all.contains(f), "el informe menciona {f}");
     }
-    assert!(section(&stdout, "PERFILES ENCONTRADOS (1)").contains("existe en este equipo: sí"));
+    assert!(section(&stdout, "PERFILES ENCONTRADOS (1)").contains("· existe en este equipo"));
 }
 
 #[test]

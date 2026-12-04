@@ -26,6 +26,41 @@ pub fn offline_uuid(player_name: &str) -> String {
     out
 }
 
+/// UUID versión 3 (RFC 4122, basado en nombre con MD5), con guiones.
+///
+/// Es determinista: el mismo espacio de nombres y el mismo nombre dan siempre el mismo UUID.
+/// Sirve para identidades estables sin generar números aleatorios.
+pub fn name_uuid_v3(namespace: &[u8; 16], name: &[u8]) -> String {
+    let mut hasher = Md5::new();
+    hasher.update(namespace);
+    hasher.update(name);
+    let mut hash = [0u8; 16];
+    hash.copy_from_slice(&hasher.finalize());
+    hash[6] = (hash[6] & 0x0F) | 0x30;
+    hash[8] = (hash[8] & 0x3F) | 0x80;
+    hyphenate(&hex(&hash))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(char::from_digit(u32::from(b >> 4), 16).unwrap());
+        out.push(char::from_digit(u32::from(b & 0x0F), 16).unwrap());
+    }
+    out
+}
+
+fn hyphenate(s: &str) -> String {
+    format!(
+        "{}-{}-{}-{}-{}",
+        &s[0..8],
+        &s[8..12],
+        &s[12..16],
+        &s[16..20],
+        &s[20..32]
+    )
+}
+
 /// El mismo UUID con guiones (`8-4-4-4-12`).
 pub fn offline_uuid_hyphenated(player_name: &str) -> String {
     let s = offline_uuid(player_name);
@@ -68,6 +103,19 @@ mod tests {
         assert_eq!(
             offline_uuid_hyphenated("Notch"),
             "b50ad385-829d-3141-a216-7e7d7539ba7f"
+        );
+    }
+
+    /// Vector de referencia: `uuid.uuid3(uuid.NAMESPACE_DNS, "python.org")` de Python.
+    #[test]
+    fn name_uuid_v3_reference() {
+        const NAMESPACE_DNS: [u8; 16] = [
+            0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4,
+            0x30, 0xc8,
+        ];
+        assert_eq!(
+            name_uuid_v3(&NAMESPACE_DNS, b"python.org"),
+            "6fa459ea-ee8a-3ca4-894e-db77e160355e"
         );
     }
 

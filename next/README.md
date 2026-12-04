@@ -11,6 +11,8 @@ El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Na
 |---|---|
 | `kero-core` | Tipos de dominio (perfil, loader, ajustes) y UUID offline. Sin E/S. |
 | `kero-legacy` | Lee **sin escribir** `perfiles.json` y `config.json` del launcher WPF y devuelve una vista previa de la importación. |
+| `kero-storage` | Almacén propio de Next (`state.json`, esquema 1): lectura, validación del destino, bloqueo y guardado seguro. |
+| `kero-import` | Planifica e importa perfiles y ajustes del WPF al almacén de Next. Comando `kero-import`. |
 
 ## Vista previa de migración (solo lectura)
 
@@ -29,6 +31,15 @@ No crea, modifica, mueve ni borra archivos, y no lee sesiones ni secretos.
 | 3 | La carpeta no existe o no tiene `Data/` |
 | 4 | No hay perfiles ni configuración legibles |
 | 5 | Error de lectura del sistema |
+
+## Importación a Next
+
+```powershell
+cargo run -p kero-import --bin kero-import -- --legacy-root <ORIGEN> --dest <DESTINO> [--profile <ID>]... [--all-profiles] [--settings] [--confirm <CÓDIGO>]
+```
+
+Sin `--confirm` solo muestra el plan. Formato, reglas de identidad, conflictos, códigos de salida,
+recuperación y pasos para probar con datos falsos: [`docs/storage-and-import.md`](docs/storage-and-import.md).
 
 ## Pruebas
 

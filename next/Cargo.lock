@@ -61,10 +61,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "kero-import"
+version = "0.1.0"
+dependencies = [
+ "kero-core",
+ "kero-legacy",
+ "kero-storage",
+ "md-5",
+ "serde_json",
+]
+
+[[package]]
 name = "kero-legacy"
 version = "0.1.0"
 dependencies = [
  "kero-core",
+ "md-5",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kero-storage"
+version = "0.1.0"
+dependencies = [
+ "kero-core",
+ "md-5",
  "serde",
  "serde_json",
 ]

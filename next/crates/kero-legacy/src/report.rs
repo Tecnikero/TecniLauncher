@@ -59,10 +59,10 @@ pub fn render(p: &ImportPreview) -> String {
         line(
             o,
             &format!(
-                "  - {}: {} (existe en este equipo: {})",
+                "  - {}: {} ({})",
                 prof.legacy_key,
                 prof.draft.game_dir.display(),
-                yes_no(prof.game_dir_exists)
+                prof.game_dir_check
             ),
         );
     }
@@ -158,9 +158,9 @@ fn render_profile(o: &mut String, n: usize, prof: &ImportedProfile) {
     line(
         o,
         &format!(
-            "     Carpeta: {dir} [{}] · existe en este equipo: {}",
+            "     Carpeta: {dir} [{}] · {}",
             path_style(&dir),
-            yes_no(prof.game_dir_exists)
+            prof.game_dir_check
         ),
     );
 }

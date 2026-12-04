@@ -10,7 +10,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use kero_core::{offline_uuid, ContentSource, Language, Loader, ProfileIcon};
-use kero_legacy::{read_legacy, ImportPreview, LegacyError, SkipReason, Warning};
+use kero_legacy::{
+    read_legacy, ImportPreview, LegacyError, PathCheck, PathStyle, SkipReason, Warning,
+};
 
 use common::{fixture, snapshot, TempDir};
 
@@ -93,13 +95,19 @@ fn normal_file_from_wpf() {
     assert_eq!(p.last_profile.as_deref(), Some("Fabric Mods"));
 
     // Las carpetas del fixture son de otro equipo: se avisa, pero el perfil se importa igual.
-    let missing_dirs = p
+    // En Windows no existen; en Linux/macOS son rutas de otro sistema y no se interpretan.
+    let expected = if cfg!(windows) {
+        PathCheck::Missing
+    } else {
+        PathCheck::Incompatible(PathStyle::WindowsDrive)
+    };
+    let not_usable = p
         .warnings
         .iter()
-        .filter(|w| matches!(w, Warning::GameDirNotFound { .. }))
+        .filter(|w| matches!(w, Warning::GameDirNotUsable { check, .. } if *check == expected))
         .count();
-    assert_eq!(missing_dirs, 5);
-    assert!(p.profiles.iter().all(|p| !p.game_dir_exists));
+    assert_eq!(not_usable, 5);
+    assert!(p.profiles.iter().all(|p| p.game_dir_check == expected));
 }
 
 #[test]
@@ -306,11 +314,13 @@ fn existing_game_dirs_are_detected() {
     let p = read_legacy(root.path()).unwrap();
     assert_eq!(p.profiles.len(), 2);
     assert!(
-        p.profiles.iter().all(|p| p.game_dir_exists),
+        p.profiles
+            .iter()
+            .all(|p| p.game_dir_check == PathCheck::Exists),
         "{:#?}",
         p.profiles
     );
-    assert!(!has(&p, |w| matches!(w, Warning::GameDirNotFound { .. })));
+    assert!(!has(&p, |w| matches!(w, Warning::GameDirNotUsable { .. })));
     assert!(has(&p, |w| matches!(w, Warning::ConfigFileMissing)));
 }
 

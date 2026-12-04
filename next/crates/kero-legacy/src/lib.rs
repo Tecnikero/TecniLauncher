@@ -9,6 +9,7 @@
 //! - Sesiones, secretos, analítica, logs y cachés no se leen.
 
 mod config;
+mod fingerprint;
 mod paths;
 mod profiles;
 mod read;
@@ -19,7 +20,8 @@ use std::path::{Path, PathBuf};
 
 use kero_core::{ProfileDraft, Settings};
 
-pub use paths::{path_style, PathStyle};
+pub use fingerprint::{source_fingerprint, SOURCE_FILES};
+pub use paths::{check_game_dir, classify_for_host, path_style, PathCheck, PathStyle};
 pub use read::MAX_FILE_BYTES;
 
 /// Nombre de la carpeta raíz del launcher WPF dentro de `%APPDATA%`.
@@ -31,8 +33,8 @@ pub struct ImportedProfile {
     /// Clave del WPF (el nombre del perfil). Sirve para que repetir la importación no duplique.
     pub legacy_key: String,
     pub draft: ProfileDraft,
-    /// La carpeta de juego existía al leer.
-    pub game_dir_exists: bool,
+    /// Estado de la carpeta de juego en este equipo, según las reglas de [`check_game_dir`].
+    pub game_dir_check: PathCheck,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,9 +104,11 @@ pub enum Warning {
         profile: String,
         assumed: PathBuf,
     },
-    GameDirNotFound {
+    /// La carpeta de juego no se puede usar tal cual en este equipo (ver [`PathCheck`]).
+    GameDirNotUsable {
         profile: String,
         path: PathBuf,
+        check: PathCheck,
     },
 }
 
@@ -164,9 +168,11 @@ impl fmt::Display for Warning {
                 "perfil «{profile}»: no indica carpeta; se supone {}",
                 assumed.display()
             ),
-            Self::GameDirNotFound { profile, path } => {
-                write!(f, "perfil «{profile}»: la carpeta {} no existe en este equipo", path.display())
-            }
+            Self::GameDirNotUsable {
+                profile,
+                path,
+                check,
+            } => write!(f, "perfil «{profile}»: carpeta {}: {check}", path.display()),
         }
     }
 }

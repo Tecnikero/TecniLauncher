@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::read::{read_json, ReadOutcome};
-use crate::{ImportedProfile, SkipReason, Skipped, Warning};
+use crate::{check_game_dir, ImportedProfile, SkipReason, Skipped, Warning};
 
 /// Límite razonable de RAM en MB (1 TiB). Por encima, el valor se considera dañado.
 const MAX_MEMORY_MB: i64 = 1024 * 1024;
@@ -197,11 +197,12 @@ fn convert(
             assumed
         }
     };
-    let game_dir_exists = game_dir.is_dir();
-    if !game_dir_exists {
-        warnings.push(Warning::GameDirNotFound {
+    let game_dir_check = check_game_dir(&game_dir);
+    if !game_dir_check.is_usable() {
+        warnings.push(Warning::GameDirNotUsable {
             profile: name.clone(),
             path: game_dir.clone(),
+            check: game_dir_check,
         });
     }
 
@@ -218,7 +219,7 @@ fn convert(
             seconds_played,
             icon,
         },
-        game_dir_exists,
+        game_dir_check,
     }
 }
 
