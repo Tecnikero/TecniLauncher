@@ -1,0 +1,180 @@
+/* Paleta del launcher WPF (MainWindow.xaml) para mantener la identidad de KeroLauncher. */
+:root {
+  --bg: #0e0f12;
+  --bg-sidebar: #121418;
+  --bg-card: #17191e;
+  --bg-card-alt: #1e2127;
+  --bg-hover: #23262d;
+  --border: #2a2e36;
+  --text: #e6e8ec;
+  --text-dim: #9aa0aa;
+  --text-faint: #6b717c;
+  --accent: #5b8cff;
+  --accent-hover: #7aa2ff;
+  --accent-dim: rgba(91, 140, 255, 0.14);
+  --success: #22c55e;
+  --success-dim: rgba(34, 197, 94, 0.14);
+  --warning: #f5a524;
+  --warning-dim: rgba(245, 165, 36, 0.14);
+  --danger: #f05252;
+  --danger-dim: rgba(240, 82, 82, 0.14);
+  --radius: 10px;
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-card-alt);
+  border-radius: 8px;
+  padding: 8px 14px;
+}
+
+button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b1020;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+h1 {
+  font-size: 22px;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+p {
+  margin: 0;
+}
+
+.dim {
+  color: var(--text-dim);
+}
+
+.faint {
+  color: var(--text-faint);
+}
+
+.mono {
+  font-family: Consolas, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.badge.accent {
+  background: var(--accent-dim);
+  color: var(--accent-hover);
+}
+
+.badge.success {
+  background: var(--success-dim);
+  color: #4ade80;
+}
+
+.badge.warning {
+  background: var(--warning-dim);
+  color: var(--warning);
+}
+
+.badge.danger {
+  background: var(--danger-dim);
+  color: var(--danger);
+}
+
+.badge.neutral {
+  background: var(--bg-card-alt);
+  color: var(--text-dim);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 32px 40px;
+  max-width: 1100px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-header .actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.folder-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}

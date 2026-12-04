@@ -1,0 +1,22 @@
+[package]
+name = "kero-desktop"
+description = "App de escritorio de KeroLauncher Next (Tauri 2). Fase 2A: solo lectura."
+version = "0.1.0"
+edition = "2021"
+# Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
+rust-version = "1.92"
+license = "MIT"
+publish = false
+
+# Workspace propio: compilar la app necesita el webview del sistema, y así las pruebas del
+# núcleo (`next/`) no lo requieren.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+serde = { version = "1", features = ["derive"] }
+kero-view = { path = "../../../crates/kero-view" }

@@ -1,0 +1,349 @@
+//! Vistas **de solo lectura** para la interfaz de KeroLauncher Next.
+//!
+//! Este crate es lo único que la app de escritorio usa del núcleo en la Fase 2A:
+//! - [`library_view`]: perfiles guardados en una carpeta de datos de Next (`state.json`).
+//! - [`legacy_preview_view`]: vista previa de los datos del launcher WPF.
+//!
+//! Reglas:
+//! - No escribe nada: no crea carpetas, bloqueos, copias ni temporales.
+//! - Solo lee los archivos esperados: `state.json` (y la lista de `backups/` si está dañado) en
+//!   Next; `Data/perfiles.json`, `Data/perfiles.json.bak` y `Data/config.json` en el WPF. De las
+//!   carpetas de juego solo consulta si existen (rutas nativas; nunca rutas de red).
+//! - No lee sesiones, tokens, contraseñas ni secretos.
+//! - Los iconos remotos se devuelven como «remoto» sin la URL: la interfaz no los carga.
+//!
+//! Los tipos se serializan en camelCase para TypeScript (`apps/desktop/src/lib/types.ts`).
+
+use std::path::{Path, PathBuf};
+
+use kero_core::{ContentSource, Loader, ProfileIcon, Settings};
+use kero_legacy::{check_game_dir, read_legacy, LegacyError, PathCheck};
+use kero_storage::{load, StoreError, StoredIcon, StoredLoader, StoredProfile};
+use serde::Serialize;
+
+/// Error que la interfaz puede mostrar. `code` es estable; `message` es texto en español.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// La carpeta elegida no existe.
+    FolderNotFound,
+    /// La ruta existe pero no es una carpeta.
+    NotAFolder,
+    /// La carpeta no tiene `Data/` (no parece del launcher antiguo).
+    LegacyDataMissing,
+    /// El launcher antiguo no tiene perfiles ni configuración legibles.
+    LegacyNoValidData,
+    /// `state.json` dañado. No se modifica.
+    StoreCorrupt,
+    /// `state.json` de una versión más nueva de Next. No se modifica.
+    StoreNewerSchema,
+    /// `state.json` es un enlace: no se sigue.
+    StoreUnexpectedLink,
+    /// Error del sistema (permisos, disco…).
+    Io,
+}
+
+impl ViewError {
+    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Situación de la carpeta de una partida en este equipo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathStatus {
+    /// `usable`, `incompatible` o `pending`.
+    pub group: &'static str,
+    /// Explicación en español.
+    pub label: String,
+}
+
+impl PathStatus {
+    fn of(check: PathCheck) -> Self {
+        let group = match check {
+            PathCheck::Exists => "usable",
+            PathCheck::Incompatible(_) | PathCheck::Relative => "incompatible",
+            PathCheck::Missing | PathCheck::NotChecked => "pending",
+        };
+        Self {
+            group,
+            label: check.to_string(),
+        }
+    }
+}
+
+/// Icono para mostrar. Nunca contiene URLs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum IconView {
+    /// Icono incluido en la app (1 a 10).
+    Builtin {
+        index: u8,
+    },
+    /// Icono remoto: no se carga; la interfaz muestra un marcador.
+    Remote,
+    Default,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Biblioteca de Next
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryView {
+    /// Carpeta resuelta (absoluta).
+    pub folder: String,
+    /// `false` si la carpeta no tiene `state.json` todavía.
+    pub has_data: bool,
+    pub revision: u64,
+    pub profiles: Vec<LibraryProfile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryProfile {
+    pub id: String,
+    pub name: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub game_dir: String,
+    pub game_dir_status: PathStatus,
+    pub memory_mb: Option<u32>,
+    pub icon: IconView,
+    /// Importado del launcher WPF.
+    pub imported: bool,
+}
+
+/// Lee los perfiles de una carpeta de datos de Next. **No escribe nada.**
+pub fn library_view(folder: &Path) -> Result<LibraryView, ViewError> {
+    let folder = existing_folder(folder)?;
+    let loaded = load(&folder).map_err(store_error)?;
+    let profiles = loaded.state.profiles.iter().map(library_profile).collect();
+    Ok(LibraryView {
+        folder: folder.display().to_string(),
+        has_data: loaded.existed,
+        revision: loaded.state.revision,
+        profiles,
+    })
+}
+
+fn library_profile(p: &StoredProfile) -> LibraryProfile {
+    LibraryProfile {
+        id: p.id.clone(),
+        name: p.name.clone(),
+        minecraft_version: p.minecraft_version.clone(),
+        loader: stored_loader_label(&p.loader),
+        loader_version: p.loader_version.clone(),
+        game_dir: p.game_dir.path.clone(),
+        game_dir_status: PathStatus::of(check_game_dir(&p.game_dir_path())),
+        memory_mb: p.memory_mb,
+        icon: match &p.icon {
+            StoredIcon::Builtin(n) => IconView::Builtin { index: *n },
+            StoredIcon::Url(_) => IconView::Remote,
+            StoredIcon::Default => IconView::Default,
+        },
+        imported: p.origin.is_some(),
+    }
+}
+
+fn stored_loader_label(l: &StoredLoader) -> String {
+    match l {
+        StoredLoader::Vanilla => "Vanilla".into(),
+        StoredLoader::Fabric => "Fabric".into(),
+        StoredLoader::Forge => "Forge".into(),
+        StoredLoader::NeoForge => "NeoForge".into(),
+        StoredLoader::Quilt => "Quilt".into(),
+        StoredLoader::Unknown(v) if v.is_empty() => "Sin loader".into(),
+        StoredLoader::Unknown(v) => format!("Desconocido ({v})"),
+    }
+}
+
+fn store_error(e: StoreError) -> ViewError {
+    let code = match &e {
+        StoreError::Corrupt { .. } => ErrorCode::StoreCorrupt,
+        StoreError::NewerSchema { .. } => ErrorCode::StoreNewerSchema,
+        StoreError::UnexpectedLink { .. } => ErrorCode::StoreUnexpectedLink,
+        _ => ErrorCode::Io,
+    };
+    ViewError::new(code, e.to_string())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vista previa del launcher WPF
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyPreviewView {
+    pub folder: String,
+    pub profiles: Vec<LegacyProfile>,
+    pub settings: Option<LegacySettings>,
+    pub last_profile: Option<String>,
+    pub warnings: Vec<String>,
+    pub skipped: Vec<LegacySkipped>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyProfile {
+    /// ID que tendría en Next (el mismo que muestra `kero-import`).
+    pub id: String,
+    pub name: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub game_dir: String,
+    pub game_dir_status: PathStatus,
+    pub memory_mb: Option<u32>,
+    pub seconds_played: u64,
+    pub icon: IconView,
+}
+
+/// Ajustes compatibles. La sesión TecniStudio y el último perfil no son ajustes importables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacySettings {
+    pub offline_name: String,
+    pub language: &'static str,
+    pub game_width: u32,
+    pub game_height: u32,
+    pub fullscreen: bool,
+    pub show_snapshots: bool,
+    pub discord_rpc: bool,
+    pub preferred_source: &'static str,
+    pub prefer_latest_version: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacySkipped {
+    /// Posición en `perfiles.json`, desde 1.
+    pub position: usize,
+    pub name: Option<String>,
+    pub reason: String,
+}
+
+/// Vista previa de la carpeta del launcher antiguo. **No escribe nada.**
+pub fn legacy_preview_view(folder: &Path) -> Result<LegacyPreviewView, ViewError> {
+    let folder = existing_folder(folder)?;
+    let preview = read_legacy(&folder).map_err(|e| match e {
+        LegacyError::NotFound(_) => ViewError::new(
+            ErrorCode::LegacyDataMissing,
+            "la carpeta no contiene Data/: no parece una carpeta del launcher antiguo \
+             (normalmente .TecniLauncher)",
+        ),
+        e @ LegacyError::Io { .. } => ViewError::new(ErrorCode::Io, e.to_string()),
+    })?;
+    if !preview.has_valid_data() {
+        return Err(ViewError::new(
+            ErrorCode::LegacyNoValidData,
+            "la carpeta no tiene perfiles ni configuración legibles",
+        ));
+    }
+    let source_id = folder.to_string_lossy().into_owned();
+    Ok(LegacyPreviewView {
+        folder: folder.display().to_string(),
+        profiles: preview
+            .profiles
+            .iter()
+            .map(|p| LegacyProfile {
+                id: kero_import::legacy_profile_id(&source_id, &p.legacy_key),
+                name: p.draft.name.clone(),
+                minecraft_version: p.draft.minecraft_version.clone(),
+                loader: loader_label(&p.draft.loader),
+                loader_version: p.draft.loader_version.clone(),
+                game_dir: p.draft.game_dir.display().to_string(),
+                game_dir_status: PathStatus::of(p.game_dir_check),
+                memory_mb: p.draft.memory_mb,
+                seconds_played: p.draft.seconds_played,
+                icon: match &p.draft.icon {
+                    ProfileIcon::Builtin(n) => IconView::Builtin { index: *n },
+                    ProfileIcon::Url(_) => IconView::Remote,
+                    ProfileIcon::Default => IconView::Default,
+                },
+            })
+            .collect(),
+        settings: preview.settings.as_ref().map(legacy_settings),
+        last_profile: preview.last_profile.clone(),
+        warnings: preview.warnings.iter().map(ToString::to_string).collect(),
+        skipped: preview
+            .skipped
+            .iter()
+            .map(|s| LegacySkipped {
+                position: s.index + 1,
+                name: s.name.clone(),
+                reason: s.reason.to_string(),
+            })
+            .collect(),
+    })
+}
+
+fn legacy_settings(s: &Settings) -> LegacySettings {
+    LegacySettings {
+        offline_name: s.offline_name.clone(),
+        language: s.language.tag(),
+        game_width: s.game_width,
+        game_height: s.game_height,
+        fullscreen: s.fullscreen,
+        show_snapshots: s.show_snapshots,
+        discord_rpc: s.discord_rpc,
+        preferred_source: match s.preferred_source {
+            ContentSource::Modrinth => "Modrinth",
+            ContentSource::CurseForge => "CurseForge",
+        },
+        prefer_latest_version: s.prefer_latest_version,
+    }
+}
+
+fn loader_label(l: &Loader) -> String {
+    match l {
+        Loader::Vanilla => "Vanilla".into(),
+        Loader::Fabric => "Fabric".into(),
+        Loader::Forge => "Forge".into(),
+        Loader::NeoForge => "NeoForge".into(),
+        Loader::Quilt => "Quilt".into(),
+        Loader::Unknown(v) if v.is_empty() => "Sin loader".into(),
+        Loader::Unknown(v) => format!("Desconocido ({v})"),
+    }
+}
+
+/// Comprueba que la ruta es una carpeta existente y devuelve su forma resuelta. No crea nada.
+fn existing_folder(folder: &Path) -> Result<PathBuf, ViewError> {
+    if !folder.is_absolute() {
+        return Err(ViewError::new(
+            ErrorCode::FolderNotFound,
+            "la ruta debe ser absoluta",
+        ));
+    }
+    let resolved = kero_storage::canonical(folder).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ViewError::new(
+            ErrorCode::FolderNotFound,
+            format!("no existe la carpeta {}", folder.display()),
+        ),
+        _ => ViewError::new(ErrorCode::Io, format!("{}: {e}", folder.display())),
+    })?;
+    match std::fs::metadata(&resolved) {
+        Ok(m) if m.is_dir() => Ok(resolved),
+        Ok(_) => Err(ViewError::new(
+            ErrorCode::NotAFolder,
+            format!("{} no es una carpeta", resolved.display()),
+        )),
+        Err(e) => Err(ViewError::new(
+            ErrorCode::Io,
+            format!("{}: {e}", resolved.display()),
+        )),
+    }
+}

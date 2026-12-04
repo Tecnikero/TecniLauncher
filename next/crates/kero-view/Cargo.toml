@@ -1,0 +1,18 @@
+[package]
+name = "kero-view"
+description = "Vistas de solo lectura para la interfaz de KeroLauncher Next (biblioteca y vista previa del launcher WPF)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-core.workspace = true
+kero-legacy.workspace = true
+kero-storage.workspace = true
+kero-import.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

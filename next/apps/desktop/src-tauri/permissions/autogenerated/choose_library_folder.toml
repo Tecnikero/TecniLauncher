@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-library-folder"
+description = "Enables the choose_library_folder command without any pre-configured scope."
+commands.allow = ["choose_library_folder"]
+
+[[permission]]
+identifier = "deny-choose-library-folder"
+description = "Denies the choose_library_folder command without any pre-configured scope."
+commands.deny = ["choose_library_folder"]

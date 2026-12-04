@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Ventana principal: solo los cuatro comandos de lectura de la app. Sin shell, sin sistema de archivos, sin plugins del frontend.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-choose-library-folder",
+    "allow-reload-library",
+    "allow-choose-legacy-folder",
+    "allow-reload-legacy-preview"
+  ]
+}

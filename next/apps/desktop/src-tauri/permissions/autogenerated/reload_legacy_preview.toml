@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reload-legacy-preview"
+description = "Enables the reload_legacy_preview command without any pre-configured scope."
+commands.allow = ["reload_legacy_preview"]
+
+[[permission]]
+identifier = "deny-reload-legacy-preview"
+description = "Denies the reload_legacy_preview command without any pre-configured scope."
+commands.deny = ["reload_legacy_preview"]

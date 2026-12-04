@@ -13,6 +13,17 @@ El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Na
 | `kero-legacy` | Lee **sin escribir** `perfiles.json` y `config.json` del launcher WPF y devuelve una vista previa de la importación. |
 | `kero-storage` | Almacén propio de Next (`state.json`, esquema 1): lectura, validación del destino, bloqueo y guardado seguro. |
 | `kero-import` | Planifica e importa perfiles y ajustes del WPF al almacén de Next. Comando `kero-import`. |
+| `kero-view` | Vistas de solo lectura para la interfaz: biblioteca de Next y vista previa del WPF. |
+
+## App de escritorio (Fase 2A, solo lectura)
+
+`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Biblioteca, vista previa de importación y ajustes
+informativos. No escribe nada. Detalles, seguridad y comandos: [`apps/desktop/README.md`](apps/desktop/README.md).
+
+**Interfaz provisional:** es una herramienta técnica para probar el núcleo, no el diseño final. La
+versión final tomará como referencia el KeroLauncher WPF actual y conservará su identidad visual;
+antes de ampliar o rediseñar pantallas se revisará la interfaz actual y se aprobará una propuesta
+visual.
 
 ## Vista previa de migración (solo lectura)
 
