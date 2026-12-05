@@ -1729,6 +1729,7 @@ dependencies = [
 name = "kero-desktop"
 version = "0.1.0"
 dependencies = [
+ "kero-prefs",
  "kero-storage",
  "kero-view",
  "kero-wizard",
@@ -1756,6 +1757,14 @@ version = "0.1.0"
 dependencies = [
  "kero-core",
  "md-5",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kero-prefs"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
 ]

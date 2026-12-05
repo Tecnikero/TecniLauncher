@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-startup-library"
+description = "Enables the startup_library command without any pre-configured scope."
+commands.allow = ["startup_library"]
+
+[[permission]]
+identifier = "deny-startup-library"
+description = "Denies the startup_library command without any pre-configured scope."
+commands.deny = ["startup_library"]

@@ -6,6 +6,9 @@
 //! La interfaz nunca envía rutas: las carpetas se eligen con el diálogo nativo, que se abre desde
 //! Rust, y se guardan aquí. Los comandos de lectura solo leen esas carpetas.
 //!
+//! La carpeta de Jugar se recuerda entre aperturas en `preferences.json` (`kero_prefs`), en la
+//! carpeta de configuración de la app y separada de `state.json`. Solo guarda esa ruta.
+//!
 //! La única escritura es la del asistente de importación (`import_apply`). El plan autorizado vive
 //! en `kero_wizard::ImportWizard`: la interfaz solo recibe una vista y un token de un solo uso, y
 //! no puede cambiar el origen, el destino ni el contenido del plan.
@@ -13,17 +16,53 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use kero_view::{library_view, LegacyPreviewView, LibraryView, ViewError};
+use kero_storage::validate_destination;
+use kero_view::{library_view, ErrorCode, LegacyPreviewView, LibraryView, ViewError};
 use kero_wizard::{
     run_apply, ApplyOptions, ApplyResultView, DestView, ImportWizard, PlanView, WizardError,
     WizardErrorCode,
 };
+use serde::Serialize;
 use tauri::{Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-/// Carpeta de Jugar elegida en esta sesión. Nada se recuerda entre ejecuciones.
+/// Carpeta de Jugar abierta ahora.
 #[derive(Default)]
 struct Library(Mutex<Option<PathBuf>>);
+
+/// Ruta de `preferences.json`. `None` si el sistema no da una carpeta de configuración: entonces
+/// la app funciona igual, pero no recuerda la carpeta.
+struct Prefs(Option<PathBuf>);
+
+impl Prefs {
+    fn in_config_dir<R: Runtime>(app: &tauri::App<R>) -> Self {
+        Self(
+            app.path()
+                .app_config_dir()
+                .ok()
+                .map(|d| d.join(kero_prefs::FILE_NAME)),
+        )
+    }
+}
+
+/// Carpeta abierta en Jugar tras elegirla. `remember_error` explica por qué no se pudo recordar
+/// para la próxima apertura (la carpeta se muestra igual).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryChoice {
+    library: LibraryView,
+    remember_error: Option<String>,
+}
+
+/// Lo que Jugar muestra al iniciar.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartupLibrary {
+    /// Carpeta recordada (o la ya abierta en esta ejecución), aunque no se haya podido leer.
+    folder: Option<String>,
+    library: Option<LibraryView>,
+    error: Option<ViewError>,
+}
 
 /// Sesión del asistente de importación.
 #[derive(Default)]
@@ -48,25 +87,91 @@ fn internal(message: &str) -> WizardError {
     }
 }
 
-// --- Jugar (solo lectura) ----------------------------------------------------------------------
+// --- Jugar (solo lectura de los datos) ---------------------------------------------------------
 
+/// Lee una carpeta de Jugar con las mismas comprobaciones de ruta que un destino de importación
+/// (absoluta, sin «..», carpeta real). No escribe nada.
+fn open_library(path: &std::path::Path) -> Result<LibraryView, ViewError> {
+    let view = library_view(path)?;
+    validate_destination(std::path::Path::new(&view.folder), &[])
+        .map_err(|e| ViewError::new(ErrorCode::NotAFolder, e.to_string()))?;
+    Ok(view)
+}
+
+/// Recuerda la carpeta para la próxima apertura. Devuelve el motivo si no se pudo.
+fn remember(prefs: &Prefs, view: &LibraryView) -> Option<String> {
+    let Some(file) = &prefs.0 else {
+        return Some("el sistema no indica una carpeta de configuración para la app".into());
+    };
+    kero_prefs::remember_library_folder(file, std::path::Path::new(&view.folder))
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// Al iniciar: abre la carpeta recordada, si la hay. Solo lee esa carpeta; nunca busca otras.
+#[tauri::command]
+fn startup_library(library: State<'_, Library>, prefs: State<'_, Prefs>) -> StartupLibrary {
+    let mut current = library.0.lock().unwrap();
+    if current.is_none() {
+        let loaded = match &prefs.0 {
+            Some(file) => kero_prefs::load(file),
+            None => Ok(None),
+        };
+        match loaded {
+            Ok(p) => *current = p.and_then(|p| p.library_folder),
+            Err(e) => {
+                return StartupLibrary {
+                    folder: None,
+                    library: None,
+                    error: Some(ViewError::new(ErrorCode::PrefsUnreadable, e.to_string())),
+                }
+            }
+        }
+    }
+    let Some(path) = current.clone() else {
+        return StartupLibrary {
+            folder: None,
+            library: None,
+            error: None,
+        };
+    };
+    drop(current);
+    let (library, error) = match open_library(&path) {
+        Ok(v) => (Some(v), None),
+        Err(e) => (None, Some(e)),
+    };
+    StartupLibrary {
+        folder: Some(path.display().to_string()),
+        library,
+        error,
+    }
+}
+
+/// Elige otra carpeta. Solo se recuerda si se ha podido leer bien; si no, se muestra el error y
+/// se mantiene la recordada.
 #[tauri::command]
 async fn choose_library_folder<R: Runtime>(
     window: WebviewWindow<R>,
     library: State<'_, Library>,
-) -> Result<Option<LibraryView>, ViewError> {
+    prefs: State<'_, Prefs>,
+) -> Result<Option<LibraryChoice>, ViewError> {
     let Some(path) = pick_folder(&window, "Elige la carpeta de datos de KeroLauncher Next").await
     else {
         return Ok(None);
     };
     *library.0.lock().unwrap() = Some(path.clone());
-    library_view(&path).map(Some)
+    let library = open_library(&path)?;
+    let remember_error = remember(&prefs, &library);
+    Ok(Some(LibraryChoice {
+        library,
+        remember_error,
+    }))
 }
 
 #[tauri::command]
 fn reload_library(library: State<'_, Library>) -> Result<Option<LibraryView>, ViewError> {
     let path = library.0.lock().unwrap().clone();
-    path.map(|p| library_view(&p)).transpose()
+    path.map(|p| open_library(&p)).transpose()
 }
 
 // --- Asistente de importación ------------------------------------------------------------------
@@ -155,24 +260,33 @@ async fn import_apply<R: Runtime>(
     })?
 }
 
-/// Abre en Jugar el destino de la última importación guardada y lo vuelve a leer.
+/// Abre en Jugar el destino de la última importación guardada, lo vuelve a leer y lo recuerda.
 #[tauri::command]
 fn import_open_in_play(
     wizard: State<'_, Wizard>,
     library: State<'_, Library>,
-) -> Result<Option<LibraryView>, ViewError> {
+    prefs: State<'_, Prefs>,
+) -> Result<Option<LibraryChoice>, ViewError> {
     let Some(dest) = wizard.0.lock().unwrap().imported_dest().map(PathBuf::from) else {
         return Ok(None);
     };
     *library.0.lock().unwrap() = Some(dest.clone());
-    library_view(&dest).map(Some)
+    let library = open_library(&dest)?;
+    let remember_error = remember(&prefs, &library);
+    Ok(Some(LibraryChoice {
+        library,
+        remember_error,
+    }))
 }
 
-/// Comandos y estado de la app (también lo usan las pruebas con el runtime simulado).
+/// Comandos y estado de la app (también lo usan las pruebas con el runtime simulado). La ruta de
+/// las preferencias (`Prefs`) la pone `main` o cada prueba: así las pruebas nunca tocan la
+/// carpeta de configuración real.
 fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
     base.manage(Library::default())
         .manage(Wizard::default())
         .invoke_handler(tauri::generate_handler![
+            startup_library,
             choose_library_folder,
             reload_library,
             import_reset,
@@ -195,6 +309,11 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 fn main() {
     builder(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let prefs = Prefs::in_config_dir(app);
+            app.manage(prefs);
+            Ok(())
+        })
         .run(context())
         .expect("error al iniciar KeroLauncher Next");
 }

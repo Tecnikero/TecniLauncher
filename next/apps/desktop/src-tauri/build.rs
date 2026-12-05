@@ -1,9 +1,11 @@
 fn main() {
     // Solo estos comandos de la app existen para la interfaz, y cada uno necesita además un
-    // permiso concedido en `capabilities/`. Solo `import_apply` escribe, y únicamente el plan
-    // guardado en Rust (ver `kero-wizard`).
+    // permiso concedido en `capabilities/`. Solo `import_apply` escribe datos, y únicamente el
+    // plan guardado en Rust (ver `kero-wizard`). Elegir carpeta en Jugar guarda además su ruta en
+    // las preferencias de la app (`kero-prefs`), fuera de los datos.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "startup_library",
             "choose_library_folder",
             "reload_library",
             "import_reset",

@@ -280,5 +280,10 @@ Ajustes y acceso a la vista previa de importación; ventana mínima 800 × 520 c
 Launcher con la maqueta aprobada. Cambios respecto a la maqueta: el paso «Avisos» se llama
 «Revisión» y muestra también nuevos, ya importados, conflictos y omitidos; el paso «Origen» pide
 además la carpeta de datos de Next (destino) y muestra su ruta; «Confirmar» lista las rutas que se
-crean, sustituyen o copian. No recuerda las carpetas entre reinicios. Probado en Windows con datos
+crean, sustituyen o copian. No recuerda sus carpetas entre reinicios. Probado en Windows con datos
 ficticios; falta la prueba visual en Linux y macOS. Detalles en `apps/desktop/README.md`.
+
+**Carpeta de Jugar recordada (pendiente de revisión):** Jugar abre al iniciar la última carpeta de
+datos elegida y muestra un error claro si ya no sirve, con «Cambiar carpeta…» y «Volver a leer».
+Se guarda solo la ruta, en `preferences.json` de la app, separada de `state.json`. Probado en
+Windows con datos ficticios; falta la prueba visual en Linux y macOS.

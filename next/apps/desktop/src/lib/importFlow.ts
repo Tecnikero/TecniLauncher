@@ -10,7 +10,7 @@ import type {
   ApplyResultView,
   DestView,
   LegacyPreviewView,
-  LibraryView,
+  LibraryChoice,
   PlanView,
   WizardError,
   WizardErrorCode,
@@ -23,7 +23,7 @@ export interface ImportApi {
   chooseDest(): Promise<DestView | null>;
   prepare(profileIds: string[], settings: boolean): Promise<PlanView>;
   apply(token: string): Promise<ApplyResultView>;
-  openInPlay(): Promise<LibraryView | null>;
+  openInPlay(): Promise<LibraryChoice | null>;
 }
 
 export type Step = "origin" | "profiles" | "review" | "confirm" | "result";
@@ -274,8 +274,8 @@ export class ImportFlow {
     return true;
   }
 
-  /** Abre en Jugar el destino recién importado (lo vuelve a leer). */
-  async openInPlay(): Promise<LibraryView | null> {
+  /** Abre en Jugar el destino recién importado (lo vuelve a leer y lo recuerda). */
+  async openInPlay(): Promise<LibraryChoice | null> {
     if (this.state.busy || !this.state.result) return null;
     this.set({ busy: "open" });
     try {

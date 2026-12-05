@@ -6,8 +6,10 @@ import type {
   ApplyResultView,
   DestView,
   LegacyPreviewView,
+  LibraryChoice,
   LibraryView,
   PlanView,
+  StartupLibrary,
   ViewError,
 } from "./types";
 import { toWizardError, type ImportApi } from "./importFlow";
@@ -35,8 +37,10 @@ async function wizardCall<T>(cmd: string, args?: Record<string, unknown>): Promi
   }
 }
 
-/** Abre el diálogo de carpetas. `null` si el usuario cancela. */
-export const chooseLibraryFolder = () => call<LibraryView | null>("choose_library_folder");
+/** Al iniciar: la carpeta recordada, si la hay (nunca falla: el error viene dentro). */
+export const startupLibrary = () => call<StartupLibrary>("startup_library");
+/** Abre el diálogo de carpetas y recuerda la elegida. `null` si el usuario cancela. */
+export const chooseLibraryFolder = () => call<LibraryChoice | null>("choose_library_folder");
 /** Vuelve a leer la carpeta elegida. `null` si aún no se eligió ninguna. */
 export const reloadLibrary = () => call<LibraryView | null>("reload_library");
 
@@ -49,7 +53,7 @@ export const importApi: ImportApi = {
   prepare: (profileIds, settings) =>
     wizardCall<PlanView>("import_prepare", { profileIds, settings }),
   apply: (token) => wizardCall<ApplyResultView>("import_apply", { token }),
-  openInPlay: () => call<LibraryView | null>("import_open_in_play"),
+  openInPlay: () => call<LibraryChoice | null>("import_open_in_play"),
 };
 
 export { toViewError, toWizardError };

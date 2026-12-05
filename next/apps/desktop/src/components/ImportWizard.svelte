@@ -5,7 +5,7 @@
   import { importApi } from "../lib/api";
   import { ImportFlow, canCancel, canNext, steps, type FlowState } from "../lib/importFlow";
   import { formatPlayed } from "../lib/profiles";
-  import type { LibraryView, WizardError } from "../lib/types";
+  import type { LibraryChoice, WizardError } from "../lib/types";
   import Icon from "./Icon.svelte";
   import ProfileIcon from "./ProfileIcon.svelte";
   import PathBadge from "./PathBadge.svelte";
@@ -13,7 +13,7 @@
   let {
     onClose,
     onOpenInPlay,
-  }: { onClose: () => void; onOpenInPlay: (view: LibraryView) => void } = $props();
+  }: { onClose: () => void; onOpenInPlay: (choice: LibraryChoice) => void } = $props();
 
   let s = $state<FlowState>(undefined as unknown as FlowState);
   const flow = new ImportFlow(importApi, (next) => (s = next));

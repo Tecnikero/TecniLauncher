@@ -21,9 +21,10 @@ tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
 kero-view = { path = "../../../crates/kero-view" }
 kero-wizard = { path = "../../../crates/kero-wizard" }
+kero-prefs = { path = "../../../crates/kero-prefs" }
+kero-storage = { path = "../../../crates/kero-storage" }
 
 [dev-dependencies]
 # Runtime simulado de Tauri para probar los comandos sin ventana ni webview.
 tauri = { version = "2.13", features = ["test"] }
-kero-storage = { path = "../../../crates/kero-storage" }
 serde_json = "1"

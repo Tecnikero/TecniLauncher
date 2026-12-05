@@ -82,6 +82,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kero-prefs"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kero-storage"
 version = "0.1.0"
 dependencies = [

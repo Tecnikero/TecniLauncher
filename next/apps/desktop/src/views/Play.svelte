@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { chooseLibraryFolder, reloadLibrary, toViewError } from "../lib/api";
-  import type { LibraryProfile, LibraryView, Load } from "../lib/types";
+  import { onMount, tick } from "svelte";
+  import { chooseLibraryFolder, reloadLibrary, startupLibrary, toViewError } from "../lib/api";
+  import type { LibraryChoice, LibraryProfile, LibraryView, Load } from "../lib/types";
+  import { fromStartup, rememberNote } from "../lib/library";
   import {
     formatMemory,
     formatPlayed,
@@ -14,8 +15,12 @@
   import ProfileIcon from "../components/ProfileIcon.svelte";
   import PathBadge from "../components/PathBadge.svelte";
 
-  let view = $state<Load<LibraryView>>({ kind: "idle" });
+  let view = $state<Load<LibraryView>>({ kind: "loading" });
   let chosen = $state(false);
+  /** Carpeta recordada que no se pudo abrir al iniciar. */
+  let failedFolder = $state<string | null>(null);
+  /** Aviso si la carpeta elegida no se podrá recordar. */
+  let note = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
   let query = $state("");
   let busy = $derived(view.kind === "loading");
@@ -28,6 +33,17 @@
   // El orden viene del núcleo (último jugado primero). Buscar filtra, nunca reordena.
   const visible = $derived(data ? data.profiles.filter((p) => matchesQuery(p, query)) : []);
   const selected = $derived(data?.profiles.find((p) => p.id === selectedId) ?? null);
+
+  // Al iniciar, abre la carpeta recordada (si la hay). Solo lee esa carpeta.
+  onMount(async () => {
+    try {
+      const start = fromStartup(await startupLibrary());
+      if (start.view.kind === "ready") selectedId = initialSelection(start.view.data, null);
+      ({ view, chosen, failedFolder } = start);
+    } catch (e) {
+      view = { kind: "error", error: toViewError(e) };
+    }
+  });
 
   async function run(action: () => Promise<LibraryView | null>, isChoose: boolean) {
     const previous = view;
@@ -43,18 +59,33 @@
       if (isChoose) query = "";
       view = { kind: "ready", data: result };
       chosen = true;
+      failedFolder = null;
     } catch (e) {
       view = { kind: "error", error: toViewError(e) };
-      if (isChoose) chosen = true;
+      if (isChoose) {
+        chosen = true;
+        failedFolder = null;
+        note = null;
+      }
     }
   }
 
-  /** Muestra una carpeta ya leída (p. ej. el destino recién importado, desde el asistente). */
-  export function show(result: LibraryView) {
-    selectedId = initialSelection(result, null);
+  async function choose() {
+    await run(async () => {
+      const choice = await chooseLibraryFolder();
+      if (choice) note = rememberNote(choice);
+      return choice?.library ?? null;
+    }, true);
+  }
+
+  /** Muestra una carpeta ya leída (el destino recién importado, desde el asistente). */
+  export function show(choice: LibraryChoice) {
+    selectedId = initialSelection(choice.library, null);
     query = "";
-    view = { kind: "ready", data: result };
+    view = { kind: "ready", data: choice.library };
     chosen = true;
+    failedFolder = null;
+    note = rememberNote(choice);
   }
 
   // Seleccionar solo cambia el detalle: no reordena la lista ni toca «último jugado».
@@ -129,7 +160,7 @@
           <Icon name="refresh" />Volver a leer
         </button>
       {/if}
-      <button class="primary" onclick={() => run(chooseLibraryFolder, true)} disabled={busy}>
+      <button class="primary" onclick={choose} disabled={busy}>
         <Icon name="folder" />{chosen ? "Cambiar carpeta…" : "Elegir carpeta…"}
       </button>
     </div>
@@ -141,17 +172,28 @@
       <span class="mono">{data.folder}</span>
     </div>
   {/if}
+  {#if data && note}
+    <p class="remember-note small" role="status">{note}</p>
+  {/if}
 
   {#if view.kind === "idle"}
     <StatePanel kind="empty" title="Elige la carpeta de datos de Next">
-      Jugar no abre nada por su cuenta: elige la carpeta donde Next guarda sus datos (la que
-      contiene <span class="mono">state.json</span>). Solo se lee; no se crea ni se modifica nada.
+      Elige la carpeta donde Next guarda sus datos (la que contiene
+      <span class="mono">state.json</span>). Solo se lee; no se crea ni se modifica nada en ella. Se
+      recordará para abrirla la próxima vez.
     </StatePanel>
   {:else if view.kind === "loading"}
     <StatePanel kind="loading" title="Leyendo la carpeta…" />
   {:else if view.kind === "error"}
     <StatePanel kind="error" error={view.error}>
-      Puedes elegir otra carpeta o volver a leer esta cuando lo hayas revisado.
+      {#if failedFolder}
+        No se pudo abrir la carpeta recordada <span class="mono">{failedFolder}</span>. Elige otra
+        con «Cambiar carpeta…» o vuelve a leer esta cuando la hayas revisado.
+      {:else if chosen}
+        Puedes elegir otra carpeta o volver a leer esta cuando lo hayas revisado.
+      {:else}
+        Elige la carpeta con «Elegir carpeta…».
+      {/if}
     </StatePanel>
   {:else if data && !data.hasData}
     <StatePanel kind="empty" title="Esta carpeta no tiene datos de Next">
@@ -355,6 +397,11 @@
 
   .folder-line {
     margin-top: -6px;
+  }
+
+  .remember-note {
+    margin: -6px 0 0;
+    color: var(--warning);
   }
 
   .grid {

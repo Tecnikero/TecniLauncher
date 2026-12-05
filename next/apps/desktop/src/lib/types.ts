@@ -10,6 +10,7 @@ export type ErrorCode =
   | "store_corrupt"
   | "store_newer_schema"
   | "store_unexpected_link"
+  | "prefs_unreadable"
   | "io";
 
 export interface ViewError {
@@ -89,6 +90,19 @@ export interface LegacyPreviewView {
   lastProfile: string | null;
   warnings: string[];
   skipped: LegacySkipped[];
+}
+
+/** Carpeta abierta en Jugar tras elegirla. `rememberError`: por qué no se recordará. */
+export interface LibraryChoice {
+  library: LibraryView;
+  rememberError: string | null;
+}
+
+/** Lo que Jugar muestra al iniciar (carpeta recordada). */
+export interface StartupLibrary {
+  folder: string | null;
+  library: LibraryView | null;
+  error: ViewError | null;
 }
 
 /** Estado de una carga en pantalla. */

@@ -1,4 +1,4 @@
-# KeroLauncher Next · app de escritorio (Fase 2C: asistente de importación)
+# KeroLauncher Next · app de escritorio (Fase 2C: asistente de importación y carpeta recordada)
 
 Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**. Todo es de **solo lectura** salvo un comando:
 `import_apply`, que guarda una importación revisada y confirmada en la carpeta de Next elegida. Sigue el diseño
@@ -6,7 +6,7 @@ aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquet
 
 - **Barra lateral:** Jugar y Ajustes activos. Complementos, ModPacks, KeroClient y Amigos se ven
   pero están deshabilitados y explicados. Por debajo de 1000 px solo muestra iconos.
-- **Jugar:** elegir la carpeta de datos de Next, buscar y seleccionar perfiles (teclado: Ctrl+F,
+- **Jugar:** elegir la carpeta de datos de Next (se recuerda entre aperturas, ver abajo), buscar y seleccionar perfiles (teclado: Ctrl+F,
   flechas, Inicio/Fin, Esc) y ver el detalle real del perfil (versión, loader, tiempo jugado,
   memoria, carpeta). El último jugado iría arriba y seleccionado, pero `state.json` (esquema 1) aún
   no guarda ese dato, así que se selecciona el primero. Cambiar la selección no reordena nada.
@@ -18,6 +18,11 @@ aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquet
   en qué ruta) → Resultado («Ver perfiles en Jugar» abre el destino y lo vuelve a leer). Se puede
   volver atrás y cancelar hasta pulsar «Importar». Cambiar origen, destino o selección anula el
   plan mostrado.
+- **Carpeta recordada:** al iniciar, Jugar abre la última carpeta de datos elegida (con «Cambiar
+  carpeta…» o con «Ver perfiles en Jugar» del asistente) sin volver a preguntar. Si ya no existe,
+  no se puede leer, su `state.json` está dañado o las preferencias no se entienden, muestra un
+  error claro y deja elegir otra; «Volver a leer» reintenta la misma. Una carpeta que falla al
+  elegirla se muestra con su error pero no sustituye a la recordada.
 
 Deshabilitado y explicado: JUGAR, crear/editar perfiles, usar código, mods, abrir carpeta,
 compartir, cuentas e instalaciones. No hay datos ficticios ni noticias en la app.
@@ -51,14 +56,29 @@ webview del sistema (WebKitGTK en Linux).
 
 ## Seguridad
 
-- **Nueve comandos, solo uno escribe:** `choose_library_folder`, `reload_library`, `import_reset`,
+- **Diez comandos, solo uno escribe datos:** `startup_library`, `choose_library_folder`,
+  `reload_library`, `import_reset`,
   `import_cancel`, `import_choose_source`, `import_choose_dest`, `import_prepare`, `import_apply` e
   `import_open_in_play`. `build.rs` los declara con `AppManifest::commands` y
   `capabilities/main.json` los concede solo a la ventana `main`. No se conceden permisos de `core`,
   ni del diálogo, ni de sistema de archivos ni de shell. `import_apply` es la única escritura y solo
   guarda en el destino elegido, a través de `kero-import::apply`.
 - **La interfaz nunca envía rutas.** El diálogo de carpetas se abre desde Rust; las carpetas
-  elegidas quedan en memoria. Nada se recuerda entre ejecuciones (tampoco las del asistente).
+  elegidas quedan en memoria.
+- **Preferencias aparte (`kero-prefs`).** Solo se recuerda la carpeta de Jugar, en
+  `preferences.json` dentro de la carpeta de configuración de la app (Windows:
+  `%APPDATA%\online.tecnistudio.kerolauncher.next\`; Linux:
+  `~/.config/online.tecnistudio.kerolauncher.next/`; macOS:
+  `~/Library/Application Support/online.tecnistudio.kerolauncher.next/`). Contenido:
+  `{"schema": 1, "libraryFolder": "<ruta absoluta>"}`. Nada de sesiones, credenciales ni perfiles;
+  no está en la carpeta de datos ni dentro de `state.json`. Se guarda con temporal + renombrado; un
+  enlace o un archivo de una versión más nueva no se sustituyen. Un archivo dañado se informa y se
+  sustituye solo cuando el usuario elige otra carpeta. Las carpetas del asistente (origen y
+  destino) no se recuerdan.
+- **Misma validación de rutas:** la carpeta recordada o elegida pasa por las mismas comprobaciones
+  que antes (ruta absoluta, carpeta real, `state.json` no enlazado) y además por
+  `validate_destination` sin rutas protegidas (sin «..», sin rutas vacías). El asistente sigue
+  validando su destino como antes; recordar una carpeta no lo salta.
 - **El plan vive en Rust.** `import_prepare` calcula el plan con `kero-import::plan` y lo guarda en
   la sesión; la interfaz recibe una vista y un token de un solo uso. `import_apply` solo recibe ese
   token: vuelve a planificar con las mismas carpetas y selección y, si el resultado no coincide
@@ -71,7 +91,8 @@ webview del sistema (WebKitGTK en Linux).
   y contiene la nueva revisión.
 - **No se puede cancelar mientras se guarda:** el motor no permite parar una escritura a medias de
   forma segura, así que durante «Importando…» los botones y Esc quedan bloqueados.
-- **Al arrancar no se lee nada.** El usuario tiene que elegir cada carpeta.
+- **Al arrancar solo se lee la carpeta recordada** (su `state.json`), nunca otras ni el launcher
+  antiguo. En el primer inicio no se lee ni se crea nada.
 - **Lecturas limitadas:** en Next, solo `state.json` (y la lista de `backups/` si está dañado); en el
   WPF, solo `Data/perfiles.json`, `Data/perfiles.json.bak` y `Data/config.json`. Las instancias
   antiguas quedan como rutas externas: no se copian, mueven ni modifican. De las carpetas de
@@ -113,7 +134,7 @@ https://tauri.app/start/prerequisites/; macOS: Xcode Command Line Tools).
 cd next/apps/desktop
 npm ci                     # dependencias locales
 npm run check              # svelte-check + comprobación de HTML
-npm test                   # pruebas de src/lib, del flujo del asistente y de permisos (node --test)
+npm test                   # pruebas de src/lib, del asistente, de Jugar al iniciar y de permisos (node --test)
 npm run build              # necesario antes de las pruebas de Rust (genera dist/)
 cargo test --manifest-path src-tauri/Cargo.toml   # comandos Tauri con IPC simulado y permisos reales
 npm run build              # solo la interfaz (dist/)
@@ -144,7 +165,7 @@ terminar, «Ver perfiles en Jugar». Repetir muestra los perfiles como «ya impo
 ## Pendiente
 
 - Detección de `.TecniLauncher` al arrancar (D12): sin hacer; el origen se elige siempre a mano.
-- Recordar las carpetas elegidas entre reinicios: sin hacer, a propósito.
+- Olvidar la carpeta recordada sin elegir otra: sin hacer (se puede cambiar, no borrar).
 - Cancelar durante el guardado: no se ofrece (ver Seguridad).
 - Tipos TypeScript escritos a mano en `src/lib/types.ts`; generarlos desde Rust más adelante.
 - Solo español.

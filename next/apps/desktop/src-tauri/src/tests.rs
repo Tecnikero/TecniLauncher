@@ -15,7 +15,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use super::{builder, context, Wizard};
+use super::{builder, context, Prefs, Wizard};
 
 struct TempDir(PathBuf);
 
@@ -55,7 +55,13 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    app_with_prefs(None)
+}
+
+/// App simulada con las preferencias en `prefs` (siempre una carpeta temporal, nunca la real).
+fn app_with_prefs(prefs: Option<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = builder(mock_builder())
+        .manage(Prefs(prefs))
         .build(context())
         .expect("no se pudo crear la app simulada");
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -166,8 +172,11 @@ fn full_flow_over_ipc_applies_once_and_opens_in_play() {
     assert_eq!(fs::read(dest.join("state.json")).unwrap(), before);
 
     // Jugar abre el destino importado.
-    let lib = invoke(&w, "import_open_in_play", json!({})).unwrap();
+    let opened = invoke(&w, "import_open_in_play", json!({})).unwrap();
+    let lib = &opened["library"];
     assert_eq!(lib["profiles"].as_array().unwrap().len(), 2);
+    // Sin carpeta de configuración no se recuerda, y se explica.
+    assert!(opened["rememberError"].is_string());
     let again = invoke(&w, "reload_library", json!({})).unwrap();
     assert_eq!(again["revision"], lib["revision"]);
 }
@@ -269,4 +278,169 @@ fn only_the_main_window_has_the_permissions() {
         .unwrap_err();
         assert!(err.to_string().contains("not allowed"), "{cmd}: {err}");
     }
+}
+
+// --- Carpeta recordada entre aperturas -----------------------------------------------------------
+
+fn startup(w: &WebviewWindow<MockRuntime>) -> Value {
+    invoke(w, "startup_library", json!({})).unwrap()
+}
+
+/// Importa el fixture en `dest` con el asistente y lo abre en Jugar (que lo recuerda).
+fn import_and_open(w: &WebviewWindow<MockRuntime>) -> Value {
+    let plan = invoke(
+        w,
+        "import_prepare",
+        json!({ "profileIds": [], "settings": true }),
+    )
+    .unwrap();
+    let all = ids(&plan);
+    let plan = invoke(
+        w,
+        "import_prepare",
+        json!({ "profileIds": all, "settings": true }),
+    )
+    .unwrap();
+    invoke(w, "import_apply", json!({ "token": plan["token"] })).unwrap();
+    invoke(w, "import_open_in_play", json!({})).unwrap()
+}
+
+#[test]
+fn first_start_shows_nothing_and_writes_nothing() {
+    let tmp = TempDir::new("first");
+    let prefs = tmp.join("config").join("preferences.json");
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    let s = startup(&w);
+    assert_eq!(s["folder"], Value::Null);
+    assert_eq!(s["library"], Value::Null);
+    assert_eq!(s["error"], Value::Null);
+    assert!(!tmp.join("config").exists(), "iniciar no crea nada");
+    assert_eq!(
+        invoke(&w, "reload_library", json!({})).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
+fn the_chosen_folder_is_opened_again_after_a_restart() {
+    let tmp = TempDir::new("restart");
+    let prefs = tmp.join("config").join("preferences.json");
+    let dest = {
+        let (app, w) = app_with_prefs(Some(prefs.clone()));
+        let (_src, dest) = choose(&app, &tmp);
+        let opened = import_and_open(&w);
+        assert_eq!(opened["rememberError"], Value::Null);
+        dest
+    };
+    // Solo se guarda la ruta, separada de state.json.
+    let saved: Value = serde_json::from_slice(&fs::read(&prefs).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!({ "schema": 1, "libraryFolder": dest.display().to_string() })
+    );
+    assert!(!dest.join("preferences.json").exists());
+
+    // «Reinicio»: app nueva con las mismas preferencias.
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    let s = startup(&w);
+    assert_eq!(s["error"], Value::Null);
+    assert_eq!(s["folder"], dest.display().to_string());
+    assert_eq!(s["library"]["profiles"].as_array().unwrap().len(), 5);
+    let again = invoke(&w, "reload_library", json!({})).unwrap();
+    assert_eq!(again["revision"], s["library"]["revision"]);
+}
+
+#[test]
+fn changing_the_folder_replaces_the_remembered_one() {
+    let tmp = TempDir::new("change");
+    let prefs = tmp.join("preferences.json");
+    let first = tmp.join("primera");
+    fs::create_dir_all(&first).unwrap();
+    kero_prefs::remember_library_folder(&prefs, &first).unwrap();
+
+    let (app, w) = app_with_prefs(Some(prefs.clone()));
+    assert_eq!(startup(&w)["folder"], first.display().to_string());
+    // Elegir otra (aquí, el destino de una importación abierto en Jugar).
+    let (_src, dest) = choose(&app, &tmp);
+    import_and_open(&w);
+    let loaded = kero_prefs::load(&prefs).unwrap().unwrap();
+    assert_eq!(loaded.library_folder, Some(dest.clone()));
+    drop((app, w));
+
+    let (_app, w) = app_with_prefs(Some(prefs));
+    assert_eq!(startup(&w)["folder"], dest.display().to_string());
+}
+
+#[test]
+fn a_missing_or_damaged_folder_shows_a_clear_error_and_can_be_retried() {
+    let tmp = TempDir::new("errors");
+    let prefs = tmp.join("preferences.json");
+
+    // La carpeta ya no existe.
+    let gone = tmp.join("borrada");
+    kero_prefs::remember_library_folder(&prefs, &gone).unwrap();
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    let s = startup(&w);
+    assert_eq!(s["folder"], gone.display().to_string());
+    assert_eq!(s["library"], Value::Null);
+    assert_eq!(s["error"]["code"], "folder_not_found");
+    // Al volver a leer se reintenta la misma carpeta (p. ej. tras conectar el disco).
+    fs::create_dir_all(&gone).unwrap();
+    let back = invoke(&w, "reload_library", json!({})).unwrap();
+    assert_eq!(back["hasData"], false);
+
+    // state.json dañado: error y nada modificado.
+    let bad = tmp.join("danada");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(bad.join("state.json"), "{ roto").unwrap();
+    kero_prefs::remember_library_folder(&prefs, &bad).unwrap();
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    let s = startup(&w);
+    assert_eq!(s["error"]["code"], "store_corrupt");
+    assert_eq!(
+        fs::read_to_string(bad.join("state.json")).unwrap(),
+        "{ roto"
+    );
+
+    // Un archivo en lugar de carpeta.
+    let file = tmp.join("archivo");
+    fs::write(&file, "x").unwrap();
+    kero_prefs::remember_library_folder(&prefs, &file).unwrap();
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    assert_eq!(startup(&w)["error"]["code"], "not_a_folder");
+
+    // Las preferencias dañadas se informan y no se tocan.
+    fs::write(&prefs, "{no es json").unwrap();
+    let (_app, w) = app_with_prefs(Some(prefs.clone()));
+    let s = startup(&w);
+    assert_eq!(s["error"]["code"], "prefs_unreadable");
+    assert_eq!(s["folder"], Value::Null);
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), "{no es json");
+}
+
+#[test]
+fn a_damaged_choice_is_shown_but_not_remembered() {
+    let tmp = TempDir::new("notremembered");
+    let prefs = tmp.join("preferences.json");
+    let good = tmp.join("buena");
+    fs::create_dir_all(&good).unwrap();
+    kero_prefs::remember_library_folder(&prefs, &good).unwrap();
+
+    let (app, w) = app_with_prefs(Some(prefs.clone()));
+    let (_src, dest) = choose(&app, &tmp);
+    let plan = invoke(
+        &w,
+        "import_prepare",
+        json!({ "profileIds": [], "settings": true }),
+    )
+    .unwrap();
+    invoke(&w, "import_apply", json!({ "token": plan["token"] })).unwrap();
+    // El destino se daña antes de abrirlo en Jugar: error y la recordada sigue igual.
+    fs::write(dest.join("state.json"), "{ roto").unwrap();
+    let err = invoke(&w, "import_open_in_play", json!({})).unwrap_err();
+    assert_eq!(err["code"], "store_corrupt");
+    assert_eq!(
+        kero_prefs::load(&prefs).unwrap().unwrap().library_folder,
+        Some(good)
+    );
 }

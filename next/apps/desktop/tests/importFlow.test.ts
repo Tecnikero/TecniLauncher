@@ -6,6 +6,7 @@ import type {
   ApplyResultView,
   DestView,
   LegacyPreviewView,
+  LibraryChoice,
   LibraryView,
   PlanView,
   WizardError,
@@ -93,6 +94,7 @@ function fakeApi(applyImpl?: (token: string) => Promise<ApplyResultView>) {
     profiles: [],
     lastPlayedId: null,
   };
+  const choice: LibraryChoice = { library, rememberError: null };
   const api: ImportApi = {
     reset: async () => void calls.push("reset"),
     cancel: async () => void calls.push("cancel"),
@@ -117,7 +119,7 @@ function fakeApi(applyImpl?: (token: string) => Promise<ApplyResultView>) {
           verified: true,
         };
       }),
-    openInPlay: async () => (calls.push("open"), library),
+    openInPlay: async () => (calls.push("open"), choice),
   };
   return { api, calls };
 }
@@ -253,7 +255,7 @@ test("el éxito permite abrir el destino en Jugar", async () => {
   await flow.confirm();
   assert.equal(flow.state.result?.verified, true);
   const lib = await flow.openInPlay();
-  assert.equal(lib?.folder, dest.folder);
+  assert.equal(lib?.library.folder, dest.folder);
   assert.ok(calls.includes("open"));
 });
 

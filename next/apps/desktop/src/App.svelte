@@ -4,7 +4,7 @@
   import Play from "./views/Play.svelte";
   import Settings from "./views/Settings.svelte";
   import ImportWizard from "./components/ImportWizard.svelte";
-  import type { LibraryView } from "./lib/types";
+  import type { LibraryChoice } from "./lib/types";
 
   type Section = "play" | "settings";
 
@@ -22,9 +22,9 @@
   let wizardOpen = $state(false);
   let play = $state<ReturnType<typeof Play> | null>(null);
 
-  function showImported(view: LibraryView) {
+  function showImported(choice: LibraryChoice) {
     wizardOpen = false;
-    play?.show(view);
+    play?.show(choice);
     section = "play";
   }
 </script>

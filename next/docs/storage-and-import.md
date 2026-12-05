@@ -292,7 +292,9 @@ El asistente (`apps/desktop`, crate `kero-wizard`) usa el mismo `plan` y `apply`
 - Tras un fallo se informa el estado comprobado: si `state.json` sigue en la revisión del plan y si
   queda `kero-store.lock`, con los pasos de «Recuperación tras un fallo».
 - El éxito solo se informa tras volver a leer el destino y ver la nueva revisión y los perfiles.
-- No se recuerdan las carpetas entre reinicios ni se busca `.TecniLauncher` al arrancar.
+- No se recuerdan el origen ni el destino del asistente entre reinicios, ni se busca
+  `.TecniLauncher` al arrancar. Solo Jugar recuerda su carpeta (`kero-prefs`, fuera de
+  `state.json`).
 - Guardar no se puede cancelar a medias.
 
 Pruebas: `crates/kero-wizard/tests/wizard.rs` (13) y `apps/desktop/src-tauri/src/tests.rs` (6, IPC

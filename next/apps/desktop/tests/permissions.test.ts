@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 
 const root = new URL("../src-tauri/", import.meta.url);
 const commands = [
+  "startup_library",
   "choose_library_folder",
   "reload_library",
   "import_reset",

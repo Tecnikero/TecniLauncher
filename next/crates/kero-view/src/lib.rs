@@ -46,12 +46,14 @@ pub enum ErrorCode {
     StoreNewerSchema,
     /// `state.json` es un enlace: no se sigue.
     StoreUnexpectedLink,
+    /// Las preferencias de la app (carpeta recordada) no se pueden leer. No se modifican.
+    PrefsUnreadable,
     /// Error del sistema (permisos, disco…).
     Io,
 }
 
 impl ViewError {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),

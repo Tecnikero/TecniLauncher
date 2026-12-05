@@ -9,6 +9,7 @@ export const errorTitle: Record<ErrorCode, string> = {
   store_corrupt: "Los datos de Next están dañados",
   store_newer_schema: "Datos de una versión más nueva de Next",
   store_unexpected_link: "Archivo de datos no admitido",
+  prefs_unreadable: "No se pudo leer la carpeta recordada",
   io: "No se pudo leer",
 };
 
@@ -20,4 +21,6 @@ export const errorHint: Partial<Record<ErrorCode, string>> = {
     "No se ha modificado nada. Puedes restaurar una copia de la carpeta backups/ manualmente.",
   store_newer_schema: "No se ha modificado nada. Usa una versión más reciente de KeroLauncher Next.",
   store_unexpected_link: "state.json es un enlace y por seguridad no se sigue.",
+  prefs_unreadable:
+    "Las preferencias de la app no se han modificado. Elige la carpeta otra vez para recordarla.",
 };

@@ -104,7 +104,8 @@ impl From<ViewError> for WizardError {
             ViewErrorCode::StoreCorrupt => WizardErrorCode::StoreCorrupt,
             ViewErrorCode::StoreNewerSchema => WizardErrorCode::StoreNewerSchema,
             ViewErrorCode::StoreUnexpectedLink => WizardErrorCode::StoreUnexpectedLink,
-            ViewErrorCode::Io => WizardErrorCode::Io,
+            // El asistente no lee preferencias; por si acaso, es un error del sistema.
+            ViewErrorCode::PrefsUnreadable | ViewErrorCode::Io => WizardErrorCode::Io,
         };
         Self::new(code, e.message)
     }
