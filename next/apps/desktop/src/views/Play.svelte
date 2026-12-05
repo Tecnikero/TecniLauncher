@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { chooseLibraryFolder, reloadLibrary, startupLibrary, toViewError } from "../lib/api";
-  import type { LibraryChoice, LibraryProfile, LibraryView, Load } from "../lib/types";
+  import type { LibraryChoice, LibraryProfile, LibraryView, Load, SaveResult } from "../lib/types";
   import { fromStartup, rememberNote } from "../lib/library";
   import {
     formatMemory,
@@ -14,6 +14,7 @@
   import StatePanel from "../components/StatePanel.svelte";
   import ProfileIcon from "../components/ProfileIcon.svelte";
   import PathBadge from "../components/PathBadge.svelte";
+  import ProfileForm from "../components/ProfileForm.svelte";
 
   let view = $state<Load<LibraryView>>({ kind: "loading" });
   let chosen = $state(false);
@@ -24,6 +25,10 @@
   let selectedId = $state<string | null>(null);
   let query = $state("");
   let busy = $derived(view.kind === "loading");
+  /** Formulario abierto: `profile: null` = crear. */
+  let form = $state<{ profile: LibraryProfile | null; revision: number } | null>(null);
+  /** Resultado del último guardado, para anunciarlo. */
+  let saved = $state<string | null>(null);
 
   let searchEl = $state<HTMLInputElement | null>(null);
   let pageEl = $state<HTMLElement | null>(null);
@@ -47,6 +52,7 @@
 
   async function run(action: () => Promise<LibraryView | null>, isChoose: boolean) {
     const previous = view;
+    saved = null;
     view = { kind: "loading" };
     try {
       const result = await action();
@@ -80,6 +86,8 @@
 
   /** Muestra una carpeta ya leída (el destino recién importado, desde el asistente). */
   export function show(choice: LibraryChoice) {
+    form = null;
+    saved = null;
     selectedId = initialSelection(choice.library, null);
     query = "";
     view = { kind: "ready", data: choice.library };
@@ -88,8 +96,36 @@
     note = rememberNote(choice);
   }
 
+  function openForm(profile: LibraryProfile | null) {
+    if (!data) return;
+    saved = null;
+    form = { profile, revision: data.revision };
+  }
+
+  async function closeForm() {
+    form = null;
+    await tick();
+    if (selectedId) optionEls.get(selectedId)?.focus();
+  }
+
+  // Tras guardar: la carpeta releída por Rust, con el perfil creado o editado seleccionado.
+  async function onSaved(result: SaveResult) {
+    const edited = result.library.profiles.find((p) => p.id === result.profileId);
+    if (edited && !matchesQuery(edited, query)) query = "";
+    selectedId = initialSelection(result.library, result.profileId);
+    view = { kind: "ready", data: result.library };
+    const wasCreate = form?.profile === null;
+    saved = !result.written
+      ? "No había cambios que guardar."
+      : wasCreate
+        ? `Perfil «${edited?.name ?? ""}» creado.`
+        : `Cambios de «${edited?.name ?? ""}» guardados.`;
+    await closeForm();
+  }
+
   // Seleccionar solo cambia el detalle: no reordena la lista ni toca «último jugado».
   async function select(id: string, focus: boolean) {
+    if (id !== selectedId) saved = null;
     selectedId = id;
     if (focus) {
       await tick();
@@ -175,12 +211,15 @@
   {#if data && note}
     <p class="remember-note small" role="status">{note}</p>
   {/if}
+  {#if data && saved}
+    <p class="saved-note small" role="status">{saved}</p>
+  {/if}
 
   {#if view.kind === "idle"}
     <StatePanel kind="empty" title="Elige la carpeta de datos de Next">
       Elige la carpeta donde Next guarda sus datos (la que contiene
-      <span class="mono">state.json</span>). Solo se lee; no se crea ni se modifica nada en ella. Se
-      recordará para abrirla la próxima vez.
+      <span class="mono">state.json</span>). Elegirla solo la lee: nada se escribe hasta que crees o
+      edites un perfil. Se recordará para abrirla la próxima vez.
     </StatePanel>
   {:else if view.kind === "loading"}
     <StatePanel kind="loading" title="Leyendo la carpeta…" />
@@ -198,12 +237,19 @@
   {:else if data && !data.hasData}
     <StatePanel kind="empty" title="Esta carpeta no tiene datos de Next">
       No hay <span class="mono">state.json</span>. Next todavía no ha guardado perfiles aquí. No se
-      ha creado nada en la carpeta.
+      ha creado nada en la carpeta. Puedes crear el primer perfil o traer los del launcher anterior
+      en Ajustes › Launcher › Importar desde TecniLauncher.
+      <div class="panel-actions">
+        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />Crear perfil</button>
+      </div>
     </StatePanel>
   {:else if data && data.profiles.length === 0}
     <StatePanel kind="empty" title="No hay perfiles guardados">
-      La carpeta tiene datos de Next, pero ningún perfil. Puedes ver qué traería el launcher
+      La carpeta tiene datos de Next, pero ningún perfil. Puedes crear uno o traer los del launcher
       anterior en Ajustes › Launcher › Importar desde TecniLauncher.
+      <div class="panel-actions">
+        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />Crear perfil</button>
+      </div>
     </StatePanel>
   {:else if data}
     <div class="grid">
@@ -273,10 +319,14 @@
         {/if}
 
         <div class="foot">
-          <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
+          <button onclick={() => openForm(null)} disabled={busy}>
             <Icon name="plus" />Crear perfil
           </button>
-          <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
+          <button
+            aria-disabled="true"
+            aria-describedby="code-note"
+            title="Usar un código de instancia: planificado, todavía no disponible"
+          >
             Usar código
           </button>
         </div>
@@ -319,15 +369,22 @@
                 <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
                   <Icon name="folder" />Abrir carpeta
                 </button>
-                <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
+                <button
+                  aria-disabled="true"
+                  aria-describedby="code-note"
+                  title="Compartir por código: planificado, todavía no disponible"
+                >
                   Compartir
+                </button>
+                <button onclick={() => openForm(selected)} disabled={busy}>
+                  <Icon name="edit" />Editar
                 </button>
                 <button
                   class="ghost"
                   aria-disabled="true"
                   aria-describedby="later-note"
-                  aria-label="Más acciones: editar y eliminar (llegan en una fase posterior)"
-                  title="Editar y eliminar: llegan en una fase posterior"
+                  aria-label="Más acciones: eliminar (llega en una fase posterior)"
+                  title="Eliminar: llega en una fase posterior"
                 >
                   <Icon name="more" />
                 </button>
@@ -355,8 +412,12 @@
             <div class="state">
               <div class="t">Jugar todavía no está disponible en Next</div>
               <p id="later-note" class="s">
-                Esta versión solo lee tus perfiles. Jugar, crear, editar, compartir y abrir carpetas
-                llegarán en fases posteriores; mientras tanto, usa el launcher actual.
+                Ya puedes crear y editar perfiles. Jugar, abrir carpetas y eliminar llegarán en
+                fases posteriores; mientras tanto, usa el launcher actual para jugar.
+              </p>
+              <p id="code-note" class="s">
+                «Usar código» y «Compartir» (códigos de instancia) están planificados. Son distintos
+                de «Importar desde TecniLauncher», que trae perfiles de este equipo.
               </p>
             </div>
             <button
@@ -375,6 +436,10 @@
     </div>
   {/if}
 </section>
+
+{#if form}
+  <ProfileForm profile={form.profile} revision={form.revision} onClose={closeForm} {onSaved} />
+{/if}
 
 <style>
   .play-page {
@@ -402,6 +467,17 @@
   .remember-note {
     margin: -6px 0 0;
     color: var(--warning);
+  }
+
+  .saved-note {
+    margin: -6px 0 0;
+    color: var(--success);
+  }
+
+  .panel-actions {
+    margin-top: 14px;
+    display: flex;
+    justify-content: center;
   }
 
   .grid {

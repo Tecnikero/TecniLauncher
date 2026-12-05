@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Ventana principal: solo los comandos propios de la app. Lectura de Jugar y asistente de importación; la única escritura de datos es import_apply, que aplica el plan guardado en Rust; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app. Sin shell, sin sistema de archivos, sin plugins del frontend.",
+  "description": "Ventana principal: solo los comandos propios de la app. Lectura de Jugar y asistente de importación; la única escritura de datos es import_apply, que aplica el plan guardado en Rust; crear o editar un perfil guarda en state.json de la carpeta de Jugar; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app. Sin shell, sin sistema de archivos, sin plugins del frontend.",
   "windows": ["main"],
   "permissions": [
     "allow-startup-library",
     "allow-choose-library-folder",
     "allow-reload-library",
+    "allow-profile-create",
+    "allow-profile-update",
     "allow-import-reset",
     "allow-import-cancel",
     "allow-import-choose-source",

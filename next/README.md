@@ -15,6 +15,7 @@ El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Na
 | `kero-import` | Planifica e importa perfiles y ajustes del WPF al almacén de Next. Comando `kero-import`. |
 | `kero-view` | Vistas de solo lectura para la interfaz: biblioteca de Next y vista previa del WPF. |
 | `kero-prefs` | Preferencias locales de la app (solo la carpeta de datos elegida en Jugar), en un archivo propio separado de `state.json`. |
+| `kero-profiles` | Crear y editar perfiles en `state.json`: validación en Rust (campos y nombres repetidos), revisión base, bloqueo, copia y verificación de `kero-storage`. Los perfiles importados solo cambian nombre, memoria e icono, y conservan su origen. |
 | `kero-wizard` | Sesión del asistente de importación: guarda el plan en Rust, token de un solo uso, nueva comprobación antes de aplicar y errores con recuperación. Usa `kero-import` y `kero-storage`. |
 
 ## App de escritorio (Fase 2C)
@@ -53,6 +54,9 @@ cargo run -p kero-import --bin kero-import -- --legacy-root <ORIGEN> --dest <DES
 
 Sin `--confirm` solo muestra el plan. Formato, reglas de identidad, conflictos, códigos de salida,
 recuperación y pasos para probar con datos falsos: [`docs/storage-and-import.md`](docs/storage-and-import.md).
+
+Códigos de instancia («Compartir» / «Usar código», otra importación distinta, aún no activada):
+investigación del WPF y plan en [`docs/instance-codes.md`](docs/instance-codes.md).
 
 ## Pruebas
 

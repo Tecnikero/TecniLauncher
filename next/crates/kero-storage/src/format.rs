@@ -86,7 +86,9 @@ pub enum StoredIcon {
 pub struct StoredGameDir {
     /// Ruta tal como venía del origen.
     pub path: String,
-    /// Siempre `true` en esta fase: la carpeta no pertenece a Next y Next no escribe en ella.
+    /// `true`: carpeta ajena (p. ej. la del launcher WPF); Next no escribe en ella.
+    /// `false`: carpeta propia de Next (`<datos>/instances/<id>`, perfiles creados en Next), que
+    /// se creará al instalar el juego. Hoy Next no escribe en ninguna de las dos.
     pub external: bool,
 }
 

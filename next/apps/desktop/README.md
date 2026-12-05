@@ -1,7 +1,8 @@
-# KeroLauncher Next · app de escritorio (Fase 2C: asistente de importación y carpeta recordada)
+# KeroLauncher Next · app de escritorio (Fase 2D: crear y editar perfiles)
 
-Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**. Todo es de **solo lectura** salvo un comando:
-`import_apply`, que guarda una importación revisada y confirmada en la carpeta de Next elegida. Sigue el diseño
+Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**. Todo es de **solo lectura** salvo tres comandos:
+`import_apply`, que guarda una importación revisada y confirmada en la carpeta de Next elegida, y
+`profile_create` / `profile_update`, que crean o editan un perfil en la carpeta abierta en Jugar. Sigue el diseño
 aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquetas de `next/design/`.
 
 - **Barra lateral:** Jugar y Ajustes activos. Complementos, ModPacks, KeroClient y Amigos se ven
@@ -23,9 +24,25 @@ aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquet
   no se puede leer, su `state.json` está dañado o las preferencias no se entienden, muestra un
   error claro y deja elegir otra; «Volver a leer» reintenta la misma. Una carpeta que falla al
   elegirla se muestra con su error pero no sustituye a la recordada.
+- **Crear y editar perfiles** (Jugar → «Crear perfil», y «Editar» en el perfil seleccionado):
+  nombre, versión de Minecraft, loader (Vanilla, Fabric, Forge, NeoForge, Quilt), versión del
+  loader (opcional; vacía = la última), memoria («por defecto» o 1–16 GB) e icono (inicial o uno
+  de los 10 incluidos). Rust valida todo antes de guardar y devuelve los errores por campo (nombre
+  vacío, demasiado largo o con `\ / : * ? " < > |`, nombre ya usado sin distinguir mayúsculas,
+  versión con caracteres no permitidos, Vanilla con versión de loader, memoria fuera de 0,5–64 GB,
+  icono inexistente). Al guardar, Jugar se vuelve a leer y queda seleccionado el perfil creado o
+  editado. **Cancelar (o Esc) no escribe nada.** Un doble clic en «Guardar» solo guarda una vez.
+  La versión no se comprueba en internet ni se descarga nada: se instalará cuando exista «Jugar».
+- **Perfiles importados del launcher anterior:** se pueden editar nombre, memoria e icono; la
+  versión y el loader se muestran bloqueados (su carpeta de juego ya tiene mundos y mods de esa
+  versión). Los cambios se guardan **solo en `state.json` de Next**: nunca se tocan
+  `perfiles.json`, `config.json`, ni la carpeta del juego (mundos, mods…), que sigue siendo la
+  misma. Renombrar no mueve ninguna carpeta. Volver a pasar el asistente marca esos perfiles como
+  «ya importado» y conserva lo editado en Next.
 
-Deshabilitado y explicado: JUGAR, crear/editar perfiles, usar código, mods, abrir carpeta,
-compartir, cuentas e instalaciones. No hay datos ficticios ni noticias en la app.
+Deshabilitado y explicado: JUGAR, eliminar perfiles, usar código, compartir, mods, abrir carpeta,
+cuentas e instalaciones. «Usar código» y «Compartir» (códigos de instancia) están planificados en
+`next/docs/instance-codes.md` y son una importación distinta de «Importar desde TecniLauncher». No hay datos ficticios ni noticias en la app.
 
 Ventana: mínimo 800 × 520 (D14); si no cabe, el contenido se desplaza. Barra de título nativa por
 ahora; la barra propia de Windows (D11) llega en otra entrega.
@@ -56,13 +73,23 @@ webview del sistema (WebKitGTK en Linux).
 
 ## Seguridad
 
-- **Diez comandos, solo uno escribe datos:** `startup_library`, `choose_library_folder`,
-  `reload_library`, `import_reset`,
-  `import_cancel`, `import_choose_source`, `import_choose_dest`, `import_prepare`, `import_apply` e
+- **Doce comandos, tres escriben datos:** `startup_library`, `choose_library_folder`,
+  `reload_library`, `profile_create`, `profile_update`, `import_reset`, `import_cancel`,
+  `import_choose_source`, `import_choose_dest`, `import_prepare`, `import_apply` e
   `import_open_in_play`. `build.rs` los declara con `AppManifest::commands` y
   `capabilities/main.json` los concede solo a la ventana `main`. No se conceden permisos de `core`,
-  ni del diálogo, ni de sistema de archivos ni de shell. `import_apply` es la única escritura y solo
-  guarda en el destino elegido, a través de `kero-import::apply`.
+  ni del diálogo, ni de sistema de archivos ni de shell. Escrituras: `import_apply` (destino del
+  asistente, a través de `kero-import::apply`) y `profile_create` / `profile_update` (a través de
+  `kero-profiles`).
+- **Crear y editar solo escriben `state.json` de la carpeta abierta en Jugar.** Los comandos no
+  reciben rutas: la carpeta es la que Rust tiene abierta (si no hay, error `no_folder`). Reciben
+  los campos del formulario y la revisión que la interfaz está viendo (`baseRevision`); si
+  `state.json` cambió desde entonces, rechazan con `changed` y no guardan. Usan el mismo bloqueo,
+  copia en `backups/`, guardado atómico y verificación que la importación, y rechazan una carpeta
+  de datos que esté dentro de la carpeta de juego de algún perfil. No crean la carpeta del juego:
+  un perfil nuevo apunta a `<carpeta de datos>/instances/<id>`, que se creará al instalar el juego
+  (Jugar la muestra como «se creará al instalar el juego»). Si falla, la interfaz muestra el error
+  y los pasos; el formulario sigue abierto con lo escrito.
 - **La interfaz nunca envía rutas.** El diálogo de carpetas se abre desde Rust; las carpetas
   elegidas quedan en memoria.
 - **Preferencias aparte (`kero-prefs`).** Solo se recuerda la carpeta de Jugar, en
@@ -134,7 +161,7 @@ https://tauri.app/start/prerequisites/; macOS: Xcode Command Line Tools).
 cd next/apps/desktop
 npm ci                     # dependencias locales
 npm run check              # svelte-check + comprobación de HTML
-npm test                   # pruebas de src/lib, del asistente, de Jugar al iniciar y de permisos (node --test)
+npm test                   # pruebas de src/lib, del asistente, del formulario de perfiles, de Jugar y de permisos (node --test)
 npm run build              # necesario antes de las pruebas de Rust (genera dist/)
 cargo test --manifest-path src-tauri/Cargo.toml   # comandos Tauri con IPC simulado y permisos reales
 npm run build              # solo la interfaz (dist/)
@@ -162,9 +189,17 @@ Luego, en la app, elige esas carpetas con «Elegir carpeta…».
 Para el asistente: Ajustes → «Importar…», origen `$d\legacy-normal` y destino `$d\next-vacia`. Al
 terminar, «Ver perfiles en Jugar». Repetir muestra los perfiles como «ya importado».
 
+Para crear y editar: abre `$d\next-datos` en Jugar, crea un perfil, edita uno importado (versión y
+loader bloqueados) y vuelve a pasar el asistente o `kero-import` sobre el mismo destino: los
+perfiles salen «ya importado» y lo editado se conserva. Borra `$d` al terminar.
+
 ## Pendiente
 
 - Detección de `.TecniLauncher` al arrancar (D12): sin hacer; el origen se elige siempre a mano.
+- Eliminar perfiles, duplicarlos y cambiar la carpeta del juego: sin hacer.
+- Lista de versiones de Minecraft y de loaders desde internet: sin hacer (la versión se escribe a
+  mano y Rust solo comprueba su forma).
+- «Usar código» y «Compartir»: planificados (`next/docs/instance-codes.md`), no activados.
 - Olvidar la carpeta recordada sin elegir otra: sin hacer (se puede cambiar, no borrar).
 - Cancelar durante el guardado: no se ofrece (ver Seguridad).
 - Tipos TypeScript escritos a mano en `src/lib/types.ts`; generarlos desde Rust más adelante.

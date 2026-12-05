@@ -8,6 +8,7 @@ members = [
     "crates/kero-view",
     "crates/kero-wizard",
     "crates/kero-prefs",
+    "crates/kero-profiles",
 ]
 # La app de escritorio tiene su propio workspace: compilarla necesita WebView2/WebKitGTK/WKWebView,
 # y así `cargo test --workspace` aquí sigue sin requisitos de sistema.
@@ -28,6 +29,8 @@ kero-import = { path = "crates/kero-import" }
 kero-view = { path = "crates/kero-view" }
 kero-wizard = { path = "crates/kero-wizard" }
 kero-prefs = { path = "crates/kero-prefs" }
+kero-profiles = { path = "crates/kero-profiles" }
+getrandom = "0.2"
 md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

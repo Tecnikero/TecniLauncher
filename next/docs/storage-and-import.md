@@ -300,6 +300,36 @@ El asistente (`apps/desktop`, crate `kero-wizard`) usa el mismo `plan` y `apply`
 Pruebas: `crates/kero-wizard/tests/wizard.rs` (13) y `apps/desktop/src-tauri/src/tests.rs` (6, IPC
 simulado con los permisos reales), todas con fixtures y carpetas temporales.
 
+## Crear y editar perfiles (Fase 2D)
+
+Crate `kero-profiles`, comandos `profile_create` y `profile_update` de la app. Usa el mismo
+almacén; no cambia el formato (esquema 1).
+
+- **Solo escribe `state.json`** de la carpeta abierta en Jugar (más la copia en `backups/`, el
+  temporal y `kero-store.lock` durante el guardado, como la importación). Nunca escribe en el
+  launcher WPF ni en carpetas de juego.
+- **Revisión base:** la interfaz envía la revisión que estaba viendo. Si `state.json` cambió (otra
+  ventana, una importación, un cambio a mano), se rechaza con `changed` y no se guarda nada. Se
+  valida otra vez con el bloqueo ya tomado.
+- **Validación en Rust** antes de escribir: nombre (1–48 caracteres, sin `\ / : * ? " < > |` ni
+  controles, ni `.`/`..`), nombre único sin distinguir mayúsculas (mismo criterio que
+  `NameInUse`), versión de Minecraft y de loader con `[A-Za-z0-9._+-]`, Vanilla sin versión de
+  loader, memoria 512–65 536 MB (un valor importado fuera de rango se conserva si no se cambia) e
+  icono 1–10. Los errores van por campo.
+- **Perfil nuevo:** ID UUID v4 aleatorio (sin colisión con los existentes), `gameDir` =
+  `<carpeta de datos>/instances/<id>` con `external: false`. La carpeta **no** se crea: se creará al
+  instalar el juego. El nombre visible no forma parte de la ruta, así que renombrar nunca mueve
+  carpetas (el WPF sí las movía).
+- **Editar un perfil importado** (`origin` presente): solo cambian nombre, memoria e icono. Versión
+  y loader se rechazan con `game_locked`, porque la carpeta de juego externa ya tiene mundos y mods
+  de esa versión. Se conservan `id`, `origin`, `gameDir`, tiempo jugado y modo rendimiento.
+- **Reimportar no pisa lo editado:** el plan busca la identidad en `origin` y compara con
+  `imported_values_hash` (los valores del WPF en el momento de importar), no con los valores
+  actuales de Next. El perfil sale «ya importado» y no se escribe nada. Probado en
+  `crates/kero-profiles/tests/profiles.rs` (`imported_profiles_can_be_edited_only_in_next`).
+- Si no había cambios, no se escribe (`written: false`). Tras guardar se vuelve a leer `state.json`
+  y se comprueba la revisión y el perfil; si no coincide, `write_unverified`.
+
 ## Qué no se importa nunca
 
 Sesiones (TecniStudio, Microsoft), tokens, contraseñas, secretos, analítica y el último perfil

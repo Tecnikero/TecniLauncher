@@ -287,3 +287,12 @@ ficticios; falta la prueba visual en Linux y macOS. Detalles en `apps/desktop/RE
 datos elegida y muestra un error claro si ya no sirve, con «Cambiar carpeta…» y «Volver a leer».
 Se guarda solo la ruta, en `preferences.json` de la app, separada de `state.json`. Probado en
 Windows con datos ficticios; falta la prueba visual en Linux y macOS.
+
+**Crear y editar perfiles (Fase 2D, pendiente de revisión):** «Crear perfil» en la lista de Jugar
+(y en los estados vacíos) y «Editar» en el perfil seleccionado abren un cuadro con el mismo estilo
+que el asistente: nombre, versión, loader, versión del loader, memoria e icono. En perfiles
+importados la versión y el loader se muestran bloqueados con su motivo. Los errores aparecen junto
+a cada campo; los de guardado (datos cambiados, carpeta bloqueada, fallo al escribir) arriba con
+sus pasos. «Eliminar» sigue deshabilitado en «…». «Usar código» y «Compartir» siguen
+deshabilitados y explicados como códigos de instancia, distintos de «Importar desde
+TecniLauncher». Probado en Windows con datos ficticios; falta la prueba visual en Linux y macOS.

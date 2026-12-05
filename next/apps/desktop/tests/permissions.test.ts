@@ -8,6 +8,8 @@ const commands = [
   "startup_library",
   "choose_library_folder",
   "reload_library",
+  "profile_create",
+  "profile_update",
   "import_reset",
   "import_cancel",
   "import_choose_source",

@@ -1,0 +1,620 @@
+//! Crear y editar perfiles en el almacén de KeroLauncher Next.
+//!
+//! Reglas:
+//! - Todo se valida aquí, en Rust, antes de escribir: nombre, versión, loader, memoria, icono y
+//!   conflictos con los demás perfiles. La interfaz solo muestra los errores.
+//! - Se guarda con `kero-storage` (bloqueo, copia en `backups/`, temporal y renombrado) y se
+//!   comprueba releyendo `state.json`.
+//! - Se parte de la revisión que vio el usuario: si `state.json` cambió entretanto (otra ventana,
+//!   el asistente…), no se sobrescribe y se pide volver a leer.
+//! - Solo se escribe `state.json` de la carpeta de datos de Next. No se crean, mueven ni tocan
+//!   carpetas de juego, mundos ni mods, y nunca se escribe en el launcher WPF.
+//! - Editar un perfil importado conserva su `origin` (identidad e huella del WPF): volver a
+//!   ejecutar el asistente lo ve como «ya importado» y no pisa las ediciones.
+//! - En perfiles importados no se cambian versión ni loader: su carpeta de juego ya tiene mundos
+//!   y mods de esa versión (el WPF tampoco lo permitía).
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use kero_storage::{
+    commit, load, validate_destination, CommitOptions, FailPoint, LoadedStore, StoreError,
+    StoreFile, StoreLock, StoredGameDir, StoredIcon, StoredLoader, StoredProfile,
+};
+use kero_view::{library_view, LibraryView};
+use serde::{Deserialize, Serialize};
+
+/// Carpeta, dentro de la carpeta de datos, donde irán las partidas de los perfiles creados en Next.
+/// Esta entrega **no la crea**: solo guarda la ruta para cuando Next instale y lance el juego.
+pub const INSTANCES_DIR: &str = "instances";
+/// Largo máximo del nombre (el mismo que admite el código de compartir del WPF).
+pub const MAX_NAME_CHARS: usize = 48;
+/// Memoria admitida, en MB.
+pub const MIN_MEMORY_MB: u32 = 512;
+pub const MAX_MEMORY_MB: u32 = 65_536;
+/// Iconos incluidos (`icon1` … `icon10`).
+pub const BUILTIN_ICONS: u8 = 10;
+
+/// Caracteres que el WPF no admitía en el nombre (era el nombre de la carpeta). Se mantienen
+/// para que un perfil de Next se pueda compartir y exportar sin cambiar su nombre.
+const FORBIDDEN_NAME_CHARS: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoaderChoice {
+    Vanilla,
+    Fabric,
+    Forge,
+    #[serde(rename = "neoforge")]
+    NeoForge,
+    Quilt,
+}
+
+impl From<LoaderChoice> for StoredLoader {
+    fn from(l: LoaderChoice) -> Self {
+        match l {
+            LoaderChoice::Vanilla => Self::Vanilla,
+            LoaderChoice::Fabric => Self::Fabric,
+            LoaderChoice::Forge => Self::Forge,
+            LoaderChoice::NeoForge => Self::NeoForge,
+            LoaderChoice::Quilt => Self::Quilt,
+        }
+    }
+}
+
+/// Versión y loader. En la edición, `None` significa «no cambiar».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameInput {
+    pub minecraft_version: String,
+    pub loader: LoaderChoice,
+    /// Vacío o `None` = la última del loader.
+    pub loader_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum IconInput {
+    /// Conservar el actual (p. ej. un icono remoto importado). En la creación equivale a `Default`.
+    Keep,
+    Default,
+    Builtin {
+        index: u8,
+    },
+}
+
+/// Datos del formulario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileInput {
+    pub name: String,
+    /// Obligatorio al crear. Al editar, `None` = no cambiar (y obligatorio en perfiles importados).
+    pub game: Option<GameInput>,
+    /// `None` = la memoria por defecto del launcher.
+    pub memory_mb: Option<u32>,
+    pub icon: IconInput,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Field {
+    Name,
+    MinecraftVersion,
+    Loader,
+    LoaderVersion,
+    MemoryMb,
+    Icon,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldError {
+    pub field: Field,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileErrorCode {
+    /// No hay ninguna carpeta de datos abierta en Jugar.
+    NoFolder,
+    /// Algún campo no es válido (ver `fields`).
+    Invalid,
+    /// Otro perfil ya usa ese nombre.
+    NameInUse,
+    /// En un perfil importado no se cambian versión ni loader.
+    GameLocked,
+    /// El perfil ya no existe.
+    NotFound,
+    /// `state.json` cambió desde que se abrió el formulario.
+    Changed,
+    /// Otra operación está guardando en la carpeta.
+    Locked,
+    ForbiddenDestination,
+    StoreCorrupt,
+    StoreNewerSchema,
+    StoreUnexpectedLink,
+    /// No se pudo guardar; `state.json` sigue como estaba.
+    WriteFailed,
+    /// Se guardó, pero al releer no coincide.
+    WriteUnverified,
+    Io,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileError {
+    pub code: ProfileErrorCode,
+    pub message: String,
+    pub fields: Vec<FieldError>,
+    pub recovery: Vec<String>,
+}
+
+impl ProfileError {
+    pub fn new(code: ProfileErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            fields: Vec::new(),
+            recovery: recovery_for(code),
+        }
+    }
+
+    fn field(code: ProfileErrorCode, field: Field, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self {
+            code,
+            fields: vec![FieldError {
+                field,
+                message: message.clone(),
+            }],
+            message,
+            recovery: recovery_for(code),
+        }
+    }
+}
+
+impl fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+fn recovery_for(code: ProfileErrorCode) -> Vec<String> {
+    let s = |v: &[&str]| v.iter().map(|x| (*x).to_owned()).collect();
+    match code {
+        ProfileErrorCode::Changed | ProfileErrorCode::NotFound => s(&[
+            "No se ha guardado nada.",
+            "Cierra el formulario, pulsa «Volver a leer» en Jugar y vuelve a hacer el cambio.",
+        ]),
+        ProfileErrorCode::Locked => s(&[
+            "No se ha guardado nada.",
+            "Cierra otras ventanas de KeroLauncher Next y cualquier importación en marcha.",
+            "Si no hay ninguna, comprueba si kero-store.lock está abandonado antes de borrarlo \
+             (next/docs/storage-and-import.md, «¿Bloqueo activo o abandonado?»).",
+        ]),
+        ProfileErrorCode::WriteFailed => s(&[
+            "state.json no ha cambiado; tus perfiles siguen como estaban.",
+            "Comprueba el espacio libre y los permisos de la carpeta y vuelve a guardar.",
+        ]),
+        ProfileErrorCode::WriteUnverified => s(&[
+            "Pulsa «Volver a leer» en Jugar para ver qué quedó guardado.",
+            "Si algo no cuadra, la copia anterior está en backups/.",
+        ]),
+        ProfileErrorCode::StoreCorrupt
+        | ProfileErrorCode::StoreNewerSchema
+        | ProfileErrorCode::StoreUnexpectedLink => s(&["No se ha modificado nada."]),
+        _ => Vec::new(),
+    }
+}
+
+fn store_error(e: StoreError, writing: bool) -> ProfileError {
+    let code = match &e {
+        StoreError::Corrupt { .. } => ProfileErrorCode::StoreCorrupt,
+        StoreError::NewerSchema { .. } => ProfileErrorCode::StoreNewerSchema,
+        StoreError::UnexpectedLink { .. } => ProfileErrorCode::StoreUnexpectedLink,
+        StoreError::ForbiddenDestination { .. } => ProfileErrorCode::ForbiddenDestination,
+        StoreError::Locked { .. } => ProfileErrorCode::Locked,
+        StoreError::Changed => ProfileErrorCode::Changed,
+        StoreError::VerifyFailed { .. } | StoreError::Injected(_) => ProfileErrorCode::WriteFailed,
+        StoreError::Io { .. } if writing => ProfileErrorCode::WriteFailed,
+        StoreError::Io { .. } => ProfileErrorCode::Io,
+    };
+    let message = match code {
+        ProfileErrorCode::Changed => {
+            "los datos de Next cambiaron desde que abriste el formulario".to_owned()
+        }
+        _ => e.to_string(),
+    };
+    ProfileError::new(code, message)
+}
+
+/// Resultado de guardar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveResult {
+    /// Perfil creado o editado, para dejarlo seleccionado.
+    pub profile_id: String,
+    /// `false` si no había nada que cambiar (no se escribió).
+    pub written: bool,
+    pub revision: u64,
+    pub backup: Option<String>,
+    /// La carpeta releída después de guardar.
+    pub library: LibraryView,
+}
+
+/// Opciones de prueba (fallos inyectados).
+#[derive(Debug, Clone, Default)]
+pub struct SaveOptions {
+    pub fail_at: Option<FailPoint>,
+}
+
+// ------------------------------------------------------------------------------- validación
+
+struct Valid {
+    name: String,
+    game: Option<(String, StoredLoader, Option<String>)>,
+    memory_mb: Option<u32>,
+    icon: Option<StoredIcon>,
+}
+
+fn version_ok(v: &str) -> bool {
+    (1..=48).contains(&v.len())
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+}
+
+/// Valida el formulario contra el estado actual. `editing` es el perfil que se edita.
+fn validate(
+    input: &ProfileInput,
+    state: &StoreFile,
+    editing: Option<&StoredProfile>,
+) -> Result<Valid, ProfileError> {
+    let mut fields = Vec::new();
+    let mut bad = |field: Field, message: &str| {
+        fields.push(FieldError {
+            field,
+            message: message.to_owned(),
+        })
+    };
+
+    let name = input.name.trim().to_owned();
+    let chars = name.chars().count();
+    if chars == 0 {
+        bad(Field::Name, "Escribe un nombre.");
+    } else if chars > MAX_NAME_CHARS {
+        bad(
+            Field::Name,
+            "El nombre puede tener como mucho 48 caracteres.",
+        );
+    } else if name.chars().any(|c| c.is_control()) || name.contains(FORBIDDEN_NAME_CHARS) {
+        bad(
+            Field::Name,
+            "El nombre no puede tener \\ / : * ? \" < > | ni caracteres de control.",
+        );
+    } else if name == "." || name == ".." {
+        bad(Field::Name, "Ese nombre no es válido.");
+    }
+
+    let imported = editing.is_some_and(|p| p.origin.is_some());
+    let game = match (&input.game, editing) {
+        (None, None) => {
+            bad(Field::MinecraftVersion, "Elige la versión de Minecraft.");
+            None
+        }
+        (None, Some(_)) => None,
+        (Some(_), Some(_)) if imported => {
+            return Err(ProfileError::field(
+                ProfileErrorCode::GameLocked,
+                Field::MinecraftVersion,
+                "En los perfiles traídos del launcher anterior no se cambian la versión ni el \
+                 loader: su carpeta de juego ya tiene mundos y mods de esa versión.",
+            ));
+        }
+        (Some(g), _) => {
+            let version = g.minecraft_version.trim().to_owned();
+            if version.is_empty() {
+                bad(Field::MinecraftVersion, "Escribe la versión de Minecraft.");
+            } else if !version_ok(&version) {
+                bad(
+                    Field::MinecraftVersion,
+                    "Versión no válida (por ejemplo 1.21.1). Solo letras, números y . _ - +.",
+                );
+            }
+            let loader_version = g
+                .loader_version
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned);
+            match (&g.loader, &loader_version) {
+                (LoaderChoice::Vanilla, Some(_)) => {
+                    bad(Field::LoaderVersion, "Vanilla no tiene versión de loader.")
+                }
+                (_, Some(v)) if !version_ok(v) => bad(
+                    Field::LoaderVersion,
+                    "Versión de loader no válida. Solo letras, números y . _ - +.",
+                ),
+                _ => {}
+            }
+            Some((version, StoredLoader::from(g.loader), loader_version))
+        }
+    };
+
+    // Un valor importado fuera de rango se puede conservar tal cual; uno nuevo, no.
+    let kept = editing.is_some_and(|p| p.memory_mb == input.memory_mb);
+    if let Some(mb) = input.memory_mb {
+        if !kept && !(MIN_MEMORY_MB..=MAX_MEMORY_MB).contains(&mb) {
+            bad(Field::MemoryMb, "La memoria debe estar entre 0,5 y 64 GB.");
+        }
+    }
+
+    let icon = match input.icon {
+        IconInput::Keep if editing.is_some() => None,
+        IconInput::Keep | IconInput::Default => Some(StoredIcon::Default),
+        IconInput::Builtin { index } if (1..=BUILTIN_ICONS).contains(&index) => {
+            Some(StoredIcon::Builtin(index))
+        }
+        IconInput::Builtin { .. } => {
+            bad(Field::Icon, "Ese icono no existe.");
+            None
+        }
+    };
+
+    if !fields.is_empty() {
+        let message = fields
+            .iter()
+            .map(|f| f.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Err(ProfileError {
+            code: ProfileErrorCode::Invalid,
+            message,
+            fields,
+            recovery: Vec::new(),
+        });
+    }
+
+    // Mismo criterio que la importación (`NameInUse`): sin distinguir mayúsculas.
+    let lower = name.to_lowercase();
+    if let Some(other) = state
+        .profiles
+        .iter()
+        .filter(|p| editing.map_or(true, |e| e.id != p.id))
+        .find(|p| p.name.trim().to_lowercase() == lower)
+    {
+        return Err(ProfileError::field(
+            ProfileErrorCode::NameInUse,
+            Field::Name,
+            format!("Ya hay un perfil llamado «{}».", other.name),
+        ));
+    }
+
+    Ok(Valid {
+        name,
+        game,
+        memory_mb: input.memory_mb,
+        icon,
+    })
+}
+
+/// Comprueba el formulario sin guardar (para avisar mientras se escribe). No escribe nada.
+pub fn check(
+    dest: &Path,
+    editing_id: Option<&str>,
+    input: &ProfileInput,
+) -> Result<(), ProfileError> {
+    let base = load(dest).map_err(|e| store_error(e, false))?;
+    let editing = match editing_id {
+        Some(id) => Some(find(&base.state, id)?),
+        None => None,
+    };
+    validate(input, &base.state, editing).map(|_| ())
+}
+
+fn find<'a>(state: &'a StoreFile, id: &str) -> Result<&'a StoredProfile, ProfileError> {
+    state.profiles.iter().find(|p| p.id == id).ok_or_else(|| {
+        ProfileError::new(
+            ProfileErrorCode::NotFound,
+            "el perfil ya no existe en esta carpeta",
+        )
+    })
+}
+
+// ------------------------------------------------------------------------------- guardado
+
+/// ID nuevo: UUID v4 aleatorio. Nunca se deriva del nombre.
+fn new_id(state: &StoreFile) -> Result<String, ProfileError> {
+    for _ in 0..8 {
+        let mut b = [0u8; 16];
+        getrandom::getrandom(&mut b).map_err(|e| {
+            ProfileError::new(ProfileErrorCode::Io, format!("no se pudo crear un ID: {e}"))
+        })?;
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        let id = format!(
+            "{}-{}-{}-{}-{}",
+            &h[0..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..32]
+        );
+        if !state.profiles.iter().any(|p| p.id == id) {
+            return Ok(id);
+        }
+    }
+    Err(ProfileError::new(
+        ProfileErrorCode::Io,
+        "no se pudo crear un ID único",
+    ))
+}
+
+/// Bloquea, comprueba la revisión y guarda `change` aplicado al estado. Después relee y verifica.
+fn save(
+    dest: &Path,
+    base_revision: u64,
+    opts: &SaveOptions,
+    change: impl FnOnce(&LoadedStore, &Path) -> Result<Option<(StoreFile, String)>, ProfileError>,
+) -> Result<SaveResult, ProfileError> {
+    // Mismas protecciones que un destino de importación: la carpeta de datos no puede estar dentro
+    // de una carpeta de juego (ni contenerla).
+    let first = load(dest).map_err(|e| store_error(e, false))?;
+    let forbidden: Vec<PathBuf> = first
+        .state
+        .profiles
+        .iter()
+        .map(StoredProfile::game_dir_path)
+        .filter(|p| p.is_absolute())
+        .collect();
+    let dest = validate_destination(dest, &forbidden).map_err(|e| store_error(e, false))?;
+    if !dest.is_dir() {
+        return Err(ProfileError::new(
+            ProfileErrorCode::ForbiddenDestination,
+            format!("{} no es una carpeta", dest.display()),
+        ));
+    }
+
+    let lock = StoreLock::acquire(&dest).map_err(|e| store_error(e, false))?;
+    let base = load(&dest).map_err(|e| store_error(e, false))?;
+    if base.state.revision != base_revision {
+        return Err(store_error(StoreError::Changed, false));
+    }
+    let Some((state, profile_id)) = change(&base, &dest)? else {
+        // Nada que cambiar: no se escribe (ni copia, ni revisión nueva).
+        let id = String::new();
+        drop(lock);
+        return Ok(SaveResult {
+            profile_id: id,
+            written: false,
+            revision: base.state.revision,
+            backup: None,
+            library: library_view(&dest).map_err(view_error)?,
+        });
+    };
+    let report = commit(
+        &lock,
+        &base,
+        &state,
+        &CommitOptions {
+            fail_at: opts.fail_at,
+        },
+    )
+    .map_err(|e| store_error(e, true))?;
+    drop(lock);
+
+    // Solo se informa éxito si al releer está lo que se quería guardar.
+    let saved = load(&dest).map_err(|e| {
+        ProfileError::new(ProfileErrorCode::WriteUnverified, format!("al releer: {e}"))
+    })?;
+    let expected = state.profiles.iter().find(|p| p.id == profile_id);
+    let found = saved.state.profiles.iter().find(|p| p.id == profile_id);
+    if saved.state.revision != report.revision || expected != found {
+        return Err(ProfileError::new(
+            ProfileErrorCode::WriteUnverified,
+            "state.json no contiene lo que se acaba de guardar",
+        ));
+    }
+    Ok(SaveResult {
+        profile_id,
+        written: true,
+        revision: report.revision,
+        backup: report.backup.map(|p| p.display().to_string()),
+        library: library_view(&dest).map_err(view_error)?,
+    })
+}
+
+fn view_error(e: kero_view::ViewError) -> ProfileError {
+    ProfileError::new(ProfileErrorCode::WriteUnverified, e.message)
+}
+
+/// Crea un perfil en la carpeta de datos `dest`, partiendo de la revisión `base_revision`.
+///
+/// La carpeta de juego será `dest/instances/<id>`, propia de Next; **no se crea ahora** (se
+/// creará al instalar). El nombre no forma parte de la ruta: renombrar no mueve nada.
+pub fn create_profile(
+    dest: &Path,
+    base_revision: u64,
+    input: &ProfileInput,
+    opts: &SaveOptions,
+) -> Result<SaveResult, ProfileError> {
+    save(dest, base_revision, opts, |base, dest| {
+        let v = validate(input, &base.state, None)?;
+        let (minecraft_version, loader, loader_version) =
+            v.game.expect("validate exige versión al crear");
+        let id = new_id(&base.state)?;
+        let game_dir = dest.join(INSTANCES_DIR).join(&id);
+        let path = game_dir.to_str().ok_or_else(|| {
+            ProfileError::new(
+                ProfileErrorCode::ForbiddenDestination,
+                "la ruta de la carpeta de datos no es texto válido",
+            )
+        })?;
+        let mut state = base.state.clone();
+        state.revision += 1;
+        state.profiles.push(StoredProfile {
+            id: id.clone(),
+            name: v.name,
+            minecraft_version,
+            loader,
+            loader_version,
+            game_dir: StoredGameDir {
+                path: path.to_owned(),
+                external: false,
+            },
+            memory_mb: v.memory_mb,
+            performance_mode: false,
+            seconds_played: 0,
+            icon: v.icon.unwrap_or(StoredIcon::Default),
+            origin: None,
+        });
+        Ok(Some((state, id)))
+    })
+}
+
+/// Edita el perfil `id`. Solo cambia nombre, memoria e icono (y versión y loader en perfiles
+/// creados en Next). Conserva ID, carpeta de juego, tiempo jugado, modo rendimiento y `origin`.
+/// Si no cambia nada, no escribe.
+pub fn update_profile(
+    dest: &Path,
+    base_revision: u64,
+    id: &str,
+    input: &ProfileInput,
+    opts: &SaveOptions,
+) -> Result<SaveResult, ProfileError> {
+    let mut unchanged = false;
+    let mut result = save(dest, base_revision, opts, |base, _| {
+        let current = find(&base.state, id)?;
+        let v = validate(input, &base.state, Some(current))?;
+        let mut edited = current.clone();
+        edited.name = v.name;
+        edited.memory_mb = v.memory_mb;
+        if let Some(icon) = v.icon {
+            edited.icon = icon;
+        }
+        if let Some((version, loader, loader_version)) = v.game {
+            edited.minecraft_version = version;
+            edited.loader = loader;
+            edited.loader_version = loader_version;
+        }
+        if &edited == current {
+            unchanged = true;
+            return Ok(None);
+        }
+        let mut state = base.state.clone();
+        state.revision += 1;
+        for p in &mut state.profiles {
+            if p.id == edited.id {
+                *p = edited.clone();
+            }
+        }
+        Ok(Some((state, id.to_owned())))
+    })?;
+    if unchanged {
+        result.profile_id = id.to_owned();
+    }
+    Ok(result)
+}

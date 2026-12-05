@@ -15,7 +15,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use super::{builder, context, Prefs, Wizard};
+use super::{builder, context, Library, Prefs, Wizard};
 
 struct TempDir(PathBuf);
 
@@ -442,5 +442,97 @@ fn a_damaged_choice_is_shown_but_not_remembered() {
     assert_eq!(
         kero_prefs::load(&prefs).unwrap().unwrap().library_folder,
         Some(good)
+    );
+}
+
+// --- Crear y editar perfiles --------------------------------------------------------------------
+
+fn profile(name: &str) -> Value {
+    json!({
+        "name": name,
+        "game": { "minecraftVersion": "1.21.1", "loader": "fabric", "loaderVersion": null },
+        "memoryMb": 4096,
+        "icon": { "kind": "builtin", "index": 2 }
+    })
+}
+
+fn open_library(app: &App<MockRuntime>, dest: &Path) {
+    *app.state::<Library>().0.lock().unwrap() = Some(dest.to_path_buf());
+}
+
+#[test]
+fn profiles_need_an_open_folder() {
+    let (_app, w) = app();
+    let err = invoke(
+        &w,
+        "profile_create",
+        json!({ "input": profile("X"), "baseRevision": 0 }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "no_folder");
+}
+
+#[test]
+fn create_and_edit_over_ipc_write_only_the_open_folder() {
+    let tmp = TempDir::new("profiles");
+    let (app, w) = app();
+    let dest = tmp.join("next");
+    fs::create_dir_all(&dest).unwrap();
+    open_library(&app, &dest);
+    let elsewhere = tmp.join("otra");
+
+    // Una ruta enviada desde la interfaz se ignora.
+    let created = invoke(
+        &w,
+        "profile_create",
+        json!({ "input": profile("Nuevo"), "baseRevision": 0, "dest": elsewhere }),
+    )
+    .unwrap();
+    assert_eq!(created["written"], true);
+    assert_eq!(created["revision"], 1);
+    let id = created["profileId"].as_str().unwrap().to_owned();
+    assert_eq!(created["library"]["profiles"][0]["id"], id.as_str());
+    assert!(dest.join("state.json").exists());
+    assert!(!elsewhere.exists());
+
+    // Datos no válidos: errores por campo y nada guardado.
+    let mut bad = profile("");
+    bad["memoryMb"] = json!(1);
+    let err = invoke(
+        &w,
+        "profile_update",
+        json!({ "id": id, "input": bad, "baseRevision": 1 }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "invalid");
+    let fields: Vec<&str> = err["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["field"].as_str().unwrap())
+        .collect();
+    assert!(fields.contains(&"name") && fields.contains(&"memoryMb"));
+
+    let edited = invoke(
+        &w,
+        "profile_update",
+        json!({ "id": id, "input": profile("Editado"), "baseRevision": 1 }),
+    )
+    .unwrap();
+    assert_eq!(edited["revision"], 2);
+    assert_eq!(edited["profileId"], id.as_str());
+    assert_eq!(edited["library"]["profiles"][0]["name"], "Editado");
+
+    // Revisión vieja: no se sobrescribe.
+    let err = invoke(
+        &w,
+        "profile_update",
+        json!({ "id": id, "input": profile("Viejo"), "baseRevision": 1 }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "changed");
+    assert_eq!(
+        invoke(&w, "reload_library", json!({})).unwrap()["profiles"][0]["name"],
+        "Editado"
     );
 }

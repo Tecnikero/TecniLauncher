@@ -22,6 +22,7 @@ serde = { version = "1", features = ["derive"] }
 kero-view = { path = "../../../crates/kero-view" }
 kero-wizard = { path = "../../../crates/kero-wizard" }
 kero-prefs = { path = "../../../crates/kero-prefs" }
+kero-profiles = { path = "../../../crates/kero-profiles" }
 kero-storage = { path = "../../../crates/kero-storage" }
 
 [dev-dependencies]

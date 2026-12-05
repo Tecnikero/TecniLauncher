@@ -1,6 +1,7 @@
 // Única puerta de la interfaz al núcleo.
 // La interfaz nunca envía rutas: las carpetas se eligen con el diálogo nativo desde Rust.
-// La única escritura es `import_apply`, que aplica el plan guardado en Rust para un token.
+// Escrituras: `import_apply` (aplica el plan guardado en Rust para un token) y
+// `profile_create` / `profile_update`, que solo escriben `state.json` de la carpeta abierta en Jugar.
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ApplyResultView,
@@ -9,10 +10,13 @@ import type {
   LibraryChoice,
   LibraryView,
   PlanView,
+  ProfileInput,
+  SaveResult,
   StartupLibrary,
   ViewError,
 } from "./types";
 import { toWizardError, type ImportApi } from "./importFlow";
+import { toProfileError } from "./profileForm";
 
 function toViewError(e: unknown): ViewError {
   if (e && typeof e === "object" && "code" in e && "message" in e) {
@@ -43,6 +47,21 @@ export const startupLibrary = () => call<StartupLibrary>("startup_library");
 export const chooseLibraryFolder = () => call<LibraryChoice | null>("choose_library_folder");
 /** Vuelve a leer la carpeta elegida. `null` si aún no se eligió ninguna. */
 export const reloadLibrary = () => call<LibraryView | null>("reload_library");
+
+async function profileCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw toProfileError(e);
+  }
+}
+
+/** Crea un perfil en la carpeta abierta. `baseRevision`: la revisión que se ve en Jugar. */
+export const createProfile = (input: ProfileInput, baseRevision: number) =>
+  profileCall<SaveResult>("profile_create", { input, baseRevision });
+/** Edita un perfil de la carpeta abierta (solo en los datos de Next). */
+export const updateProfile = (id: string, input: ProfileInput, baseRevision: number) =>
+  profileCall<SaveResult>("profile_update", { id, input, baseRevision });
 
 /** Comandos del asistente de importación. */
 export const importApi: ImportApi = {

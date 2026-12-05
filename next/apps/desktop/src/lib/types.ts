@@ -205,3 +205,61 @@ export interface ApplyResultView {
   settingsApplied: boolean;
   verified: boolean;
 }
+
+// --- Crear y editar perfiles (`next/crates/kero-profiles`) ---------------------------------------
+
+export type LoaderChoice = "vanilla" | "fabric" | "forge" | "neoforge" | "quilt";
+
+export type IconInput = { kind: "keep" } | { kind: "default" } | { kind: "builtin"; index: number };
+
+export interface GameInput {
+  minecraftVersion: string;
+  loader: LoaderChoice;
+  /** `null` = la última del loader. */
+  loaderVersion: string | null;
+}
+
+export interface ProfileInput {
+  name: string;
+  /** Obligatorio al crear. Al editar, `null` = no cambiar (siempre `null` en perfiles importados). */
+  game: GameInput | null;
+  /** `null` = la memoria por defecto del launcher. */
+  memoryMb: number | null;
+  icon: IconInput;
+}
+
+export type ProfileField = "name" | "minecraftVersion" | "loader" | "loaderVersion" | "memoryMb" | "icon";
+
+export type ProfileErrorCode =
+  | "no_folder"
+  | "invalid"
+  | "name_in_use"
+  | "game_locked"
+  | "not_found"
+  | "changed"
+  | "locked"
+  | "forbidden_destination"
+  | "store_corrupt"
+  | "store_newer_schema"
+  | "store_unexpected_link"
+  | "write_failed"
+  | "write_unverified"
+  | "io";
+
+export interface ProfileError {
+  code: ProfileErrorCode;
+  message: string;
+  fields: { field: ProfileField; message: string }[];
+  recovery: string[];
+}
+
+export interface SaveResult {
+  /** Perfil creado o editado, para dejarlo seleccionado. */
+  profileId: string;
+  /** `false` si no había nada que cambiar (no se escribió). */
+  written: boolean;
+  revision: number;
+  backup: string | null;
+  /** La carpeta releída después de guardar. */
+  library: LibraryView;
+}

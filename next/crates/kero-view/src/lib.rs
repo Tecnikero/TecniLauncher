@@ -175,7 +175,7 @@ fn library_profile(p: &StoredProfile) -> LibraryProfile {
         loader: stored_loader_label(&p.loader),
         loader_version: p.loader_version.clone(),
         game_dir: p.game_dir.path.clone(),
-        game_dir_status: PathStatus::of(check_game_dir(&p.game_dir_path())),
+        game_dir_status: game_dir_status(p),
         memory_mb: p.memory_mb,
         seconds_played: p.seconds_played,
         icon: match &p.icon {
@@ -185,6 +185,19 @@ fn library_profile(p: &StoredProfile) -> LibraryProfile {
         },
         imported: p.origin.is_some(),
     }
+}
+
+/// Las carpetas propias de Next (perfiles creados en Next) se crean al instalar: mientras no
+/// existan no es un problema, solo están pendientes.
+fn game_dir_status(p: &StoredProfile) -> PathStatus {
+    let check = check_game_dir(&p.game_dir_path());
+    if !p.game_dir.external && matches!(check, PathCheck::Missing) {
+        return PathStatus {
+            group: "pending",
+            label: "se creará al instalar el juego".into(),
+        };
+    }
+    PathStatus::of(check)
 }
 
 fn stored_loader_label(l: &StoredLoader) -> String {

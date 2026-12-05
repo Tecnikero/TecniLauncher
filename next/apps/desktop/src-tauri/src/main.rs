@@ -9,13 +9,19 @@
 //! La carpeta de Jugar se recuerda entre aperturas en `preferences.json` (`kero_prefs`), en la
 //! carpeta de configuración de la app y separada de `state.json`. Solo guarda esa ruta.
 //!
-//! La única escritura es la del asistente de importación (`import_apply`). El plan autorizado vive
-//! en `kero_wizard::ImportWizard`: la interfaz solo recibe una vista y un token de un solo uso, y
+//! Escriben datos el asistente de importación (`import_apply`) y crear o editar un perfil
+//! (`profile_create`, `profile_update`), siempre en `state.json` de la carpeta de Jugar y con el
+//! guardado de `kero-storage`. El plan autorizado de la importación vive en
+//! `kero_wizard::ImportWizard`: la interfaz solo recibe una vista y un token de un solo uso, y
 //! no puede cambiar el origen, el destino ni el contenido del plan.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use kero_profiles::{
+    create_profile, update_profile, ProfileError, ProfileErrorCode, ProfileInput, SaveOptions,
+    SaveResult,
+};
 use kero_storage::validate_destination;
 use kero_view::{library_view, ErrorCode, LegacyPreviewView, LibraryView, ViewError};
 use kero_wizard::{
@@ -174,6 +180,59 @@ fn reload_library(library: State<'_, Library>) -> Result<Option<LibraryView>, Vi
     path.map(|p| open_library(&p)).transpose()
 }
 
+// --- Crear y editar perfiles --------------------------------------------------------------------
+
+fn library_folder(library: &Library) -> Result<PathBuf, ProfileError> {
+    library.0.lock().unwrap().clone().ok_or_else(|| {
+        ProfileError::new(
+            ProfileErrorCode::NoFolder,
+            "elige primero la carpeta de datos de Next en Jugar",
+        )
+    })
+}
+
+/// Crea un perfil en la carpeta abierta en Jugar. `base_revision` es la revisión que vio el
+/// usuario: si `state.json` cambió entretanto, no se guarda.
+#[tauri::command]
+async fn profile_create<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    input: ProfileInput,
+    base_revision: u64,
+) -> Result<SaveResult, ProfileError> {
+    let dest = library_folder(&app.state::<Library>())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        create_profile(&dest, base_revision, &input, &SaveOptions::default())
+    })
+    .await
+    .map_err(|_| {
+        ProfileError::new(
+            ProfileErrorCode::Io,
+            "el guardado terminó de forma inesperada",
+        )
+    })?
+}
+
+/// Edita un perfil de la carpeta abierta en Jugar. Solo escribe en `state.json` de Next.
+#[tauri::command]
+async fn profile_update<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+    input: ProfileInput,
+    base_revision: u64,
+) -> Result<SaveResult, ProfileError> {
+    let dest = library_folder(&app.state::<Library>())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        update_profile(&dest, base_revision, &id, &input, &SaveOptions::default())
+    })
+    .await
+    .map_err(|_| {
+        ProfileError::new(
+            ProfileErrorCode::Io,
+            "el guardado terminó de forma inesperada",
+        )
+    })?
+}
+
 // --- Asistente de importación ------------------------------------------------------------------
 
 /// Empieza o termina el asistente: olvida origen, destino y plan. Falla si se está guardando.
@@ -289,6 +348,8 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             startup_library,
             choose_library_folder,
             reload_library,
+            profile_create,
+            profile_update,
             import_reset,
             import_cancel,
             import_choose_source,

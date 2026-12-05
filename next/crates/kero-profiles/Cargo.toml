@@ -1,0 +1,18 @@
+[package]
+name = "kero-profiles"
+description = "Crear y editar perfiles en el almacén de KeroLauncher Next, con validación y guardado seguro de kero-storage."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-storage.workspace = true
+kero-view.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+kero-import.workspace = true

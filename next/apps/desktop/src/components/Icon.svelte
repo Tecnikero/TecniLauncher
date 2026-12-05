@@ -16,7 +16,9 @@
     | "refresh"
     | "back"
     | "import"
-    | "user";
+    | "user"
+    | "check"
+    | "edit";
 </script>
 
 <script lang="ts">
@@ -53,6 +55,10 @@
     <circle cx="11" cy="11" r="7" /><path d="M16 16l4 4" />
   {:else if name === "plus"}
     <path d="M12 5v14M5 12h14" />
+  {:else if name === "check"}
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  {:else if name === "edit"}
+    <path d="M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4" />
   {:else if name === "folder"}
     <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
   {:else if name === "more"}
