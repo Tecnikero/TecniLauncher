@@ -1,6 +1,6 @@
 //! Pruebas de los comandos Tauri con el runtime simulado (sin ventana ni webview real).
 //!
-//! Usan la configuración y los permisos reales de la app (`generate_context!`), una ventana
+//! Usan la configuración y los permisos reales de la app (`context()`), una ventana
 //! «main» simulada y solo carpetas temporales con datos falsos. Los diálogos de carpetas no se
 //! pueden abrir aquí: las pruebas eligen origen y destino directamente en la sesión, igual que
 //! haría el diálogo nativo.
@@ -15,7 +15,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use super::{builder, Wizard};
+use super::{builder, context, Wizard};
 
 struct TempDir(PathBuf);
 
@@ -56,7 +56,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = builder(mock_builder())
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("no se pudo crear la app simulada");
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()

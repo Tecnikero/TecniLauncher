@@ -185,10 +185,17 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
         ])
 }
 
+/// Configuración y permisos de la app. `generate_context!` se expande una sola vez en todo el
+/// binario: en macOS incrusta `Info.plist` como símbolo y dos expansiones chocan al enlazar las
+/// pruebas.
+fn context<R: Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 fn main() {
     builder(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("error al iniciar KeroLauncher Next");
 }
 
