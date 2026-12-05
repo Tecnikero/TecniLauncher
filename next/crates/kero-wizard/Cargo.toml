@@ -1,0 +1,19 @@
+[package]
+name = "kero-wizard"
+description = "Sesión del asistente de importación de KeroLauncher Next: guarda el plan pendiente en Rust y lo aplica con kero-import."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-core.workspace = true
+kero-import.workspace = true
+kero-legacy.workspace = true
+kero-storage.workspace = true
+kero-view.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

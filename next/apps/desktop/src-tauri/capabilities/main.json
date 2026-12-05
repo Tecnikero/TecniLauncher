@@ -1,12 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Ventana principal: solo los cuatro comandos de lectura de la app. Sin shell, sin sistema de archivos, sin plugins del frontend.",
+  "description": "Ventana principal: solo los comandos propios de la app. Lectura de Jugar y asistente de importación; la única escritura es import_apply, que aplica el plan guardado en Rust. Sin shell, sin sistema de archivos, sin plugins del frontend.",
   "windows": ["main"],
   "permissions": [
     "allow-choose-library-folder",
     "allow-reload-library",
-    "allow-choose-legacy-folder",
-    "allow-reload-legacy-preview"
+    "allow-import-reset",
+    "allow-import-cancel",
+    "allow-import-choose-source",
+    "allow-import-choose-dest",
+    "allow-import-prepare",
+    "allow-import-apply",
+    "allow-import-open-in-play"
   ]
 }

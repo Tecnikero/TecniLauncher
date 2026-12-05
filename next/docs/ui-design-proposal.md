@@ -201,7 +201,7 @@ qué es nuevo.
 - Biblioteca: elegir una carpeta de datos y ver sus perfiles.
 - Vista previa de la importación del launcher antiguo: perfiles, ajustes compatibles, advertencias
   y entradas omitidas.
-- Importación real solo con el comando `kero-import`, no desde la interfaz.
+- Importación real con el comando `kero-import` y con el asistente de la app (Fase 2C).
 - Ajustes informativos, sin controles.
 
 **Existe en el WPF y falta migrar:**
@@ -227,7 +227,6 @@ qué es nuevo.
 
 **Nuevo, previsto para después:**
 
-- Asistente de importación con aplicación real desde la interfaz.
 - Amigos.
 - Actualizaciones firmadas de Next.
 - Sesiones guardadas en el almacén seguro del sistema.
@@ -275,4 +274,11 @@ Ajustes y acceso a la vista previa de importación; ventana mínima 800 × 520 c
 | Barra de título propia en Windows (D11) | Sin hacer. La app usa la barra nativa en todos los sistemas. |
 | Persistencia del último perfil jugado | Sin hacer. El esquema 1 de `state.json` no guarda el dato; solo existe la regla de orden y selección (`kero-view` y `src/lib/profiles.ts`, con pruebas). Hoy se selecciona el primer perfil. Se guardará solo cuando Minecraft arranque bien. |
 | Validación adicional del escalado (D14) | Parcial. Probado en un equipo Windows a unos 125–150 % reales y a 150 % simulado. Falta comprobar otros equipos, escalados y sistemas. |
-| Asistente de importación con detección de `.TecniLauncher` (D12) | Aprobado para el futuro asistente; sin implementar. |
+| Detección de `.TecniLauncher` al arrancar (D12) | Sin hacer. El asistente existe (abajo), pero el origen se elige siempre a mano. |
+
+**Asistente de importación (Fase 2C, pendiente de revisión):** implementado desde Ajustes ›
+Launcher con la maqueta aprobada. Cambios respecto a la maqueta: el paso «Avisos» se llama
+«Revisión» y muestra también nuevos, ya importados, conflictos y omitidos; el paso «Origen» pide
+además la carpeta de datos de Next (destino) y muestra su ruta; «Confirmar» lista las rutas que se
+crean, sustituyen o copian. No recuerda las carpetas entre reinicios. Probado en Windows con datos
+ficticios; falta la prueba visual en Linux y macOS. Detalles en `apps/desktop/README.md`.

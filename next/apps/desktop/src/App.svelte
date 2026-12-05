@@ -2,11 +2,11 @@
   import logo from "./assets/kero-logo.png";
   import Icon, { type IconName } from "./components/Icon.svelte";
   import Play from "./views/Play.svelte";
-  import ImportPreview from "./views/ImportPreview.svelte";
   import Settings from "./views/Settings.svelte";
+  import ImportWizard from "./components/ImportWizard.svelte";
+  import type { LibraryView } from "./lib/types";
 
-  // «import» no está en la barra lateral: se abre desde Ajustes › Launcher.
-  type Section = "play" | "settings" | "import";
+  type Section = "play" | "settings";
 
   // Secciones del WPF que Next todavía no tiene: visibles, sin poder pulsarse, con explicación.
   const later: { label: string; icon: IconName; tone: string; tag?: string }[] = [
@@ -17,10 +17,19 @@
   ];
 
   let section = $state<Section>("play");
-  const inSettings = $derived(section === "settings" || section === "import");
+  const inSettings = $derived(section === "settings");
+  // El asistente de importación se abre desde Ajustes › Launcher, encima de la app.
+  let wizardOpen = $state(false);
+  let play = $state<ReturnType<typeof Play> | null>(null);
+
+  function showImported(view: LibraryView) {
+    wizardOpen = false;
+    play?.show(view);
+    section = "play";
+  }
 </script>
 
-<div class="shell">
+<div class="shell" inert={wizardOpen}>
   <aside class="sidebar">
     <div class="brand">
       <img src={logo} alt="" width="36" height="36" />
@@ -72,15 +81,16 @@
 
   <main class="content">
     <!-- Las vistas se mantienen montadas para conservar lo cargado al cambiar de sección. -->
-    <div class="view" hidden={section !== "play"}><Play /></div>
+    <div class="view" hidden={section !== "play"}><Play bind:this={play} /></div>
     <div class="view" hidden={section !== "settings"}>
-      <Settings onOpenImport={() => (section = "import")} />
-    </div>
-    <div class="view" hidden={section !== "import"}>
-      <ImportPreview onBack={() => (section = "settings")} />
+      <Settings onOpenImport={() => (wizardOpen = true)} />
     </div>
   </main>
 </div>
+
+{#if wizardOpen}
+  <ImportWizard onClose={() => (wizardOpen = false)} onOpenInPlay={showImported} />
+{/if}
 
 <style>
   .shell {

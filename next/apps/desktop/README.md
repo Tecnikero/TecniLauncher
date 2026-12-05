@@ -1,6 +1,7 @@
-# KeroLauncher Next · app de escritorio (Fase 2B: estructura visual y Jugar)
+# KeroLauncher Next · app de escritorio (Fase 2C: asistente de importación)
 
-Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**, en **modo solo lectura**. Sigue el diseño
+Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**. Todo es de **solo lectura** salvo un comando:
+`import_apply`, que guarda una importación revisada y confirmada en la carpeta de Next elegida. Sigue el diseño
 aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquetas de `next/design/`.
 
 - **Barra lateral:** Jugar y Ajustes activos. Complementos, ModPacks, KeroClient y Amigos se ven
@@ -10,11 +11,16 @@ aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquet
   memoria, carpeta). El último jugado iría arriba y seleccionado, pero `state.json` (esquema 1) aún
   no guarda ese dato, así que se selecciona el primero. Cambiar la selección no reordena nada.
 - **Ajustes:** pestañas «Launcher» y «Cuenta» que informan de lo que llegará. Desde «Datos y
-  almacenamiento» se abre la **vista previa de importación** del launcher anterior (solo lectura;
-  la importación real sigue siendo el comando `kero-import`).
+  almacenamiento» → «Importar…» se abre el **asistente de importación** (ver abajo).
+- **Asistente de importación** (maqueta `design/mockups/importar.html`): Origen (carpeta del WPF y
+  carpeta de datos de Next, ambas elegidas a mano) → Perfiles (perfiles y ajustes compatibles) →
+  Revisión (nuevos, ya importados, conflictos, omitidos y avisos) → Confirmar (qué se guardará y
+  en qué ruta) → Resultado («Ver perfiles en Jugar» abre el destino y lo vuelve a leer). Se puede
+  volver atrás y cancelar hasta pulsar «Importar». Cambiar origen, destino o selección anula el
+  plan mostrado.
 
 Deshabilitado y explicado: JUGAR, crear/editar perfiles, usar código, mods, abrir carpeta,
-compartir, cuentas, instalaciones e importar. No hay datos ficticios ni noticias en la app.
+compartir, cuentas e instalaciones. No hay datos ficticios ni noticias en la app.
 
 Ventana: mínimo 800 × 520 (D14); si no cabe, el contenido se desplaza. Barra de título nativa por
 ahora; la barra propia de Windows (D11) llega en otra entrega.
@@ -33,8 +39,10 @@ apps/desktop/
     icons/             iconos de la app generados desde KeroLogo.png
 ```
 
-La lógica vive en el crate `next/crates/kero-view` (probado con el resto del núcleo). La app solo
-llama a sus dos funciones: `library_view` y `legacy_preview_view`. El plan maestro proponía
+La lógica vive en los crates `next/crates/kero-view` (vistas de lectura) y `next/crates/kero-wizard`
+(sesión del asistente sobre `kero-import` y `kero-storage`), probados con el resto del núcleo. Las
+reglas de importación no se repiten en TypeScript: la interfaz solo muestra lo que devuelve Rust
+(`src/lib/importFlow.ts` guarda el estado de los pasos). El plan maestro proponía
 `apps/desktop` y `ui/` por separado; aquí la interfaz está dentro de `apps/desktop` (estructura
 estándar de Tauri).
 
@@ -43,18 +51,33 @@ webview del sistema (WebKitGTK en Linux).
 
 ## Seguridad
 
-- **Cuatro comandos, todos de lectura:** `choose_library_folder`, `reload_library`,
-  `choose_legacy_folder`, `reload_legacy_preview`. `build.rs` los declara con
-  `AppManifest::commands` y `capabilities/main.json` concede solo esos cuatro. No se conceden
-  permisos de `core`, ni del diálogo, ni de sistema de archivos ni de shell.
-- **La interfaz nunca envía rutas.** El diálogo de carpetas se abre desde Rust; la carpeta elegida
-  queda en memoria y los comandos de recarga solo leen esa. Nada se recuerda entre ejecuciones.
+- **Nueve comandos, solo uno escribe:** `choose_library_folder`, `reload_library`, `import_reset`,
+  `import_cancel`, `import_choose_source`, `import_choose_dest`, `import_prepare`, `import_apply` e
+  `import_open_in_play`. `build.rs` los declara con `AppManifest::commands` y
+  `capabilities/main.json` los concede solo a la ventana `main`. No se conceden permisos de `core`,
+  ni del diálogo, ni de sistema de archivos ni de shell. `import_apply` es la única escritura y solo
+  guarda en el destino elegido, a través de `kero-import::apply`.
+- **La interfaz nunca envía rutas.** El diálogo de carpetas se abre desde Rust; las carpetas
+  elegidas quedan en memoria. Nada se recuerda entre ejecuciones (tampoco las del asistente).
+- **El plan vive en Rust.** `import_prepare` calcula el plan con `kero-import::plan` y lo guarda en
+  la sesión; la interfaz recibe una vista y un token de un solo uso. `import_apply` solo recibe ese
+  token: vuelve a planificar con las mismas carpetas y selección y, si el resultado no coincide
+  (origen o destino cambiados), rechaza con «plan caducado» y el motivo. Nunca aplica un plan
+  distinto. Un segundo envío mientras se guarda recibe «ocupado»; después, «plan caducado».
+- **Se mantienen las protecciones del motor:** destinos prohibidos (el propio WPF, carpetas de
+  sistema, enlaces), bloqueo `kero-store.lock`, copia en `backups/`, guardado atómico y
+  verificación. Tras un fallo se informa el estado comprobado (si `state.json` cambió y si queda
+  bloqueo) y los pasos de recuperación. El éxito solo se muestra cuando se vuelve a leer el destino
+  y contiene la nueva revisión.
+- **No se puede cancelar mientras se guarda:** el motor no permite parar una escritura a medias de
+  forma segura, así que durante «Importando…» los botones y Esc quedan bloqueados.
 - **Al arrancar no se lee nada.** El usuario tiene que elegir cada carpeta.
 - **Lecturas limitadas:** en Next, solo `state.json` (y la lista de `backups/` si está dañado); en el
-  WPF, solo `Data/perfiles.json`, `Data/perfiles.json.bak` y `Data/config.json`. De las carpetas de
+  WPF, solo `Data/perfiles.json`, `Data/perfiles.json.bak` y `Data/config.json`. Las instancias
+  antiguas quedan como rutas externas: no se copian, mueven ni modifican. De las carpetas de
   juego solo se consulta si existen (nunca rutas de red). No se leen sesiones, tokens ni secretos.
-- **Sin efectos:** leer no crea carpetas, bloqueos, copias ni temporales (pruebas en
-  `crates/kero-view/tests/view.rs`).
+- **Sin efectos al leer:** elegir carpetas, preparar y revisar no crean carpetas, bloqueos, copias
+  ni temporales (pruebas en `crates/kero-view/tests/view.rs` y `crates/kero-wizard/tests/wizard.rs`).
 - **Iconos:** solo los 10 incluidos. Los iconos por URL llegan como «remoto» sin la URL y se
   muestra la inicial del perfil.
 - **Texto, no HTML:** todo se muestra con interpolación de Svelte (escapada). `npm run check`
@@ -90,7 +113,9 @@ https://tauri.app/start/prerequisites/; macOS: Xcode Command Line Tools).
 cd next/apps/desktop
 npm ci                     # dependencias locales
 npm run check              # svelte-check + comprobación de HTML
-npm test                   # pruebas de src/lib (node --test)
+npm test                   # pruebas de src/lib, del flujo del asistente y de permisos (node --test)
+npm run build              # necesario antes de las pruebas de Rust (genera dist/)
+cargo test --manifest-path src-tauri/Cargo.toml   # comandos Tauri con IPC simulado y permisos reales
 npm run build              # solo la interfaz (dist/)
 npm run tauri -- dev       # app con recarga en caliente
 npm run tauri -- build --debug --no-bundle   # ejecutable sin instalador
@@ -113,8 +138,14 @@ cargo run -q -p kero-import --bin kero-import -- --legacy-root "$d\legacy-normal
 
 Luego, en la app, elige esas carpetas con «Elegir carpeta…».
 
+Para el asistente: Ajustes → «Importar…», origen `$d\legacy-normal` y destino `$d\next-vacia`. Al
+terminar, «Ver perfiles en Jugar». Repetir muestra los perfiles como «ya importado».
+
 ## Pendiente
 
+- Detección de `.TecniLauncher` al arrancar (D12): sin hacer; el origen se elige siempre a mano.
+- Recordar las carpetas elegidas entre reinicios: sin hacer, a propósito.
+- Cancelar durante el guardado: no se ofrece (ver Seguridad).
 - Tipos TypeScript escritos a mano en `src/lib/types.ts`; generarlos desde Rust más adelante.
 - Solo español.
 - Linux y macOS: el CI comprueba que compila; no se ha probado la interfaz en esos sistemas.

@@ -1,12 +1,18 @@
 fn main() {
     // Solo estos comandos de la app existen para la interfaz, y cada uno necesita además un
-    // permiso concedido en `capabilities/`. Todos son de lectura.
+    // permiso concedido en `capabilities/`. Solo `import_apply` escribe, y únicamente el plan
+    // guardado en Rust (ver `kero-wizard`).
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "choose_library_folder",
             "reload_library",
-            "choose_legacy_folder",
-            "reload_legacy_preview",
+            "import_reset",
+            "import_cancel",
+            "import_choose_source",
+            "import_choose_dest",
+            "import_prepare",
+            "import_apply",
+            "import_open_in_play",
         ]),
     ))
     .expect("error al preparar la compilación de Tauri");

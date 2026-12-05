@@ -97,3 +97,97 @@ export type Load<T> =
   | { kind: "loading" }
   | { kind: "ready"; data: T }
   | { kind: "error"; error: ViewError };
+
+// --- Asistente de importación (`next/crates/kero-wizard`) ---------------------------------------
+
+export type WizardErrorCode =
+  | "no_source"
+  | "no_destination"
+  | "folder_not_found"
+  | "not_a_folder"
+  | "legacy_data_missing"
+  | "legacy_no_valid_data"
+  | "source_changed_during_read"
+  | "unknown_profiles"
+  | "plan_expired"
+  | "plan_stale"
+  | "nothing_to_import"
+  | "busy"
+  | "forbidden_destination"
+  | "store_corrupt"
+  | "store_newer_schema"
+  | "store_unexpected_link"
+  | "locked"
+  | "write_failed"
+  | "write_unverified"
+  | "io";
+
+export interface WizardError {
+  code: WizardErrorCode;
+  message: string;
+  /** Tras un fallo al aplicar: lo comprobado en el destino después del fallo. */
+  checkedState: string | null;
+  /** Pasos de recuperación, en orden. */
+  recovery: string[];
+}
+
+export interface DestView {
+  folder: string;
+  hasData: boolean;
+  revision: number;
+  profileCount: number;
+}
+
+export type PlanProfileStatus = "new" | "already_imported" | "conflict" | "not_selected";
+
+export interface PlanProfile extends LegacyProfile {
+  selected: boolean;
+  status: PlanProfileStatus;
+  willCreate: boolean;
+  reason: string | null;
+}
+
+export interface PlanSettings {
+  status: "not_selected" | "not_available" | "apply" | "already_imported" | "conflict";
+  reason: string | null;
+  values: LegacySettings | null;
+}
+
+export interface PlannedWrite {
+  action: "create" | "replace" | "backup" | "temporary";
+  path: string;
+  detail: string;
+}
+
+export interface PlanView {
+  /** Token opaco de un solo uso. El plan autorizado se queda en Rust. */
+  token: string;
+  sourceFolder: string;
+  destFolder: string;
+  destHasState: boolean;
+  destRevision: number;
+  profiles: PlanProfile[];
+  settings: PlanSettings;
+  warnings: string[];
+  skipped: LegacySkipped[];
+  summary: {
+    create: number;
+    alreadyImported: number;
+    conflicts: number;
+    notSelected: number;
+    skippedEntries: number;
+    warnings: number;
+  };
+  hasChanges: boolean;
+  writes: PlannedWrite[];
+}
+
+export interface ApplyResultView {
+  revision: number;
+  destFolder: string;
+  stateFile: string;
+  backup: string | null;
+  created: { id: string; name: string }[];
+  settingsApplied: boolean;
+  verified: boolean;
+}

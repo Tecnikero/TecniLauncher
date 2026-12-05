@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-choose-dest"
+description = "Enables the import_choose_dest command without any pre-configured scope."
+commands.allow = ["import_choose_dest"]
+
+[[permission]]
+identifier = "deny-import-choose-dest"
+description = "Denies the import_choose_dest command without any pre-configured scope."
+commands.deny = ["import_choose_dest"]

@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kero_core::{ContentSource, Loader, ProfileIcon, Settings};
+use kero_core::{ContentSource, Loader, ProfileDraft, ProfileIcon, Settings};
 use kero_legacy::{check_game_dir, read_legacy, LegacyError, PathCheck};
 use kero_storage::{load, StoreError, StoredIcon, StoredLoader, StoredProfile};
 use serde::Serialize;
@@ -285,21 +285,12 @@ pub fn legacy_preview_view(folder: &Path) -> Result<LegacyPreviewView, ViewError
         profiles: preview
             .profiles
             .iter()
-            .map(|p| LegacyProfile {
-                id: kero_import::legacy_profile_id(&source_id, &p.legacy_key),
-                name: p.draft.name.clone(),
-                minecraft_version: p.draft.minecraft_version.clone(),
-                loader: loader_label(&p.draft.loader),
-                loader_version: p.draft.loader_version.clone(),
-                game_dir: p.draft.game_dir.display().to_string(),
-                game_dir_status: PathStatus::of(p.game_dir_check),
-                memory_mb: p.draft.memory_mb,
-                seconds_played: p.draft.seconds_played,
-                icon: match &p.draft.icon {
-                    ProfileIcon::Builtin(n) => IconView::Builtin { index: *n },
-                    ProfileIcon::Url(_) => IconView::Remote,
-                    ProfileIcon::Default => IconView::Default,
-                },
+            .map(|p| {
+                legacy_profile(
+                    kero_import::legacy_profile_id(&source_id, &p.legacy_key),
+                    &p.draft,
+                    p.game_dir_check,
+                )
             })
             .collect(),
         settings: preview.settings.as_ref().map(legacy_settings),
@@ -317,7 +308,28 @@ pub fn legacy_preview_view(folder: &Path) -> Result<LegacyPreviewView, ViewError
     })
 }
 
-fn legacy_settings(s: &Settings) -> LegacySettings {
+/// Vista de un perfil del launcher antiguo con el ID que tendría en Next.
+pub fn legacy_profile(id: String, draft: &ProfileDraft, check: PathCheck) -> LegacyProfile {
+    LegacyProfile {
+        id,
+        name: draft.name.clone(),
+        minecraft_version: draft.minecraft_version.clone(),
+        loader: loader_label(&draft.loader),
+        loader_version: draft.loader_version.clone(),
+        game_dir: draft.game_dir.display().to_string(),
+        game_dir_status: PathStatus::of(check),
+        memory_mb: draft.memory_mb,
+        seconds_played: draft.seconds_played,
+        icon: match &draft.icon {
+            ProfileIcon::Builtin(n) => IconView::Builtin { index: *n },
+            ProfileIcon::Url(_) => IconView::Remote,
+            ProfileIcon::Default => IconView::Default,
+        },
+    }
+}
+
+/// Ajustes compatibles del launcher antiguo, para mostrarlos.
+pub fn legacy_settings(s: &Settings) -> LegacySettings {
     LegacySettings {
         offline_name: s.offline_name.clone(),
         language: s.language.tag(),

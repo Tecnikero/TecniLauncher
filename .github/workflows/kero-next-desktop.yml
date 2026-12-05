@@ -1,6 +1,6 @@
 # Compilación de la app de escritorio de KeroLauncher Next (next/apps/desktop) en Windows, Linux y
-# macOS. Comprueba tipos, ejecuta las pruebas de src/lib (node --test) y compila. No abre la
-# ventana ni hace pruebas visuales.
+# macOS. Comprueba tipos, ejecuta las pruebas de la interfaz (node --test) y de los comandos
+# Tauri (runtime simulado, sin ventana) y compila. No abre la ventana ni hace pruebas visuales.
 # No compila ni toca el launcher WPF. No publica nada.
 name: KeroLauncher Next · app de escritorio
 
@@ -70,6 +70,13 @@ jobs:
 
       - name: Pruebas de la interfaz (src/lib)
         run: npm test
+
+      # Necesita dist/ para generate_context!: se compila la interfaz antes.
+      - name: Pruebas de los comandos Tauri
+        shell: bash
+        run: |
+          npm run build
+          cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Compilar la app (sin instalador)
         run: npm run tauri -- build --debug --no-bundle

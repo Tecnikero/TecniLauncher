@@ -49,6 +49,14 @@
     }
   }
 
+  /** Muestra una carpeta ya leída (p. ej. el destino recién importado, desde el asistente). */
+  export function show(result: LibraryView) {
+    selectedId = initialSelection(result, null);
+    query = "";
+    view = { kind: "ready", data: result };
+    chosen = true;
+  }
+
   // Seleccionar solo cambia el detalle: no reordena la lista ni toca «último jugado».
   async function select(id: string, focus: boolean) {
     selectedId = id;

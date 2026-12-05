@@ -277,6 +277,27 @@ Cubierto (`crates/kero-import/tests/import.rs`, `crates/kero-storage/tests/store
 No cubierto: cortes de energía reales, caídas del sistema operativo, disco lleno, fallos del propio
 renombrado y procesos separados compitiendo (las pruebas de concurrencia usan hilos de un proceso).
 
+## Asistente de la app de escritorio (Fase 2C)
+
+El asistente (`apps/desktop`, crate `kero-wizard`) usa el mismo `plan` y `apply`; no añade reglas.
+
+- El plan se calcula y se guarda en Rust. La interfaz recibe una vista y un token de un solo uso;
+  no puede cambiar el contenido autorizado ni enviar rutas.
+- Al confirmar, se vuelve a planificar con las mismas carpetas y selección. Si el código no
+  coincide (origen cambiado, destino cambiado u otro cambio), se rechaza con el motivo y hay que
+  revisar otra vez. No se aplica nunca un plan distinto de forma automática.
+- Cambiar origen, destino o selección, cancelar o cerrar anula el token. Un segundo envío mientras
+  se guarda recibe «ocupado» y después «plan caducado»: se escribe una sola vez.
+- El destino se valida al elegirlo y otra vez al aplicar (destinos prohibidos, enlaces, bloqueo).
+- Tras un fallo se informa el estado comprobado: si `state.json` sigue en la revisión del plan y si
+  queda `kero-store.lock`, con los pasos de «Recuperación tras un fallo».
+- El éxito solo se informa tras volver a leer el destino y ver la nueva revisión y los perfiles.
+- No se recuerdan las carpetas entre reinicios ni se busca `.TecniLauncher` al arrancar.
+- Guardar no se puede cancelar a medias.
+
+Pruebas: `crates/kero-wizard/tests/wizard.rs` (13) y `apps/desktop/src-tauri/src/tests.rs` (6, IPC
+simulado con los permisos reales), todas con fixtures y carpetas temporales.
+
 ## Qué no se importa nunca
 
 Sesiones (TecniStudio, Microsoft), tokens, contraseñas, secretos, analítica y el último perfil

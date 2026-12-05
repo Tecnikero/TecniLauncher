@@ -68,7 +68,7 @@
     <div class="page-icon settings"><Icon name="settings" size={20} /></div>
     <div>
       <h1>Ajustes</h1>
-      <p class="dim">Esta versión solo lee datos: todavía no hay opciones que se puedan cambiar.</p>
+      <p class="dim">Todavía no hay opciones que se puedan cambiar. Desde aquí se abre la importación.</p>
     </div>
   </header>
 
@@ -113,11 +113,11 @@
             <div class="txt">
               <div class="t">Importar desde TecniLauncher</div>
               <div class="d">
-                Vista previa de los perfiles y ajustes del launcher anterior. Solo se lee: no se
-                importa nada y el launcher anterior no se modifica.
+                Copia perfiles y ajustes del launcher anterior a una carpeta de datos de Next que
+                eliges tú. Revisas el plan antes de confirmar; el launcher anterior no se modifica.
               </div>
             </div>
-            <button class="primary" onclick={onOpenImport}>Abrir vista previa</button>
+            <button class="primary" onclick={onOpenImport}>Importar…</button>
           </div>
           <div class="row">
             <div class="txt">

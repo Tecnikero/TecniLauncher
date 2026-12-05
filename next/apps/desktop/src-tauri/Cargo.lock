@@ -1729,8 +1729,11 @@ dependencies = [
 name = "kero-desktop"
 version = "0.1.0"
 dependencies = [
+ "kero-storage",
  "kero-view",
+ "kero-wizard",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -1775,6 +1778,18 @@ dependencies = [
  "kero-import",
  "kero-legacy",
  "kero-storage",
+ "serde",
+]
+
+[[package]]
+name = "kero-wizard"
+version = "0.1.0"
+dependencies = [
+ "kero-core",
+ "kero-import",
+ "kero-legacy",
+ "kero-storage",
+ "kero-view",
  "serde",
 ]
 
