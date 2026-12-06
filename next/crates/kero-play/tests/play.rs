@@ -85,6 +85,12 @@ fn game_ok(spec: &LaunchSpec) -> Result<GameProcess, McError> {
     GameProcess::spawn(&shell("echo juego abierto", &spec.cwd))
 }
 
+fn java_missing(spec: &LaunchSpec) -> Result<GameProcess, McError> {
+    let mut spec = spec.clone();
+    spec.program = spec.cwd.join("no-existe-java");
+    GameProcess::spawn(&spec)
+}
+
 fn game_crash(spec: &LaunchSpec) -> Result<GameProcess, McError> {
     GameProcess::spawn(&shell(
         "echo Exception in thread main 1>&2 && exit 1",
@@ -239,8 +245,8 @@ fn a_crash_or_a_broken_java_is_shown_with_its_last_lines() {
         other => panic!("{other:?}"),
     }
 
-    // El «java» descargado del Mojang falso no es un programa: no arranca y se dice.
-    s.start(dir, &id, "Kero_01", config(&u, GameProcess::spawn))
+    // Java que no se puede iniciar (borrado o bloqueado): no arranca y se dice.
+    s.start(dir, &id, "Kero_01", config(&u, java_missing))
         .unwrap();
     match wait_end(&s) {
         PlayStatus::Failed { error, .. } => assert_eq!(error.code, McErrorCode::LaunchFailed),
