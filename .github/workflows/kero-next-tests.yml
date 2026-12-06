@@ -50,3 +50,30 @@ jobs:
 
       - name: cargo test --workspace
         run: cargo test --workspace
+
+  # Versión mínima declarada del núcleo (rust-version = "1.75" en next/Cargo.toml). Usa el
+  # Cargo.lock tal cual (--locked): si una dependencia nueva pide un Rust más moderno, falla aquí.
+  msrv:
+    name: cargo test (Rust 1.75, ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: next
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Instalar Rust 1.75
+        shell: bash
+        run: |
+          rustup toolchain install 1.75 --profile minimal
+          rustup default 1.75
+          rustc --version
+          cargo --version
+
+      - name: cargo test --workspace --locked
+        run: cargo test --workspace --locked

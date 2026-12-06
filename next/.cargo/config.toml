@@ -1,0 +1,5 @@
+# Al añadir o actualizar dependencias, Cargo elige versiones compatibles con el rust-version del
+# workspace (1.75) cuando existen. Cargo 1.84+ lo aplica; versiones anteriores lo ignoran.
+# El CI comprueba con Rust 1.75 que el Cargo.lock sigue compilando (job «msrv»).
+[resolver]
+incompatible-rust-versions = "fallback"
