@@ -74,7 +74,7 @@
     <div class="foot">
       <div class="account" title="Las cuentas llegan en una fase posterior.">
         <span class="avatar"><Icon name="user" size={16} /></span>
-        <span class="who"><span>Sin cuenta</span><span class="faint">Solo lectura</span></span>
+        <span class="who"><span>Sin cuenta</span><span class="faint">Modo offline</span></span>
       </div>
     </div>
   </aside>

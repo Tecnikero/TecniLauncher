@@ -23,12 +23,13 @@ function profile(id: string, name = id, extra: Partial<LibraryProfile> = {}): Li
     secondsPlayed: 0,
     icon: { kind: "default" },
     imported: false,
+    playBlock: null,
     ...extra,
   };
 }
 
 function view(ids: string[], lastPlayedId: string | null = null): LibraryView {
-  return { folder: "x", hasData: true, revision: 1, profiles: ids.map((i) => profile(i)), lastPlayedId };
+  return { folder: "x", hasData: true, revision: 1, profiles: ids.map((i) => profile(i)), lastPlayedId, offlineName: null };
 }
 
 test("al abrir se selecciona el último jugado si existe", () => {

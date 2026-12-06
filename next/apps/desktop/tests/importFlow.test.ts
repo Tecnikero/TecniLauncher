@@ -93,6 +93,7 @@ function fakeApi(applyImpl?: (token: string) => Promise<ApplyResultView>) {
     revision: 1,
     profiles: [],
     lastPlayedId: null,
+    offlineName: null,
   };
   const choice: LibraryChoice = { library, rememberError: null };
   const api: ImportApi = {

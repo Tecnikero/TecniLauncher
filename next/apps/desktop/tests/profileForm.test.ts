@@ -28,6 +28,7 @@ const nextProfile: LibraryProfile = {
   secondsPlayed: 0,
   icon: { kind: "builtin", index: 3 },
   imported: false,
+  playBlock: null,
 };
 
 const imported: LibraryProfile = {
@@ -40,6 +41,7 @@ const imported: LibraryProfile = {
   memoryMb: 3000,
   icon: { kind: "remote" },
   imported: true,
+  playBlock: null,
 };
 
 test("crear: el formulario vacío arma una entrada completa sin rutas", () => {

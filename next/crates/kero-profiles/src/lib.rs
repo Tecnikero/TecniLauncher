@@ -25,7 +25,7 @@ use kero_view::{library_view, LibraryView};
 use serde::{Deserialize, Serialize};
 
 /// Carpeta, dentro de la carpeta de datos, donde irán las partidas de los perfiles creados en Next.
-/// Esta entrega **no la crea**: solo guarda la ruta para cuando Next instale y lance el juego.
+/// Crear el perfil no la crea: se crea al jugar por primera vez (`kero-play`).
 pub const INSTANCES_DIR: &str = "instances";
 /// Largo máximo del nombre (el mismo que admite el código de compartir del WPF).
 pub const MAX_NAME_CHARS: usize = 48;

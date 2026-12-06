@@ -536,3 +536,76 @@ fn create_and_edit_over_ipc_write_only_the_open_folder() {
         "Editado"
     );
 }
+
+// --- Jugar ---------------------------------------------------------------------------------------
+
+#[test]
+fn play_needs_a_folder_and_starts_idle() {
+    let (_app, w) = app();
+    assert_eq!(
+        invoke(&w, "play_status", json!({})).unwrap()["state"],
+        "idle"
+    );
+    assert_eq!(
+        invoke(&w, "play_cancel", json!({})).unwrap()["state"],
+        "idle"
+    );
+    let err = invoke(
+        &w,
+        "play_start",
+        json!({ "profileId": "x", "playerName": "Kero_01" }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "profile_not_found");
+}
+
+/// Sin red: los perfiles que no se pueden jugar se rechazan antes de descargar nada.
+#[test]
+fn imported_and_modded_profiles_cannot_be_played() {
+    let tmp = TempDir::new("play-rules");
+    let (app, w) = app();
+    let (_src, dest) = choose(&app, &tmp);
+    let library = import_and_open(&w);
+    let imported = library["library"]["profiles"][0].clone();
+    assert_eq!(imported["imported"], true);
+    assert_eq!(imported["playBlock"]["code"], "imported");
+
+    let created = invoke(
+        &w,
+        "profile_create",
+        json!({ "input": profile("Con Fabric"), "baseRevision": library["library"]["revision"] }),
+    )
+    .unwrap();
+    let modded = created["library"]["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == created["profileId"])
+        .unwrap()
+        .clone();
+    assert_eq!(modded["playBlock"]["code"], "loader");
+
+    for p in [&imported, &modded] {
+        let err = invoke(
+            &w,
+            "play_start",
+            json!({ "profileId": p["id"], "playerName": "Kero_01" }),
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "not_playable", "{p}");
+        assert!(!err["message"].as_str().unwrap().is_empty());
+    }
+    let err = invoke(
+        &w,
+        "play_start",
+        json!({ "profileId": modded["id"], "playerName": "con espacio" }),
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "invalid_player_name");
+    assert!(!dest.join("minecraft").exists(), "nada descargado");
+    assert!(!dest.join("instances").exists());
+    assert_eq!(
+        invoke(&w, "play_status", json!({})).unwrap()["state"],
+        "idle"
+    );
+}

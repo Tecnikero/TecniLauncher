@@ -17,6 +17,9 @@ const commands = [
   "import_prepare",
   "import_apply",
   "import_open_in_play",
+  "play_start",
+  "play_cancel",
+  "play_status",
 ];
 
 test("la ventana solo tiene permiso para los comandos de la app", () => {

@@ -1,0 +1,23 @@
+[package]
+name = "kero-minecraft"
+description = "Instalación verificada de Minecraft Vanilla, Java de Mojang y arranque offline (KeroLauncher Next)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+ureq.workspace = true
+
+[features]
+# Mojang falso para pruebas de este y otros crates. La app no lo activa.
+testing = []
+
+[dev-dependencies]
+serde_json.workspace = true
+kero-minecraft = { path = ".", features = ["testing"] }

@@ -1,4 +1,6 @@
 // Única puerta de la interfaz al núcleo.
+// Jugar: `play_start` descarga Minecraft y Java de Mojang dentro de la carpeta de datos y abre el
+// juego (cuenta offline); el avance se consulta con `play_status`.
 // La interfaz nunca envía rutas: las carpetas se eligen con el diálogo nativo desde Rust.
 // Escrituras: `import_apply` (aplica el plan guardado en Rust para un token) y
 // `profile_create` / `profile_update`, que solo escriben `state.json` de la carpeta abierta en Jugar.
@@ -10,6 +12,7 @@ import type {
   LibraryChoice,
   LibraryView,
   PlanView,
+  PlayStatus,
   ProfileInput,
   SaveResult,
   StartupLibrary,
@@ -17,6 +20,7 @@ import type {
 } from "./types";
 import { toWizardError, type ImportApi } from "./importFlow";
 import { toProfileError } from "./profileForm";
+import { toPlayError } from "./play";
 
 function toViewError(e: unknown): ViewError {
   if (e && typeof e === "object" && "code" in e && "message" in e) {
@@ -62,6 +66,21 @@ export const createProfile = (input: ProfileInput, baseRevision: number) =>
 /** Edita un perfil de la carpeta abierta (solo en los datos de Next). */
 export const updateProfile = (id: string, input: ProfileInput, baseRevision: number) =>
   profileCall<SaveResult>("profile_update", { id, input, baseRevision });
+
+async function playCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw toPlayError(e);
+  }
+}
+
+/** Prepara y abre el perfil con el nombre offline. Sigue en segundo plano: ver `playStatus`. */
+export const playStart = (profileId: string, playerName: string) =>
+  playCall<PlayStatus>("play_start", { profileId, playerName });
+/** Cancela la descarga en curso (no cierra un juego abierto). */
+export const playCancel = () => playCall<PlayStatus>("play_cancel");
+export const playStatus = () => playCall<PlayStatus>("play_status");
 
 /** Comandos del asistente de importación. */
 export const importApi: ImportApi = {

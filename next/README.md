@@ -15,12 +15,14 @@ El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Na
 | `kero-import` | Planifica e importa perfiles y ajustes del WPF al almacén de Next. Comando `kero-import`. |
 | `kero-view` | Vistas de solo lectura para la interfaz: biblioteca de Next y vista previa del WPF. |
 | `kero-prefs` | Preferencias locales de la app (solo la carpeta de datos elegida en Jugar), en un archivo propio separado de `state.json`. |
+| `kero-minecraft` | Minecraft Vanilla: metadatos de Mojang, descarga verificada (SHA-1 y tamaño), Java de Mojang dentro de la carpeta de datos, línea de arranque offline y seguimiento del proceso. Ver `docs/play-vanilla.md`. |
+| `kero-play` | Qué perfiles se pueden jugar (solo Vanilla creados en Next) y la sesión de instalación y partida que consulta la app. |
 | `kero-profiles` | Crear y editar perfiles en `state.json`: validación en Rust (campos y nombres repetidos), revisión base, bloqueo, copia y verificación de `kero-storage`. Los perfiles importados solo cambian nombre, memoria e icono, y conservan su origen. |
 | `kero-wizard` | Sesión del asistente de importación: guarda el plan en Rust, token de un solo uso, nueva comprobación antes de aplicar y errores con recuperación. Usa `kero-import` y `kero-storage`. |
 
 ## App de escritorio (Fase 2C)
 
-`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (solo lectura), ajustes informativos y el
+`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (Vanilla con cuenta offline), ajustes informativos y el
 asistente de importación, cuyo único comando de escritura guarda en la carpeta de Next elegida. Detalles, seguridad y comandos: [`apps/desktop/README.md`](apps/desktop/README.md).
 
 **Interfaz provisional:** es una herramienta técnica para probar el núcleo, no el diseño final. La

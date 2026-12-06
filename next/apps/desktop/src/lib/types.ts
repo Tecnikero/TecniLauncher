@@ -40,6 +40,13 @@ export interface LibraryProfile {
   secondsPlayed: number;
   icon: IconView;
   imported: boolean;
+  /** `null` si se puede jugar desde Next; si no, el motivo. */
+  playBlock: PlayBlock | null;
+}
+
+export interface PlayBlock {
+  code: "imported" | "external_folder" | "loader";
+  message: string;
 }
 
 export interface LibraryView {
@@ -50,6 +57,8 @@ export interface LibraryView {
   profiles: LibraryProfile[];
   /** Último perfil con el que Minecraft arrancó bien. Hoy siempre `null` (esquema 1). */
   lastPlayedId: string | null;
+  /** Nombre offline de los ajustes de Next, para proponerlo al jugar. */
+  offlineName: string | null;
 }
 
 export interface LegacyProfile {
@@ -263,3 +272,64 @@ export interface SaveResult {
   /** La carpeta releída después de guardar. */
   library: LibraryView;
 }
+
+// --- Jugar ---------------------------------------------------------------------------------------
+
+export type PlayErrorCode =
+  | "version_not_found"
+  | "unsupported_version"
+  | "java_unavailable"
+  | "network"
+  | "download_corrupt"
+  | "rejected"
+  | "install_locked"
+  | "cancelled"
+  | "invalid_player_name"
+  | "launch_failed"
+  | "io"
+  | "busy"
+  | "not_playable"
+  | "profile_not_found";
+
+export interface PlayError {
+  code: PlayErrorCode;
+  message: string;
+  /** Pasos para resolverlo (del núcleo). */
+  recovery: string[];
+}
+
+export interface InstallProgress {
+  stage: "metadata" | "checking" | "downloading";
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  current: string | null;
+}
+
+export interface GameExit {
+  code: number | null;
+  success: boolean;
+  lastLines: string[];
+}
+
+export type PlayStatus =
+  | { state: "idle" }
+  | {
+      state: "preparing";
+      profileId: string;
+      version: string;
+      progress: InstallProgress | null;
+      cancelling: boolean;
+    }
+  | {
+      state: "running";
+      profileId: string;
+      pid: number;
+      playerName: string;
+      downloadedFiles: number;
+      javaVersion: string;
+    }
+  | { state: "exited"; profileId: string; exit: GameExit; logFile: string }
+  | { state: "failed"; profileId: string; error: PlayError }
+  | { state: "cancelled"; profileId: string };

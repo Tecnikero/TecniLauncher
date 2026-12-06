@@ -246,7 +246,7 @@
           </div>
         </div>
         <p class="small faint hint">
-          La versión no se descarga ni se comprueba en internet todavía: se instalará al jugar.
+          La versión se comprueba con Mojang al pulsar Jugar (solo Vanilla, 1.19 o más nueva).
         </p>
       {/if}
 

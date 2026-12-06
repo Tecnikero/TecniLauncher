@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Ventana principal: solo los comandos propios de la app. Lectura de Jugar y asistente de importación; la única escritura de datos es import_apply, que aplica el plan guardado en Rust; crear o editar un perfil guarda en state.json de la carpeta de Jugar; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app. Sin shell, sin sistema de archivos, sin plugins del frontend.",
+  "description": "Ventana principal: solo los comandos propios de la app. Lectura de Jugar y asistente de importación; la única escritura de datos es import_apply, que aplica el plan guardado en Rust; crear o editar un perfil guarda en state.json de la carpeta de Jugar; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app; Jugar descarga Minecraft y Java de Mojang dentro de la carpeta de datos y abre el juego (solo perfiles Vanilla creados en Next, cuenta offline). Sin shell, sin sistema de archivos, sin plugins del frontend.",
   "windows": ["main"],
   "permissions": [
     "allow-startup-library",
@@ -15,6 +15,9 @@
     "allow-import-choose-dest",
     "allow-import-prepare",
     "allow-import-apply",
-    "allow-import-open-in-play"
+    "allow-import-open-in-play",
+    "allow-play-start",
+    "allow-play-cancel",
+    "allow-play-status"
   ]
 }

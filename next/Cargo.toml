@@ -9,6 +9,8 @@ members = [
     "crates/kero-wizard",
     "crates/kero-prefs",
     "crates/kero-profiles",
+    "crates/kero-minecraft",
+    "crates/kero-play",
 ]
 # La app de escritorio tiene su propio workspace: compilarla necesita WebView2/WebKitGTK/WKWebView,
 # y así `cargo test --workspace` aquí sigue sin requisitos de sistema.
@@ -30,7 +32,12 @@ kero-view = { path = "crates/kero-view" }
 kero-wizard = { path = "crates/kero-wizard" }
 kero-prefs = { path = "crates/kero-prefs" }
 kero-profiles = { path = "crates/kero-profiles" }
+kero-minecraft = { path = "crates/kero-minecraft" }
+kero-play = { path = "crates/kero-play" }
 getrandom = "0.2"
 md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
+# HTTP síncrono con rustls (sin OpenSSL del sistema). La 3.x pide Rust 1.85 (MSRV del proyecto: 1.75).
+ureq = { version = "2.12", default-features = false, features = ["tls"] }

@@ -32,7 +32,13 @@ aprobado en `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquet
   versión con caracteres no permitidos, Vanilla con versión de loader, memoria fuera de 0,5–64 GB,
   icono inexistente). Al guardar, Jugar se vuelve a leer y queda seleccionado el perfil creado o
   editado. **Cancelar (o Esc) no escribe nada.** Un doble clic en «Guardar» solo guarda una vez.
-  La versión no se comprueba en internet ni se descarga nada: se instalará cuando exista «Jugar».
+  La versión se comprueba con Mojang al pulsar JUGAR.
+- **Jugar (Vanilla, cuenta offline):** solo perfiles Vanilla creados en Next. Nombre offline
+  (3–16 caracteres; se propone el guardado en los ajustes, no se guarda), barra de avance,
+  Cancelar mientras descarga, errores con pasos para resolverlos y últimas líneas si el juego se
+  cierra con error. Importados y Fabric/Forge/NeoForge/Quilt muestran por qué no se pueden jugar.
+  Comandos `play_start`, `play_cancel`, `play_status` (la interfaz consulta el estado; sin eventos).
+  Detalles en `next/docs/play-vanilla.md`.
 - **Perfiles importados del launcher anterior:** se pueden editar nombre, memoria e icono; la
   versión y el loader se muestran bloqueados (su carpeta de juego ya tiene mundos y mods de esa
   versión). Los cambios se guardan **solo en `state.json` de Next**: nunca se tocan

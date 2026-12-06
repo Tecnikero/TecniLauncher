@@ -12,6 +12,7 @@ kero-core.workspace = true
 kero-legacy.workspace = true
 kero-storage.workspace = true
 kero-import.workspace = true
+kero-play.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

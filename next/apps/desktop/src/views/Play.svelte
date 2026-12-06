@@ -15,6 +15,7 @@
   import ProfileIcon from "../components/ProfileIcon.svelte";
   import PathBadge from "../components/PathBadge.svelte";
   import ProfileForm from "../components/ProfileForm.svelte";
+  import LaunchBar from "../components/LaunchBar.svelte";
 
   let view = $state<Load<LibraryView>>({ kind: "loading" });
   let chosen = $state(false);
@@ -407,28 +408,8 @@
             </div>
           </div>
 
-          <!-- Barra de lanzamiento: en esta entrega Jugar no está disponible. -->
-          <div class="card launch">
-            <div class="state">
-              <div class="t">Jugar todavía no está disponible en Next</div>
-              <p id="later-note" class="s">
-                Ya puedes crear y editar perfiles. Jugar, abrir carpetas y eliminar llegarán en
-                fases posteriores; mientras tanto, usa el launcher actual para jugar.
-              </p>
-              <p id="code-note" class="s">
-                «Usar código» y «Compartir» (códigos de instancia) están planificados. Son distintos
-                de «Importar desde TecniLauncher», que trae perfiles de este equipo.
-              </p>
-            </div>
-            <button
-              class="play-btn"
-              aria-disabled="true"
-              aria-describedby="later-note"
-              title="Jugar llega en una fase posterior"
-            >
-              <Icon name="play" size={18} />JUGAR
-            </button>
-          </div>
+          <!-- Barra de lanzamiento: Vanilla con cuenta offline (perfiles creados en Next). -->
+          <LaunchBar profile={selected} savedName={data.offlineName} />
         {:else}
           <StatePanel kind="empty" title="Elige un perfil de la lista" />
         {/if}
@@ -723,45 +704,6 @@
     flex-wrap: wrap;
   }
 
-  .launch {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 14px 16px;
-    margin-top: auto;
-  }
-
-  .launch .state {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .launch .t {
-    font-weight: 600;
-  }
-
-  .launch .s {
-    color: var(--text-dim);
-    font-size: 12px;
-    margin-top: 3px;
-  }
-
-  .play-btn {
-    height: 52px;
-    min-width: 180px;
-    padding: 0 26px;
-    border-radius: 12px;
-    background: var(--accent);
-    color: #fff;
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-
-  .play-btn[aria-disabled="true"] {
-    opacity: 0.45;
-  }
-
   /* Ventana estrecha */
   @media (max-width: 999px) {
     .play-page {
@@ -778,11 +720,6 @@
       padding: 0 10px;
       font-size: 12px;
     }
-
-    .play-btn {
-      min-width: 0;
-      padding: 0 20px;
-    }
   }
 
   @media (max-height: 600px) {
@@ -793,14 +730,6 @@
 
     .hero {
       padding: 14px;
-    }
-
-    .launch {
-      padding: 10px 14px;
-    }
-
-    .play-btn {
-      height: 44px;
     }
   }
 </style>

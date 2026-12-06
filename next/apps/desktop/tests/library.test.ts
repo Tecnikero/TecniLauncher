@@ -10,6 +10,7 @@ const library: LibraryView = {
   revision: 2,
   profiles: [],
   lastPlayedId: null,
+  offlineName: null,
 };
 
 test("primer inicio: sin carpeta recordada se pide elegir", () => {

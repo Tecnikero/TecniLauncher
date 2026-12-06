@@ -1,0 +1,19 @@
+[package]
+name = "kero-play"
+description = "Jugar en KeroLauncher Next: qué perfiles se pueden lanzar y la sesión de instalación y partida."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-core.workspace = true
+kero-storage.workspace = true
+kero-minecraft.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+kero-profiles.workspace = true
+kero-minecraft = { workspace = true, features = ["testing"] }

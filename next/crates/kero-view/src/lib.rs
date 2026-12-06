@@ -14,6 +14,7 @@
 //!
 //! Los tipos se serializan en camelCase para TypeScript (`apps/desktop/src/lib/types.ts`).
 
+use kero_play::{play_block, saved_offline_name, PlayBlock};
 use std::path::{Path, PathBuf};
 
 use kero_core::{ContentSource, Loader, ProfileDraft, ProfileIcon, Settings};
@@ -115,10 +116,12 @@ pub struct LibraryView {
     pub profiles: Vec<LibraryProfile>,
     /// ID del último perfil con el que Minecraft arrancó correctamente.
     ///
-    /// El esquema 1 de `state.json` todavía no guarda este dato (Next aún no lanza el juego), así
+    /// El esquema 1 de `state.json` todavía no guarda este dato (Jugar todavía no lo registra), así
     /// que hoy siempre es `None` y la interfaz selecciona el primer perfil. Cuando exista, solo se
     /// actualizará al arrancar Minecraft correctamente, nunca al seleccionar un perfil.
     pub last_played_id: Option<String>,
+    /// Nombre offline guardado en los ajustes de Next, para proponerlo al jugar.
+    pub offline_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -137,14 +140,20 @@ pub struct LibraryProfile {
     pub icon: IconView,
     /// Importado del launcher WPF.
     pub imported: bool,
+    /// `None` si se puede jugar desde Next; si no, el motivo (ver `kero_play::play_block`).
+    pub play_block: Option<PlayBlock>,
 }
 
 /// Lee los perfiles de una carpeta de datos de Next. **No escribe nada.**
 pub fn library_view(folder: &Path) -> Result<LibraryView, ViewError> {
     let folder = existing_folder(folder)?;
     let loaded = load(&folder).map_err(store_error)?;
-    let mut profiles: Vec<LibraryProfile> =
-        loaded.state.profiles.iter().map(library_profile).collect();
+    let mut profiles: Vec<LibraryProfile> = loaded
+        .state
+        .profiles
+        .iter()
+        .map(|p| library_profile(&folder, p))
+        .collect();
     // El esquema 1 no guarda el último perfil jugado (ver `LibraryView::last_played_id`).
     let last_played_id: Option<String> = None;
     let last_played_id = last_played_first(&mut profiles, last_played_id.as_deref());
@@ -154,6 +163,7 @@ pub fn library_view(folder: &Path) -> Result<LibraryView, ViewError> {
         revision: loaded.state.revision,
         profiles,
         last_played_id,
+        offline_name: saved_offline_name(&loaded.state),
     })
 }
 
@@ -167,7 +177,7 @@ pub fn last_played_first(profiles: &mut Vec<LibraryProfile>, last: Option<&str>)
     Some(last.to_owned())
 }
 
-fn library_profile(p: &StoredProfile) -> LibraryProfile {
+fn library_profile(folder: &Path, p: &StoredProfile) -> LibraryProfile {
     LibraryProfile {
         id: p.id.clone(),
         name: p.name.clone(),
@@ -184,6 +194,7 @@ fn library_profile(p: &StoredProfile) -> LibraryProfile {
             StoredIcon::Default => IconView::Default,
         },
         imported: p.origin.is_some(),
+        play_block: play_block(folder, p),
     }
 }
 
@@ -421,6 +432,7 @@ mod tests {
             seconds_played: 0,
             icon: IconView::Default,
             imported: false,
+            play_block: None,
         }
     }
 

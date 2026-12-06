@@ -1,6 +1,6 @@
 [package]
 name = "kero-desktop"
-description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (lectura) y asistente de importación."
+description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles y asistente de importación."
 version = "0.1.0"
 edition = "2021"
 # Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
@@ -24,6 +24,8 @@ kero-wizard = { path = "../../../crates/kero-wizard" }
 kero-prefs = { path = "../../../crates/kero-prefs" }
 kero-profiles = { path = "../../../crates/kero-profiles" }
 kero-storage = { path = "../../../crates/kero-storage" }
+kero-minecraft = { path = "../../../crates/kero-minecraft" }
+kero-play = { path = "../../../crates/kero-play" }
 
 [dev-dependencies]
 # Runtime simulado de Tauri para probar los comandos sin ventana ni webview.

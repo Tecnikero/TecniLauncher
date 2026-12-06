@@ -14,10 +14,17 @@
 //! guardado de `kero-storage`. El plan autorizado de la importación vive en
 //! `kero_wizard::ImportWizard`: la interfaz solo recibe una vista y un token de un solo uso, y
 //! no puede cambiar el origen, el destino ni el contenido del plan.
+//!
+//! Jugar (`play_start`) descarga y comprueba Minecraft Vanilla y el Java de Mojang dentro de la
+//! carpeta de datos (`minecraft/`) y abre el juego con la partida en `instances/<id>/`. Solo
+//! perfiles Vanilla creados en Next, con cuenta offline (`kero-play`). La interfaz consulta el
+//! avance con `play_status`: no hay eventos ni permisos de core.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use kero_minecraft::{HttpFetcher, McError, McErrorCode, Platform};
+use kero_play::{PlayConfig, PlaySession, PlayStatus};
 use kero_profiles::{
     create_profile, update_profile, ProfileError, ProfileErrorCode, ProfileInput, SaveOptions,
     SaveResult,
@@ -233,6 +240,57 @@ async fn profile_update<R: Runtime>(
     })?
 }
 
+// --- Jugar (Vanilla, cuenta offline) -------------------------------------------------------------
+
+/// Instalación y partida en curso de esta ventana.
+#[derive(Default)]
+struct Play(PlaySession);
+
+/// Descarga de Mojang y proceso real del juego. Las pruebas usan `PlaySession` directamente.
+fn play_config() -> Result<PlayConfig, McError> {
+    let platform = Platform::current().ok_or_else(|| {
+        McError::new(
+            McErrorCode::JavaUnavailable,
+            "Este sistema no está soportado para jugar desde Next.",
+        )
+    })?;
+    Ok(PlayConfig {
+        fetcher: std::sync::Arc::new(HttpFetcher::new()),
+        platform,
+        spawn: kero_minecraft::GameProcess::spawn,
+    })
+}
+
+/// Empieza a preparar y abrir el perfil con el nombre offline dado. Comprueba sin red que el
+/// perfil se puede jugar; la descarga sigue en segundo plano (ver `play_status`).
+#[tauri::command]
+fn play_start(
+    library: State<'_, Library>,
+    play: State<'_, Play>,
+    profile_id: String,
+    player_name: String,
+) -> Result<PlayStatus, McError> {
+    let folder = library.0.lock().unwrap().clone().ok_or_else(|| {
+        McError::new(
+            McErrorCode::ProfileNotFound,
+            "Elige primero la carpeta de datos de Next en Jugar.",
+        )
+    })?;
+    play.0
+        .start(&folder, &profile_id, &player_name, play_config()?)
+}
+
+/// Cancela la descarga en curso. Con el juego abierto no hace nada: se cierra desde el juego.
+#[tauri::command]
+fn play_cancel(play: State<'_, Play>) -> PlayStatus {
+    play.0.cancel()
+}
+
+#[tauri::command]
+fn play_status(play: State<'_, Play>) -> PlayStatus {
+    play.0.status()
+}
+
 // --- Asistente de importación ------------------------------------------------------------------
 
 /// Empieza o termina el asistente: olvida origen, destino y plan. Falla si se está guardando.
@@ -344,6 +402,7 @@ fn import_open_in_play(
 fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
     base.manage(Library::default())
         .manage(Wizard::default())
+        .manage(Play::default())
         .invoke_handler(tauri::generate_handler![
             startup_library,
             choose_library_folder,
@@ -356,7 +415,10 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             import_choose_dest,
             import_prepare,
             import_apply,
-            import_open_in_play
+            import_open_in_play,
+            play_start,
+            play_cancel,
+            play_status
         ])
 }
 
