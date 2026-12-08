@@ -1,0 +1,28 @@
+[
+  {
+    "Nombre": "\u00D1and\u00FA \u003CA\u0026B\u003E \u002B \u0027c\u0027 \u0022d\u0022 \uD83C\uDFAE",
+    "Version": "1.21.1",
+    "TipoLoader": "Fabric",
+    "RutaCarpeta": "C:\\Users\\Anon\\AppData\\Roaming\\.TecniLauncher\\Instances\\\u00D1and\u00FA",
+    "SegundosJugados": 3725,
+    "ModoRendimientoActivado": false,
+    "MemoriaRam": 4608,
+    "VersionLoaderExacta": "0.16.14",
+    "IconoPath": "/Resources/Icons/icon3.png",
+    "TiempoJugadoFormateado": "1h 2m",
+    "DetallesVisuales": "Fabric 0.16.14  \u2022  4,5 GB RAM"
+  },
+  {
+    "Nombre": "Vanilla",
+    "Version": "1.20.1",
+    "TipoLoader": "Vanilla",
+    "RutaCarpeta": "C:\\Users\\Anon\\AppData\\Roaming\\.TecniLauncher\\Instances\\Vanilla",
+    "SegundosJugados": 300,
+    "ModoRendimientoActivado": true,
+    "MemoriaRam": 4096,
+    "VersionLoaderExacta": "",
+    "IconoPath": "https://cdn.modrinth.com/data/x/icon.png?a=1\u0026b=2",
+    "TiempoJugadoFormateado": "5m ",
+    "DetallesVisuales": "Vanilla  \u2022  4 GB RAM"
+  }
+]

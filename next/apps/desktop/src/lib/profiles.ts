@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 // Ayudas de presentación de perfiles para Jugar. Sin efectos: solo transforman datos.
 import type { LibraryProfile, LibraryView } from "./types";
 
@@ -30,7 +31,8 @@ export function matchesQuery(p: LibraryProfile, query: string): boolean {
 }
 
 export function formatPlayed(seconds: number): string {
-  if (seconds <= 0) return "Sin registrar";
+  if (seconds <= 0) return t("Sin registrar");
+  if (seconds < 60) return t("Menos de 1 min");
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   if (h === 0) return `${m} min`;
@@ -38,7 +40,7 @@ export function formatPlayed(seconds: number): string {
 }
 
 export function formatMemory(mb: number | null): string {
-  if (mb === null) return "Por defecto";
+  if (mb === null) return t("Por defecto");
   if (mb % 1024 === 0) return `${mb / 1024} GB`;
   return `${mb} MB`;
 }

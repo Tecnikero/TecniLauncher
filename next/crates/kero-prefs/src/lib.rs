@@ -1,9 +1,9 @@
 //! Preferencias locales de la app de escritorio de KeroLauncher Next.
 //!
-//! Hoy solo guardan **la carpeta de datos de Next** que el usuario eligió en Jugar, para abrirla
+//! Hoy solo guardan **la carpeta `.TecniLauncher`** que el usuario eligió en Jugar, para abrirla
 //! al iniciar sin volver a preguntar. Nada más: ni sesiones, ni credenciales, ni perfiles.
 //!
-//! - El archivo es distinto de `state.json` y vive en la carpeta de configuración de la app (la
+//! - El archivo es distinto de los datos del launcher (`Data/`) y vive en la carpeta de configuración de la app (la
 //!   app de escritorio decide la ruta; estas funciones la reciben).
 //! - Guardar escribe un temporal en la misma carpeta y lo renombra: nunca queda un archivo a
 //!   medias. Si `preferences.json` es un enlace, no se sigue ni se sustituye.
@@ -33,6 +33,12 @@ pub struct Preferences {
     /// Carpeta de datos de Next elegida en Jugar (ruta absoluta).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_folder: Option<PathBuf>,
+    /// Ajustes › «Ocultar el launcher al jugar». En el WPF no se guardaba; aquí sí.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_on_play: bool,
+    /// Ajustes › «RAM predeterminada» para perfiles nuevos (MB). `None` = 4 GB, como el WPF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_memory_mb: Option<u32>,
 }
 
 impl Default for Preferences {
@@ -40,6 +46,8 @@ impl Default for Preferences {
         Self {
             schema: SCHEMA,
             library_folder: None,
+            hide_on_play: false,
+            default_memory_mb: None,
         }
     }
 }
@@ -200,5 +208,27 @@ pub fn remember_library_folder(file: &Path, folder: &Path) -> Result<(), PrefsEr
         Err(e) => return Err(e),
     };
     prefs.library_folder = Some(folder.to_path_buf());
+    save(file, &prefs)
+}
+
+/// Guarda «Ocultar el launcher al jugar», conservando el resto de preferencias.
+pub fn remember_hide_on_play(file: &Path, hide: bool) -> Result<(), PrefsError> {
+    let mut prefs = match load(file) {
+        Ok(p) => p.unwrap_or_default(),
+        Err(PrefsError::Corrupt { .. }) => Preferences::default(),
+        Err(e) => return Err(e),
+    };
+    prefs.hide_on_play = hide;
+    save(file, &prefs)
+}
+
+/// Guarda la RAM predeterminada para perfiles nuevos.
+pub fn remember_default_memory(file: &Path, mb: u32) -> Result<(), PrefsError> {
+    let mut prefs = match load(file) {
+        Ok(p) => p.unwrap_or_default(),
+        Err(PrefsError::Corrupt { .. }) => Preferences::default(),
+        Err(e) => return Err(e),
+    };
+    prefs.default_memory_mb = Some(mb);
     save(file, &prefs)
 }

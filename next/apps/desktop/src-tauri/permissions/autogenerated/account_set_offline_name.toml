@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-set-offline-name"
+description = "Enables the account_set_offline_name command without any pre-configured scope."
+commands.allow = ["account_set_offline_name"]
+
+[[permission]]
+identifier = "deny-account-set-offline-name"
+description = "Denies the account_set_offline_name command without any pre-configured scope."
+commands.deny = ["account_set_offline_name"]

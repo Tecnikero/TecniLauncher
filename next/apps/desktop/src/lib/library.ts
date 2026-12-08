@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 // Estado de Jugar al iniciar y al elegir carpeta, sin Svelte, para probarlo con `node --test`.
 import type { LibraryChoice, LibraryView, Load, StartupLibrary } from "./types";
 
@@ -21,6 +22,6 @@ export function fromStartup(s: StartupLibrary): PlayStart {
 /** Aviso cuando la carpeta se abrió pero no se podrá recordar para la próxima vez. */
 export function rememberNote(choice: LibraryChoice): string | null {
   return choice.rememberError
-    ? `Esta carpeta no se recordará la próxima vez: ${choice.rememberError}`
+    ? t("Esta carpeta no se recordará la próxima vez: {v1}", { v1: choice.rememberError })
     : null;
 }

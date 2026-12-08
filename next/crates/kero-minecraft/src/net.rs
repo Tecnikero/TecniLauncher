@@ -1,4 +1,5 @@
-//! Descargas: solo HTTPS, solo hosts de Mojang, con límite de tamaño y cancelación.
+//! Descargas: solo HTTPS, solo hosts de Mojang (y las listas oficiales de versiones de los
+//! loaders), con límite de tamaño y cancelación.
 //!
 //! El trait [`Fetcher`] permite probar todo el instalador sin red.
 
@@ -17,6 +18,22 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "launcher.mojang.com",
     "libraries.minecraft.net",
     "resources.download.minecraft.net",
+    // Solo para las listas de versiones del formulario de perfil (`catalog`).
+    "meta.fabricmc.net",
+    "meta.quiltmc.org",
+    "maven.minecraftforge.net",
+    "maven.neoforged.net",
+    // Bibliotecas de Fabric y Quilt (`loader`).
+    "maven.fabricmc.net",
+    "maven.quiltmc.org",
+    // KeroClient (`kero-client`): la lista oficial y los paquetes de mods (con su sha256).
+    "raw.githubusercontent.com",
+    "pub-1f134b235eba49c2a2a60d16a2f41550.r2.dev",
+    // Complementos (`kero-addons`): archivos de Modrinth (con su sha1).
+    "cdn.modrinth.com",
+    // Complementos de CurseForge (con su sha1).
+    "edge.forgecdn.net",
+    "mediafilez.forgecdn.net",
 ];
 
 /// Señal de cancelación compartida entre la interfaz y los hilos de descarga.
@@ -172,6 +189,7 @@ mod tests {
     fn only_https_and_allowed_hosts() {
         assert!(check_url("https://piston-data.mojang.com/v1/objects/x/client.jar").is_ok());
         assert!(check_url("https://resources.download.minecraft.net/ab/abcd").is_ok());
+        assert!(check_url("https://meta.fabricmc.net/v2/versions/loader/1.21.1").is_ok());
         for bad in [
             "http://piston-data.mojang.com/x",
             "https://evil.example/x",

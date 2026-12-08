@@ -1,78 +1,223 @@
 <script lang="ts">
+  import { LANGS, t } from "../lib/i18n";
   import Icon from "../components/Icon.svelte";
+  import OfflineName from "../components/OfflineName.svelte";
+  import AccountsPanel from "../components/AccountsPanel.svelte";
+  import {
+    openLink,
+    optionsCacheSize,
+    optionsClearCache,
+    optionsGet,
+    optionsSet,
+    reloadLibrary,
+    skinInfo,
+    statsSet,
+    statsStatus,
+    toViewError,
+  } from "../lib/api";
+  import { toPlayError } from "../lib/play";
+  import type { CacheSummary, LibraryView, Options, SkinView, StatsView } from "../lib/types";
 
-  let { onOpenImport }: { onOpenImport: () => void } = $props();
+  let {
+    onLibrary,
+    visible,
+  }: {
+    /** La carpeta releída tras guardar el nombre (para que Jugar la muestre igual). */
+    onLibrary: (view: LibraryView) => void;
+    visible: boolean;
+  } = $props();
 
-  type Tab = "launcher" | "account";
+  /** Carpeta abierta en Jugar, para la pestaña Cuenta. */
+  let library = $state<LibraryView | null>(null);
+  let libraryError = $state<string | null>(null);
+
+  // Al mostrar Cuenta, lee la carpeta abierta en Jugar (puede haber cambiado allí).
+  $effect(() => {
+    if (visible && tab === "account") void loadLibrary();
+  });
+
+  async function loadLibrary() {
+    try {
+      library = await reloadLibrary();
+      libraryError = null;
+    } catch (e) {
+      library = null;
+      libraryError = toViewError(e).message;
+    }
+  }
+
+  // --- Launcher: opciones en Data/config.json (mismas que el WPF) ---
+  let options = $state<Options | null>(null);
+  let optError = $state<string | null>(null);
+  let saved = $state(false);
+  let width = $state("");
+  let height = $state("");
+  let cache = $state<CacheSummary | null>(null);
+  let cacheBusy = $state(false);
+  let cacheNote = $state<string | null>(null);
+  let confirmClear = $state(false);
+
+  $effect(() => {
+    if (visible && tab === "launcher") void loadOptions();
+  });
+
+  // --- Privacidad y estadísticas ---
+  let stats = $state<StatsView | null>(null);
+  let statsBusy = $state(false);
+  let statsNote = $state<string | null>(null);
+  async function toggleStats(on: boolean) {
+    statsBusy = true;
+    statsNote = null;
+    try {
+      stats = await statsSet(on);
+      statsNote = on
+        ? t("Activadas. Gracias por ayudar a mejorar KeroLauncher.")
+        : stats.deleted
+          ? t("Desactivadas. Se pidió borrar lo enviado y el servidor lo confirmó.")
+          : t("Desactivadas. No se envía nada más; el borrado se volverá a pedir al abrir Next.");
+    } catch (e) {
+      statsNote = toPlayError(e).message;
+    } finally {
+      statsBusy = false;
+    }
+  }
+
+  // --- Personalización (skin) ---
+  let skin = $state<SkinView | null>(null);
+  let skinError = $state<string | null>(null);
+  let skinLoading = $state(false);
+  async function loadSkin() {
+    skinLoading = true;
+    skinError = null;
+    try {
+      const lib = await reloadLibrary().catch(() => null);
+      skin = await skinInfo(lib?.offlineName ?? null);
+    } catch (e) {
+      skin = null;
+      skinError = toPlayError(e).message;
+    } finally {
+      skinLoading = false;
+    }
+  }
+  $effect(() => {
+    if (visible && tab === "personal") {
+      void loadSkin();
+    }
+  });
+  $effect(() => {
+    if (visible && tab === "launcher") void statsStatus().then((s) => (stats = s)).catch(() => {});
+  });
+
+  async function loadOptions() {
+    try {
+      options = await optionsGet();
+      width = String(options.gameWidth);
+      height = String(options.gameHeight);
+      optError = null;
+    } catch (e) {
+      options = null;
+      optError = toPlayError(e).message;
+    }
+    cache = await optionsCacheSize().catch(() => null);
+  }
+
+  async function save(change: Partial<Options>) {
+    if (!options) return;
+    saved = false;
+    try {
+      options = await optionsSet({ ...options, ...change });
+      width = String(options.gameWidth);
+      height = String(options.gameHeight);
+      optError = null;
+      saved = true;
+      // config.json cambió: Jugar debe leer la revisión nueva.
+      const v = await reloadLibrary().catch(() => null);
+      if (v) onLibrary(v);
+    } catch (e) {
+      optError = toPlayError(e).message;
+    }
+  }
+
+  function saveSize() {
+    const w = Number(width);
+    const h = Number(height);
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 16384 || h > 16384) {
+      optError = t("El ancho y el alto deben ser números enteros entre 1 y 16384.");
+      return;
+    }
+    if (options && (w !== options.gameWidth || h !== options.gameHeight)) void save({ gameWidth: w, gameHeight: h });
+  }
+
+  async function clearCache() {
+    if (!confirmClear) {
+      confirmClear = true;
+      return;
+    }
+    confirmClear = false;
+    cacheBusy = true;
+    cacheNote = null;
+    try {
+      const freed = await optionsClearCache();
+      cacheNote = freed ? t("Se liberaron {v1}.", { v1: size(freed) }) : t("No había nada que limpiar.");
+    } catch (e) {
+      cacheNote = toPlayError(e).message;
+    } finally {
+      cacheBusy = false;
+      cache = await optionsCacheSize().catch(() => null);
+    }
+  }
+
+  function size(b: number): string {
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let v = b;
+    let i = 0;
+    while (v >= 1024 && i < u.length - 1) {
+      v /= 1024;
+      i++;
+    }
+    return i === 0 ? `${b} B` : `${v.toFixed(1).replace(/\.0$/, "")} ${u[i]}`;
+  }
+
+  function onSaved(v: LibraryView) {
+    library = v;
+    onLibrary(v);
+  }
+
+  type Tab = "launcher" | "personal" | "account";
   let tab = $state<Tab>("launcher");
   const tabs: { id: Tab; label: string }[] = [
-    { id: "launcher", label: "Launcher" },
-    { id: "account", label: "Cuenta" },
+    { id: "launcher", label: t("Launcher") },
+    { id: "personal", label: t("Personalización") },
+    { id: "account", label: t("Cuenta") },
   ];
-  const tabEls: Record<Tab, HTMLButtonElement | undefined> = { launcher: undefined, account: undefined };
+  const tabEls: Record<Tab, HTMLButtonElement | undefined> = {
+    launcher: undefined,
+    personal: undefined,
+    account: undefined,
+  };
 
   // Flechas izquierda/derecha entre pestañas (patrón de pestañas de ARIA).
   function onTabKey(e: KeyboardEvent) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    tab = tab === "launcher" ? "account" : "launcher";
+    const i = tabs.findIndex((t) => t.id === tab);
+    const n = (i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+    tab = tabs[n].id;
     tabEls[tab]?.focus();
   }
 
-  type Row = [title: string, desc: string];
-  // Opciones del launcher WPF reagrupadas como en la maqueta aprobada. Aún no se pueden cambiar.
-  const launcherGroups: { title: string; rows: Row[] }[] = [
-    { title: "Idioma", rows: [["Idioma del launcher", "Español, English y Português (BR)."]] },
-    {
-      title: "Juego",
-      rows: [
-        ["Resolución y pantalla completa", "Tamaño con el que se abre Minecraft."],
-        ["Ocultar el launcher al jugar", "Vuelve a aparecer al cerrar el juego."],
-        ["Mostrar snapshots", "Versiones experimentales y betas."],
-      ],
-    },
-    {
-      title: "Contenido",
-      rows: [
-        ["Fuente preferida", "Dónde se busca primero en Complementos y ModPacks."],
-        ["Versión de los mods", "Estable o la más reciente al instalar y actualizar."],
-      ],
-    },
-  ];
-  const laterGroups: { title: string; rows: Row[] }[] = [
-    {
-      title: "Integraciones y privacidad",
-      rows: [
-        ["Estado en Discord", "Muestra en Discord a qué estás jugando."],
-        ["Estadísticas anónimas", "Solo con tu consentimiento."],
-      ],
-    },
-    {
-      title: "Avanzado",
-      rows: [
-        ["Consola de depuración", "Registro del juego en Jugar."],
-        ["Actualizaciones", "Comprobación y actualización firmadas de Next."],
-      ],
-    },
-  ];
-  const accountRows: Row[] = [
-    ["Microsoft", "Inicio de sesión oficial para cuentas premium."],
-    ["TecniStudio", "Cuenta de TecniStudio y skins."],
-    ["Sin conexión", "Nombre de jugador para jugar sin conexión."],
-    ["Skin", "Vista previa y cambio de skin."],
-  ];
 </script>
 
 <section class="page">
   <header class="page-header">
     <div class="page-icon settings"><Icon name="settings" size={20} /></div>
-    <div>
-      <h1>Ajustes</h1>
-      <p class="dim">Todavía no hay opciones que se puedan cambiar. Desde aquí se abre la importación.</p>
+    <div class="page-title">
+      <h1>{t("Ajustes")}</h1>
+      <p class="sub">{t("Opciones del juego, privacidad, skin, cuentas y nombre offline.")}</p>
     </div>
   </header>
 
-  <div class="tabs" role="tablist" aria-label="Ajustes">
+  <div class="utabs" style="--c: var(--col-settings)" role="tablist" aria-label={t("Ajustes")}>
     {#each tabs as t (t.id)}
       <button
         role="tab"
@@ -90,114 +235,270 @@
 
   {#if tab === "launcher"}
     <div role="tabpanel" id="panel-launcher" aria-labelledby="tab-launcher" class="panel">
-      {#snippet group(title: string, rows: Row[])}
+      {#if optError}<p class="err" role="alert">{optError}</p>{/if}
+      {#if !options && !optError}<p class="dim">{t("Cargando…")}</p>{/if}
+      {#if options}
         <section class="group">
-          <h2 class="label">{title}</h2>
+          <h2 class="section-label" style="--c: #5b8cff">Idioma / Language / Idioma</h2>
           <div class="card rows">
-            {#each rows as [t, d] (t)}
-              <div class="row">
-                <div class="txt"><div class="t">{t}</div><div class="d">{d}</div></div>
-                <span class="badge neutral">Fase posterior</span>
+            <div class="row">
+              <div class="txt">
+                <div class="t">{t("Idioma de la interfaz")}</div>
+                <div class="d">Select your language / Escolha seu idioma</div>
               </div>
-            {/each}
+              <select value={options.language} onchange={(e) => save({ language: e.currentTarget.value })}>
+                {#each LANGS as l (l.id)}
+                  <option value={l.id}>{l.label}</option>
+                {/each}
+              </select>
+            </div>
           </div>
         </section>
-      {/snippet}
 
-      {#each launcherGroups as g (g.title)}{@render group(g.title, g.rows)}{/each}
+        <section class="group">
+          <h2 class="section-label" style="--c: #f5a524">{t("General")}</h2>
+          <div class="card rows">
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Ocultar el launcher al jugar")}</div>
+                <div class="d">{t("Si no, se minimiza. Vuelve a aparecer al cerrar el juego.")}</div>
+              </div>
+              <input type="checkbox" checked={options.hideOnPlay} onchange={(e) => save({ hideOnPlay: e.currentTarget.checked })} />
+            </label>
+            <div class="row">
+              <div class="txt">
+                <div class="t">{t("RAM predeterminada")}</div>
+                <div class="d">{t("Memoria de los perfiles nuevos, los importados con código y los modpacks.")}</div>
+              </div>
+              <select value={String(options.defaultMemoryMb)} onchange={(e) => save({ defaultMemoryMb: Number(e.currentTarget.value) })}>
+                {#each [1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384] as mb (mb)}
+                  <option value={String(mb)}>{mb / 1024} GB</option>
+                {/each}
+              </select>
+            </div>
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Mostrar snapshots")}</div>
+                <div class="d">{t("Versiones de prueba de Minecraft al crear o editar un perfil.")}</div>
+              </div>
+              <input type="checkbox" checked={options.showSnapshots} onchange={(e) => save({ showSnapshots: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2 class="section-label" style="--c: #a07cff">{t("Vídeo")}</h2>
+          <div class="card rows">
+            <div class="row">
+              <div class="txt">
+                <div class="t">{t("Resolución del juego")}</div>
+                <div class="d">{t("Tamaño de la ventana de Minecraft al abrirse.")}</div>
+              </div>
+              <label class="num">{t("Ancho")} <input type="number" min="1" max="16384" bind:value={width} onchange={saveSize} /></label>
+              <label class="num">{t("Alto")} <input type="number" min="1" max="16384" bind:value={height} onchange={saveSize} /></label>
+            </div>
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Pantalla completa")}</div>
+                <div class="d">{t("Abre Minecraft a pantalla completa.")}</div>
+              </div>
+              <input type="checkbox" checked={options.fullscreen} onchange={(e) => save({ fullscreen: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2 class="section-label" style="--c: #a07cff">{t("Complementos")}</h2>
+          <div class="card rows">
+            <div class="row">
+              <div class="txt">
+                <div class="t">{t("Fuente preferida")}</div>
+                <div class="d">{t("Dónde se busca primero en Complementos.")}</div>
+              </div>
+              <select value={options.preferredSource} onchange={(e) => save({ preferredSource: e.currentTarget.value as Options["preferredSource"] })}>
+                <option value="modrinth">{t("Modrinth")}</option>
+                <option value="curseforge">{t("CurseForge")}</option>
+              </select>
+            </div>
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Instalar la última versión aunque sea beta")}</div>
+                <div class="d">{t("Si no, se instala la última versión estable.")}</div>
+              </div>
+              <input type="checkbox" checked={options.preferLatestVersion} onchange={(e) => save({ preferLatestVersion: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </section>
+        <section class="group">
+          <h2 class="section-label" style="--c: #7c87f5">{t("Integraciones")}</h2>
+          <div class="card rows">
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Discord Rich Presence")}</div>
+                <div class="d">{t("Muestra en tu perfil de Discord a qué estás jugando con KeroLauncher.")}</div>
+              </div>
+              <input type="checkbox" checked={options.discordRpc} onchange={(e) => save({ discordRpc: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2 class="section-label" style="--c: #22c55e">{t("Depuración")}</h2>
+          <div class="card rows">
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Consola de depuración")}</div>
+                <div class="d">
+                  {t("Muestra los registros del juego en vivo en la sección Consola. Ideal para encontrar mods que fallan. El launcher no se oculta mientras juegas.")}
+                </div>
+              </div>
+              <input type="checkbox" checked={options.debugConsole} onchange={(e) => save({ debugConsole: e.currentTarget.checked })} />
+            </label>
+          </div>
+        </section>
+        {#if saved}<p class="dim" role="status">{t("Guardado en Data/config.json.")}</p>{/if}
+      {/if}
 
       <section class="group">
-        <h2 class="label">Datos y almacenamiento</h2>
+        <h2 class="section-label" style="--c: #2ec4b6">{t("Datos y almacenamiento")}</h2>
         <div class="card rows">
           <div class="row">
             <div class="txt">
-              <div class="t">Importar desde TecniLauncher</div>
+              <div class="t">{t("Carpeta de datos")}</div>
               <div class="d">
-                Copia perfiles y ajustes del launcher anterior a una carpeta de datos de Next que
-                eliges tú. Revisas el plan antes de confirmar; el launcher anterior no se modifica.
+                {t("Next usa la carpeta .TecniLauncher del launcher anterior tal como está: los mismos perfiles, mundos y ajustes, sin copiar nada. Se elige en Jugar y se recuerda.")}
               </div>
             </div>
-            <button class="primary" onclick={onOpenImport}>Importar…</button>
           </div>
           <div class="row">
             <div class="txt">
-              <div class="t">Carpeta de datos de Next</div>
-              <div class="d">Por ahora se elige en Jugar cada vez que se abre la app.</div>
+              <div class="t">{t("Limpiar caché")}</div>
+              <div class="d">
+                {t("Instaladores de loaders, descargas a medias, temporales y registros viejos. No toca mundos, mods ni ajustes.")}
+                {#if cache}
+                  {cache.total ? t("Ahora: {v1} (instaladores {v2}, registros {v3}, temporales {v4}).", { v1: size(cache.total), v2: size(cache.installers), v3: size(cache.logs), v4: size(cache.temporary) }) : t("Ahora no hay nada que limpiar.")}
+                {/if}
+              </div>
+              {#if cacheNote}<div class="d" role="status">{cacheNote}</div>{/if}
             </div>
-            <span class="badge neutral">Fase posterior</span>
-          </div>
-          <div class="row">
-            <div class="txt">
-              <div class="t">Limpiar caché</div>
-              <div class="d">Instaladores antiguos, registros grandes y temporales.</div>
-            </div>
-            <span class="badge neutral">Fase posterior</span>
+            <button class="secondary" class:danger={confirmClear} disabled={cacheBusy || (cache !== null && cache.total === 0)} onclick={clearCache}>
+              {cacheBusy ? t("Limpiando…") : confirmClear ? t("¿Seguro? Pulsa otra vez") : t("Limpiar caché")}
+            </button>
           </div>
         </div>
       </section>
 
-      {#each laterGroups as g (g.title)}{@render group(g.title, g.rows)}{/each}
+      <section class="group">
+        <h2 class="section-label" style="--c: #f472b6">{t("Privacidad y estadísticas")}</h2>
+        <div class="card rows">
+          <label class="row">
+            <div class="txt">
+              <div class="t">{t("Estadísticas de uso voluntarias")}</div>
+              {#if statsNote}<div class="d" role="status">{statsNote}</div>
+              {:else}<div class="d">
+                {#if stats && !stats.available}{t("No disponibles en este sistema.")}
+                {:else if stats?.enabled}{t("Activadas. Gracias por ayudar a mejorar KeroLauncher.")}
+                {:else}{t("Desactivadas. No se envía nada.")}{/if}
+              </div>{/if}
+            </div>
+            <input
+              type="checkbox"
+              checked={stats?.enabled ?? false}
+              disabled={statsBusy || !stats?.available}
+              onchange={(e) => toggleStats(e.currentTarget.checked)}
+            />
+          </label>
+          <div class="row">
+            <div class="txt">
+              <div class="t">{t("Qué se recopila")}</div>
+              <div class="d">
+                {t("Solo si lo activas: un identificador aleatorio de esta instalación (no está ligado a tu cuenta), la versión del launcher, tu sistema, la versión de Minecraft y el loader al pulsar Jugar, si el juego arrancó o el tipo de error, y cuánto duró la sesión del launcher. Nunca se envían tu cuenta, correo, nombre de usuario, UUID, nombres de perfiles, rutas ni hardware. Tu IP no se guarda: solo se usa un hash temporal para limitar abusos. Los datos se borran a los 30 días y, al desactivarlo, se pide su borrado. Next tiene su propio identificador, distinto del launcher anterior.")}
+              </div>
+              <button class="link" onclick={() => openLink("privacy")}>{t("Política de privacidad ↗")}</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  {:else if tab === "personal"}
+    <div role="tabpanel" id="panel-personal" aria-labelledby="tab-personal" class="panel">
+      <section class="group">
+        <h2 class="section-label" style="--c: #5b8cff">{t("Skin del jugador")}</h2>
+        <div class="card skin">
+          <div class="viewer">
+            {#if skin?.viewerUrl}
+              <iframe
+                src={skin.viewerUrl}
+                title={t("Vista 3D de la skin")}
+                sandbox="allow-scripts allow-same-origin"
+                referrerpolicy="no-referrer"
+              ></iframe>
+            {:else}
+              <div class="noskin">{skinLoading ? t("Cargando…") : t("Sin skin")}</div>
+            {/if}
+          </div>
+          <div class="txt">
+            <div class="t">{skin?.name || t("Sin nombre")}</div>
+            <div class="d">
+              {#if !skin || skin.account === "offline"}
+                {t("Modo offline: se muestra la skin pública de ese nombre, si existe. Para tu propia skin, inicia sesión con Microsoft o TecniStudio en la pestaña Cuenta.")}
+              {:else if skin.account === "tecnistudio"}
+                {t("La skin de tu cuenta TecniStudio. Se cambia en la web de TecniStudio.")}
+              {:else}
+                {t("La skin de tu cuenta Microsoft. Se cambia en minecraft.net.")}
+              {/if}
+            </div>
+            {#if skinError}<p class="err" role="alert">{skinError}</p>{/if}
+            <div class="btns">
+              {#if skin?.account === "tecnistudio"}
+                <button class="primary" onclick={() => openLink("skinTecnistudio")}>{t("Gestionar en TecniStudio ↗")}</button>
+              {:else if skin?.account === "microsoft"}
+                <button class="primary" onclick={() => openLink("skinMinecraft")}>{t("Abrir minecraft.net ↗")}</button>
+              {/if}
+              <button onclick={loadSkin} disabled={skinLoading}>{t("Recargar skin")}</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   {:else}
     <div role="tabpanel" id="panel-account" aria-labelledby="tab-account" class="panel">
-      <p class="dim">
-        No hay inicio de sesión en esta versión. Next no lee ni importa sesiones, tokens ni
-        contraseñas del launcher anterior.
-      </p>
-      <div class="card rows">
-        {#each accountRows as [t, d] (t)}
-          <div class="row">
-            <div class="txt"><div class="t">{t}</div><div class="d">{d}</div></div>
-            <span class="badge neutral">Fase posterior</span>
-          </div>
-        {/each}
-        <div class="row">
-          <div class="txt"><div class="t">Amigos</div><div class="d">Lista de amigos de TecniStudio.</div></div>
-          <span class="badge neutral">Próximamente</span>
+      <AccountsPanel />
+      <section class="group">
+        <h2 class="section-label" style="--c: #f5a524">{t("Modo offline")}</h2>
+        <div class="card offline">
+          {#if library}
+            <OfflineName {library} {onSaved} idPrefix="acc" />
+            {#if library.offlineUuid}
+              <p class="d">
+                {t("Identidad (UUID offline):")} <span class="mono">{library.offlineUuid}</span>{t(". Es la misma que en el launcher anterior con este nombre, así tus mundos te reconocen.")}
+              </p>
+            {/if}
+            <p class="d">
+              {t("Esto")} <b>{t("no es una cuenta Microsoft")}</b>{t(": no inicia sesión ni demuestra que tengas Minecraft. Sirve para jugar solo y en servidores en modo offline; los servidores que exigen cuenta oficial no te dejarán entrar.")}
+            </p>
+            <p class="d">{t("Se guarda en")} <span class="mono">{t("Data/config.json")}</span> {t("de la carpeta abierta en Jugar:")} <span class="mono">{library.folder}</span></p>
+          {:else if libraryError}
+            <p class="d">{t("No se pudo leer la carpeta de Jugar: {error}", { error: libraryError })}</p>
+          {:else}
+            <p class="d">{t("Abre primero la carpeta .TecniLauncher en Jugar: el nombre se guarda en ella.")}</p>
+          {/if}
         </div>
-      </div>
+      </section>
+      <p class="dim">
+        {t("Las sesiones se guardan en el almacén de credenciales del sistema. Next no lee las sesiones del launcher anterior: inicia sesión de nuevo aquí.")}
+      </p>
     </div>
   {/if}
 </section>
 
 <style>
-  .tabs {
-    display: flex;
-    gap: 18px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .tabs button {
-    background: transparent;
-    border-radius: 0;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    padding: 6px 2px 10px;
-    color: var(--text-dim);
-  }
-
-  .tabs button:hover {
-    background: transparent;
-    color: var(--text);
-  }
-
-  .tabs button.active {
-    color: var(--text);
-    border-bottom-color: var(--col-settings);
-  }
-
   .panel {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 22px;
     max-width: 820px;
-  }
-
-  .label {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-dim);
-    margin: 0 0 8px 4px;
   }
 
   .rows {
@@ -211,9 +512,6 @@
     padding: 14px 0;
   }
 
-  .row + .row {
-    border-top: 1px solid var(--border);
-  }
 
   .txt {
     flex: 1;
@@ -222,11 +520,101 @@
 
   .t {
     font-weight: 600;
+    font-size: 14px;
   }
 
   .d {
     color: var(--text-dim);
     font-size: 12px;
     margin-top: 3px;
+  }
+
+  label.row {
+    cursor: pointer;
+  }
+
+  .row + .row {
+    border-top: 1px solid var(--border);
+  }
+
+  .num {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .num input {
+    width: 80px;
+  }
+
+
+  .err {
+    color: var(--danger, #e5534b);
+    margin: 0;
+  }
+
+  .skin {
+    display: flex;
+    gap: 22px;
+    padding: 16px 18px;
+    align-items: flex-start;
+  }
+
+  .viewer {
+    width: 210px;
+    height: 280px;
+    flex: none;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-card-alt);
+  }
+
+  .viewer iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .noskin {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+
+  .btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  .link {
+    background: none;
+    border: 0;
+    padding: 0;
+    margin-top: 8px;
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .offline {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .offline .d {
+    margin: 0;
+  }
+
+  .mono {
+    font-family: ui-monospace, Consolas, monospace;
+    overflow-wrap: anywhere;
   }
 </style>

@@ -5,8 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use kero_import::{apply, plan, ApplyOptions, ProfileSelection, Selection};
-use kero_view::{legacy_preview_view, library_view, ErrorCode, IconView};
+use kero_view::{library_view, ErrorCode, IconView};
 
 struct TempDir(PathBuf);
 
@@ -71,33 +70,22 @@ fn snapshot(dir: &Path) -> Snapshot {
     out
 }
 
-/// Crea un almacén de Next con datos falsos importados del fixture `normal`.
-fn fake_store(tmp: &TempDir) -> (PathBuf, PathBuf) {
-    let src = tmp.join("legacy");
-    copy_dir(&fixture("normal"), &src);
-    let dest = tmp.join("next");
-    let p = plan(
-        &src,
-        &dest,
-        &Selection {
-            profiles: ProfileSelection::All,
-            settings: true,
-        },
-    )
-    .unwrap();
-    apply(&p, &ApplyOptions::default()).unwrap();
-    (src, dest)
+/// Copia de `.TecniLauncher` con datos falsos (fixture `normal`).
+fn fake_store(tmp: &TempDir) -> PathBuf {
+    let root = tmp.join("tecni");
+    copy_dir(&fixture("normal"), &root);
+    root
 }
 
 #[test]
 fn library_lists_profiles_without_writing() {
     let tmp = TempDir::new("lib");
-    let (_, dest) = fake_store(&tmp);
+    let dest = fake_store(&tmp);
     let before = snapshot(&dest);
 
     let v = library_view(&dest).unwrap();
     assert!(v.has_data);
-    assert_eq!(v.revision, 1);
+    assert_ne!(v.revision, 0);
     assert_eq!(v.profiles.len(), 5);
     let pack = v.profiles.iter().find(|p| p.name == "Pack Ñandú").unwrap();
     assert_eq!(pack.loader, "Forge");
@@ -112,9 +100,10 @@ fn library_lists_profiles_without_writing() {
         "incompatible"
     };
     assert_eq!(neo.game_dir_status.group, expected);
-    // Tiempo jugado real del almacén; el último jugado aún no se guarda (esquema 1).
+    // Tiempo jugado y último jugado salen de los archivos del WPF; el ID es el nombre.
     assert!(v.profiles.iter().any(|p| p.seconds_played > 0));
-    assert_eq!(v.last_played_id, None);
+    assert_eq!(v.last_played_id.as_deref(), Some("Fabric Mods"));
+    assert!(v.profiles.iter().all(|p| p.id == p.name));
 
     // Sin URLs de iconos hacia la interfaz.
     let json = serde_json::to_string(&v).unwrap();
@@ -151,19 +140,11 @@ fn missing_or_bad_folders_are_errors_and_nothing_is_created() {
         library_view(&missing).unwrap_err().code,
         ErrorCode::FolderNotFound
     );
-    assert_eq!(
-        legacy_preview_view(&missing).unwrap_err().code,
-        ErrorCode::FolderNotFound
-    );
     assert!(!missing.exists());
 
     let file = tmp.join("archivo.txt");
     fs::write(&file, b"x").unwrap();
     assert_eq!(library_view(&file).unwrap_err().code, ErrorCode::NotAFolder);
-    assert_eq!(
-        legacy_preview_view(&file).unwrap_err().code,
-        ErrorCode::NotAFolder
-    );
 
     assert_eq!(
         library_view(Path::new("relativa")).unwrap_err().code,
@@ -172,92 +153,20 @@ fn missing_or_bad_folders_are_errors_and_nothing_is_created() {
 }
 
 #[test]
-fn damaged_or_newer_store_is_reported_and_untouched() {
+fn damaged_wpf_files_are_reported_and_untouched() {
     let tmp = TempDir::new("bad");
-    for (name, bytes, code) in [
-        ("roto", &b"{ no es json"[..], ErrorCode::StoreCorrupt),
-        (
-            "nuevo",
-            &br#"{"schema_version":99,"revision":1}"#[..],
-            ErrorCode::StoreNewerSchema,
-        ),
+    for (name, file, bytes) in [
+        ("perfiles", "perfiles.json", &b"[ { no es json"[..]),
+        ("config", "config.json", &b"[]"[..]),
     ] {
+        let code = ErrorCode::StoreCorrupt;
         let dir = tmp.join(name);
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("state.json"), bytes).unwrap();
+        fs::create_dir_all(dir.join("Data")).unwrap();
+        fs::write(dir.join("Data").join(file), bytes).unwrap();
         let before = snapshot(&dir);
         let err = library_view(&dir).unwrap_err();
         assert_eq!(err.code, code, "{name}: {}", err.message);
         assert!(!err.message.is_empty());
         assert_eq!(snapshot(&dir), before, "{name}");
     }
-}
-
-#[test]
-fn legacy_preview_reads_without_touching_the_source() {
-    let tmp = TempDir::new("legacy");
-    let src = tmp.join("legacy");
-    copy_dir(&fixture("normal"), &src);
-    // Archivos que nunca se deben leer ni mostrar.
-    fs::write(src.join("Data").join("session.json"), b"SECRETO-SESION").unwrap();
-    let before = snapshot(&src);
-
-    let v = legacy_preview_view(&src).unwrap();
-    assert_eq!(v.profiles.len(), 5);
-    let s = v.settings.as_ref().unwrap();
-    assert_eq!(s.offline_name, "Ñandú_07");
-    assert_eq!(s.preferred_source, "CurseForge");
-    assert_eq!(v.last_profile.as_deref(), Some("Fabric Mods"));
-    assert!(!v.warnings.is_empty());
-    let pack = v.profiles.iter().find(|p| p.name == "Pack Ñandú").unwrap();
-    assert_eq!(pack.icon, IconView::Remote);
-
-    // Mismos ID que el comando kero-import.
-    let p = plan(
-        &src,
-        &tmp.join("next"),
-        &Selection {
-            profiles: ProfileSelection::None,
-            settings: false,
-        },
-    )
-    .unwrap();
-    let ids: Vec<_> = v.profiles.iter().map(|x| x.id.clone()).collect();
-    let plan_ids: Vec<_> = p.candidates.iter().map(|c| c.id.clone()).collect();
-    assert_eq!(ids, plan_ids);
-
-    let json = serde_json::to_string(&v).unwrap();
-    for bad in ["https://", "SECRETO", "EsTecniStudio", "TecniStudio\""] {
-        assert!(!json.contains(bad), "contiene {bad}");
-    }
-    assert_eq!(snapshot(&src), before, "origen intacto (bytes y fechas)");
-    assert!(!tmp.join("next").exists());
-}
-
-#[test]
-fn legacy_preview_errors_and_skipped_entries() {
-    let tmp = TempDir::new("legacy-bad");
-    let no_data = tmp.join("no_data");
-    copy_dir(&fixture("no_data"), &no_data);
-    assert_eq!(
-        legacy_preview_view(&no_data).unwrap_err().code,
-        ErrorCode::LegacyDataMissing
-    );
-    let corrupt = tmp.join("corrupt");
-    copy_dir(&fixture("corrupt_no_bak"), &corrupt);
-    assert_eq!(
-        legacy_preview_view(&corrupt).unwrap_err().code,
-        ErrorCode::LegacyNoValidData
-    );
-
-    let messy = tmp.join("messy");
-    copy_dir(&fixture("messy"), &messy);
-    let before = snapshot(&messy);
-    let v = legacy_preview_view(&messy).unwrap();
-    assert!(!v.skipped.is_empty());
-    assert!(v
-        .skipped
-        .iter()
-        .all(|s| s.position >= 1 && !s.reason.is_empty()));
-    assert_eq!(snapshot(&messy), before);
 }

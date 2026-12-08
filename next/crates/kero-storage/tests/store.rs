@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use kero_storage::{
-    commit, load, CommitOptions, StoreError, StoreFile, StoreLock, LOCK_FILE, STATE_FILE,
+    commit, load, CommitOptions, LastPlayed, StoreError, StoreFile, StoreLock, LOCK_FILE,
+    SCHEMA_VERSION, STATE_FILE,
 };
 
 struct TempDir(PathBuf);
@@ -147,4 +148,37 @@ fn state_symlink_is_rejected() {
     .unwrap();
     std::os::unix::fs::symlink(&real, t.0.join(STATE_FILE)).unwrap();
     assert!(matches!(load(&t.0), Err(StoreError::UnexpectedLink { .. })));
+}
+
+#[test]
+fn schema_1_is_read_and_saved_as_schema_2() {
+    let dir = TempDir::new("schema1");
+    fs::write(
+        dir.0.join(STATE_FILE),
+        br#"{"schema_version":1,"revision":4,"profiles":[],"settings":null,"imports":[]}"#,
+    )
+    .unwrap();
+    let base = load(&dir.0).unwrap();
+    assert_eq!(base.state.schema_version, SCHEMA_VERSION);
+    assert_eq!(base.state.last_played, None);
+    let lock = StoreLock::acquire(&dir.0).unwrap();
+    let mut next = base.state.clone();
+    next.revision = 5;
+    next.last_played = Some(LastPlayed {
+        profile_id: "x".into(),
+        at_unix: 1,
+    });
+    commit(&lock, &base, &next, &CommitOptions::default()).unwrap();
+    drop(lock);
+    let text = fs::read_to_string(dir.0.join(STATE_FILE)).unwrap();
+    assert!(text.contains("\"schema_version\": 2"));
+    assert_eq!(load(&dir.0).unwrap().state.last_played, next.last_played);
+
+    // `last_played` en un archivo que dice ser del esquema 1: dañado, no se adivina.
+    fs::write(
+        dir.0.join(STATE_FILE),
+        br#"{"schema_version":1,"revision":4,"profiles":[],"settings":null,"imports":[],"last_played":null}"#,
+    )
+    .unwrap();
+    assert!(matches!(load(&dir.0), Err(StoreError::Corrupt { .. })));
 }

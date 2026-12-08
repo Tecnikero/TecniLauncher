@@ -1,0 +1,11 @@
+{
+  "VersionMasReciente": "0.2.0",
+  "EsCritica": false,
+  "LinkDescarga": "https://github.com/Tecnikero/TecniLauncher-Data/releases/download/next-0.2.0/KeroLauncher.Next_0.2.0_x64-setup.exe",
+  "Sha256": "SHA256 DEL .exe EN HEXADECIMAL",
+  "Firma": "FIRMA ECDSA P-256 DEL .exe EN BASE64 (misma clave que el WPF)",
+  "Notas": [
+    "Primer cambio de esta versión.",
+    "Segundo cambio."
+  ]
+}

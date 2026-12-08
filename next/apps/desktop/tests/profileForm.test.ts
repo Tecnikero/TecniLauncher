@@ -65,7 +65,7 @@ test("Vanilla nunca envía versión de loader; un loader con versión vacía env
   assert.equal(toInput(fabric2, { kind: "create" }).game?.loaderVersion, "0.16.0");
 });
 
-test("editar un perfil de Next: parte de sus valores y conserva todo si no se toca nada", () => {
+test("editar un perfil: parte de sus valores, nunca envía versión ni loader", () => {
   const f = formFromProfile(nextProfile);
   assert.deepEqual(f, {
     name: "Supervivencia",
@@ -76,11 +76,8 @@ test("editar un perfil de Next: parte de sus valores y conserva todo si no se to
     icon: 3,
   });
   const input = toInput(f, modeFor(nextProfile));
-  assert.deepEqual(input.game, {
-    minecraftVersion: "1.21.1",
-    loader: "neoforge",
-    loaderVersion: "21.1.77",
-  });
+  // Como en el WPF: versión y loader de un perfil existente no se cambian.
+  assert.equal(input.game, null);
   assert.equal(input.memoryMb, 4096);
   assert.deepEqual(input.icon, { kind: "builtin", index: 3 });
   assert.equal(isDirty(f, formFromProfile(nextProfile)), false);

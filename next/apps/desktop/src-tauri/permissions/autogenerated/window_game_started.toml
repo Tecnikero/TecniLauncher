@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-game-started"
+description = "Enables the window_game_started command without any pre-configured scope."
+commands.allow = ["window_game_started"]
+
+[[permission]]
+identifier = "deny-window-game-started"
+description = "Denies the window_game_started command without any pre-configured scope."
+commands.deny = ["window_game_started"]

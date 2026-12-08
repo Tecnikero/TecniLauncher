@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use md5::{Digest, Md5};
 use serde_json::Value;
 
-use crate::format::{StoreFile, SCHEMA_VERSION};
+use crate::format::{StoreFile, OLDEST_READABLE_SCHEMA, SCHEMA_VERSION};
 use crate::lock::StoreLock;
 use crate::{StoreError, BACKUP_DIR, STATE_FILE, TEMP_PREFIX};
 
@@ -108,15 +108,24 @@ fn parse(dest: &Path, path: &Path, bytes: &[u8]) -> Result<StoreFile, StoreError
             supported: SCHEMA_VERSION,
         });
     }
-    if version != u64::from(SCHEMA_VERSION) {
+    if version < u64::from(OLDEST_READABLE_SCHEMA) {
         return Err(corrupt(
             dest,
             path,
             format!("schema_version {version} no válido"),
         ));
     }
-    let state: StoreFile = serde_json::from_value(value)
+    if version < 2 && value.get("last_played").is_some() {
+        return Err(corrupt(
+            dest,
+            path,
+            "last_played no existe en el esquema 1".to_owned(),
+        ));
+    }
+    let mut state: StoreFile = serde_json::from_value(value)
         .map_err(|e| corrupt(dest, path, format!("estructura no válida: {e}")))?;
+    // Se guarda con el esquema actual en la siguiente escritura.
+    state.schema_version = SCHEMA_VERSION;
 
     let mut ids = std::collections::HashSet::new();
     for p in &state.profiles {

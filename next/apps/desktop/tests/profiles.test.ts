@@ -29,7 +29,7 @@ function profile(id: string, name = id, extra: Partial<LibraryProfile> = {}): Li
 }
 
 function view(ids: string[], lastPlayedId: string | null = null): LibraryView {
-  return { folder: "x", hasData: true, revision: 1, profiles: ids.map((i) => profile(i)), lastPlayedId, offlineName: null };
+  return { folder: "x", hasData: true, revision: 1, profiles: ids.map((i) => profile(i)), lastPlayedId, offlineName: null, offlineUuid: null };
 }
 
 test("al abrir se selecciona el último jugado si existe", () => {
@@ -62,6 +62,7 @@ test("la búsqueda ignora mayúsculas y acentos y mira versión y loader", () =>
 
 test("formatos de tiempo, memoria y loader", () => {
   assert.equal(formatPlayed(0), "Sin registrar");
+  assert.equal(formatPlayed(30), "Menos de 1 min");
   assert.equal(formatPlayed(59 * 60), "59 min");
   assert.equal(formatPlayed(3600), "1 h");
   assert.equal(formatPlayed(12 * 3600 + 40 * 60 + 5), "12 h 40 min");

@@ -27,25 +27,25 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self'",
-        "img-src": "'self'",
+        "img-src": "'self' https://cdn.modrinth.com https://media.forgecdn.net",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "https://tecnistudio.online"
       },
       "devCsp": {
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self'",
+        "img-src": "'self' https://cdn.modrinth.com https://media.forgecdn.net",
         "font-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost ws://127.0.0.1:1420",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "https://tecnistudio.online"
       },
       "freezePrototype": true
     }

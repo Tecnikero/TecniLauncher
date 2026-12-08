@@ -5,6 +5,18 @@
 
 use md5::{Digest, Md5};
 
+/// Nombre offline que Next acepta para jugar y guardar: 3–16 letras ASCII, números o `_`, sin
+/// espacios alrededor (es el formato de nombres de Minecraft). Devuelve el nombre recortado.
+///
+/// El WPF admitía otros caracteres; esos nombres se conservan al importar, pero Next pide uno
+/// válido antes de jugar.
+pub fn valid_offline_name(name: &str) -> Option<&str> {
+    let n = name.trim();
+    let ok =
+        (3..=16).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    ok.then_some(n)
+}
+
 /// UUID offline en el formato del launcher WPF: 32 caracteres hex en minúsculas, sin guiones.
 ///
 /// `MD5("OfflinePlayer:" + nombre)` con la versión (3) y la variante (RFC 4122) fijadas.

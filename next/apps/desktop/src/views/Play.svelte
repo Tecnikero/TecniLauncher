@@ -1,8 +1,17 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { onMount, tick } from "svelte";
-  import { chooseLibraryFolder, reloadLibrary, startupLibrary, toViewError } from "../lib/api";
-  import type { LibraryChoice, LibraryProfile, LibraryView, Load, SaveResult } from "../lib/types";
-  import { fromStartup, rememberNote } from "../lib/library";
+  import {
+    deleteProfile,
+    openProfileFolder,
+    shareCreate,
+    shareImport,
+    reloadLibrary,
+    startupLibrary,
+    toViewError,
+  } from "../lib/api";
+  import type { ImportResult, LibraryProfile, LibraryView, Load, SaveResult, ShareResult } from "../lib/types";
+  import { fromStartup } from "../lib/library";
   import {
     formatMemory,
     formatPlayed,
@@ -16,13 +25,112 @@
   import PathBadge from "../components/PathBadge.svelte";
   import ProfileForm from "../components/ProfileForm.svelte";
   import LaunchBar from "../components/LaunchBar.svelte";
+  import Console from "./Console.svelte";
 
+  /** Ajustes › «Consola de depuración»: se muestra bajo el perfil. */
+  let {
+    consoleOn = false,
+    shown = true,
+    onMods,
+  }: { consoleOn?: boolean; shown?: boolean; onMods?: (profileId: string) => void } = $props();
+
+  // --- Borrar, compartir e importar con código (como el WPF) ---
+  /** Perfil con el borrado pedido (segundo clic confirma). */
+  let confirmDelete = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
+
+  async function removeProfile(p: LibraryProfile) {
+    if (!data) return;
+    if (confirmDelete !== p.id) {
+      confirmDelete = p.id;
+      return;
+    }
+    confirmDelete = null;
+    actionError = null;
+    try {
+      const r = await deleteProfile(p.id, data.revision);
+      selectedId = initialSelection(r.library, null);
+      view = { kind: "ready", data: r.library };
+      saved = r.profileId ? r.profileId : t("Perfil «{v1}» borrado.", { v1: p.name });
+    } catch (e) {
+      actionError = (e as { message?: string })?.message ?? String(e);
+    }
+  }
+
+  let share = $state<{
+    profile: LibraryProfile;
+    mods: boolean;
+    shaders: boolean;
+    textures: boolean;
+    busy: boolean;
+    result: ShareResult | null;
+    error: string | null;
+    copied: boolean;
+  } | null>(null);
+
+  function openShare(p: LibraryProfile) {
+    share = { profile: p, mods: true, shaders: false, textures: false, busy: false, result: null, error: null, copied: false };
+  }
+
+  async function makeCode() {
+    if (!share || share.busy) return;
+    const s = share;
+    if (!s.mods && !s.shaders && !s.textures) {
+      s.error = t("Elige al menos una cosa para compartir.");
+      return;
+    }
+    s.busy = true;
+    s.error = null;
+    try {
+      s.result = await shareCreate(s.profile.id, s.mods, s.shaders, s.textures);
+    } catch (e) {
+      s.error = (e as { message?: string })?.message ?? String(e);
+    } finally {
+      s.busy = false;
+    }
+  }
+
+  async function copyCode() {
+    if (!share?.result) return;
+    try {
+      await navigator.clipboard.writeText(share.result.code);
+      share.copied = true;
+    } catch {
+      // Se puede copiar a mano.
+    }
+  }
+
+  let importer = $state<{ code: string; busy: boolean; error: string | null; result: ImportResult | null } | null>(null);
+
+  async function runImport() {
+    if (!importer || importer.busy) return;
+    const im = importer;
+    const code = im.code.trim();
+    if (!/^\d{6}$/.test(code)) {
+      im.error = t("El código debe tener 6 dígitos.");
+      return;
+    }
+    im.busy = true;
+    im.error = null;
+    try {
+      im.result = await shareImport(code);
+      const next = await reloadLibrary();
+      if (next) {
+        query = "";
+        selectedId = initialSelection(next, im.result.profileId);
+        view = { kind: "ready", data: next };
+      }
+      if (!im.result.failed.length) {
+        saved = t("Perfil «{v1}» creado desde el código.", { v1: im.result.name });
+        importer = null;
+      }
+    } catch (e) {
+      im.error = (e as { message?: string })?.message ?? String(e);
+    } finally {
+      im.busy = false;
+    }
+  }
   let view = $state<Load<LibraryView>>({ kind: "loading" });
-  let chosen = $state(false);
-  /** Carpeta recordada que no se pudo abrir al iniciar. */
-  let failedFolder = $state<string | null>(null);
-  /** Aviso si la carpeta elegida no se podrá recordar. */
-  let note = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
   let query = $state("");
   let busy = $derived(view.kind === "loading");
@@ -45,13 +153,23 @@
     try {
       const start = fromStartup(await startupLibrary());
       if (start.view.kind === "ready") selectedId = initialSelection(start.view.data, null);
-      ({ view, chosen, failedFolder } = start);
+      view = start.view;
     } catch (e) {
       view = { kind: "error", error: toViewError(e) };
     }
   });
 
-  async function run(action: () => Promise<LibraryView | null>, isChoose: boolean) {
+  let folderError = $state<string | null>(null);
+  async function openFolder(id: string) {
+    folderError = null;
+    try {
+      await openProfileFolder(id);
+    } catch (e) {
+      folderError = (e as { message?: string })?.message ?? String(e);
+    }
+  }
+
+  async function run(action: () => Promise<LibraryView | null>, _isChoose: boolean) {
     const previous = view;
     saved = null;
     view = { kind: "loading" };
@@ -62,39 +180,31 @@
         view = previous;
         return;
       }
-      selectedId = initialSelection(result, isChoose ? null : selectedId);
-      if (isChoose) query = "";
+      selectedId = initialSelection(result, selectedId);
       view = { kind: "ready", data: result };
-      chosen = true;
-      failedFolder = null;
     } catch (e) {
       view = { kind: "error", error: toViewError(e) };
-      if (isChoose) {
-        chosen = true;
-        failedFolder = null;
-        note = null;
-      }
     }
   }
 
-  async function choose() {
-    await run(async () => {
-      const choice = await chooseLibraryFolder();
-      if (choice) note = rememberNote(choice);
-      return choice?.library ?? null;
-    }, true);
+  /**
+   * Sustituye la carpeta mostrada por otra lectura de la misma (tras guardar el nombre offline o
+   * jugar). Conserva el perfil seleccionado si sigue existiendo.
+   */
+  export function replaceLibrary(next: LibraryView) {
+    if (data && next.folder !== data.folder) return;
+    selectedId = initialSelection(next, selectedId);
+    view = { kind: "ready", data: next };
   }
 
-  /** Muestra una carpeta ya leída (el destino recién importado, desde el asistente). */
-  export function show(choice: LibraryChoice) {
-    form = null;
-    saved = null;
-    selectedId = initialSelection(choice.library, null);
-    query = "";
-    view = { kind: "ready", data: choice.library };
-    chosen = true;
-    failedFolder = null;
-    note = rememberNote(choice);
+  /** Vuelve a leer sin mostrar «cargando» (último jugado y tiempo de juego tras jugar). */
+  async function reloadQuiet() {
+    try {
+      const next = await reloadLibrary();
+      if (next) replaceLibrary(next);
+    } catch {
+      // Se verá al volver a leer a mano.
+    }
   }
 
   function openForm(profile: LibraryProfile | null) {
@@ -117,10 +227,10 @@
     view = { kind: "ready", data: result.library };
     const wasCreate = form?.profile === null;
     saved = !result.written
-      ? "No había cambios que guardar."
+      ? t("No había cambios que guardar.")
       : wasCreate
-        ? `Perfil «${edited?.name ?? ""}» creado.`
-        : `Cambios de «${edited?.name ?? ""}» guardados.`;
+        ? t("Perfil «{v1}» creado.", { v1: edited?.name ?? "" })
+        : t("Cambios de «{v1}» guardados.", { v1: edited?.name ?? "" });
     await closeForm();
   }
 
@@ -188,98 +298,70 @@
   <header class="page-header">
     <div class="page-icon play"><Icon name="play" size={20} /></div>
     <div class="titles">
-      <h1>Jugar</h1>
-      <p class="dim">Elige un perfil para ver sus datos.</p>
-    </div>
-    <div class="actions">
-      {#if chosen}
-        <button onclick={() => run(reloadLibrary, false)} disabled={busy}>
-          <Icon name="refresh" />Volver a leer
-        </button>
-      {/if}
-      <button class="primary" onclick={choose} disabled={busy}>
-        <Icon name="folder" />{chosen ? "Cambiar carpeta…" : "Elegir carpeta…"}
-      </button>
+      <h1>{t("Jugar")}</h1>
+      <p class="dim">{t("Elige un perfil para ver sus datos.")}</p>
     </div>
   </header>
 
-  {#if data}
-    <div class="folder-line small">
-      <span class="faint">Carpeta de datos de Next:</span>
-      <span class="mono">{data.folder}</span>
-    </div>
-  {/if}
-  {#if data && note}
-    <p class="remember-note small" role="status">{note}</p>
-  {/if}
   {#if data && saved}
     <p class="saved-note small" role="status">{saved}</p>
   {/if}
 
   {#if view.kind === "idle"}
-    <StatePanel kind="empty" title="Elige la carpeta de datos de Next">
-      Elige la carpeta donde Next guarda sus datos (la que contiene
-      <span class="mono">state.json</span>). Elegirla solo la lee: nada se escribe hasta que crees o
-      edites un perfil. Se recordará para abrirla la próxima vez.
+    <StatePanel kind="empty" title={t("No se encontró la carpeta del launcher")}>
+      {t("Next no pudo abrir ni crear la carpeta .TecniLauncher de este equipo.")}
     </StatePanel>
   {:else if view.kind === "loading"}
-    <StatePanel kind="loading" title="Leyendo la carpeta…" />
+    <StatePanel kind="loading" title={t("Leyendo la carpeta…")} />
   {:else if view.kind === "error"}
     <StatePanel kind="error" error={view.error}>
-      {#if failedFolder}
-        No se pudo abrir la carpeta recordada <span class="mono">{failedFolder}</span>. Elige otra
-        con «Cambiar carpeta…» o vuelve a leer esta cuando la hayas revisado.
-      {:else if chosen}
-        Puedes elegir otra carpeta o volver a leer esta cuando lo hayas revisado.
-      {:else}
-        Elige la carpeta con «Elegir carpeta…».
-      {/if}
+      <div class="panel-actions">
+        <button onclick={() => run(reloadLibrary, false)} disabled={busy}><Icon name="refresh" />{t("Reintentar")}</button>
+      </div>
     </StatePanel>
   {:else if data && !data.hasData}
-    <StatePanel kind="empty" title="Esta carpeta no tiene datos de Next">
-      No hay <span class="mono">state.json</span>. Next todavía no ha guardado perfiles aquí. No se
-      ha creado nada en la carpeta. Puedes crear el primer perfil o traer los del launcher anterior
-      en Ajustes › Launcher › Importar desde TecniLauncher.
+    <StatePanel kind="empty" title={t("Aún no tienes perfiles")}>
+      {t("Crea tu primer perfil para empezar a jugar.")}
       <div class="panel-actions">
-        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />Crear perfil</button>
+        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />{t("Crear perfil")}</button>
+        <button onclick={() => (importer = { code: "", busy: false, error: null, result: null })}><Icon name="import" />{t("Usar código")}</button>
       </div>
     </StatePanel>
   {:else if data && data.profiles.length === 0}
-    <StatePanel kind="empty" title="No hay perfiles guardados">
-      La carpeta tiene datos de Next, pero ningún perfil. Puedes crear uno o traer los del launcher
-      anterior en Ajustes › Launcher › Importar desde TecniLauncher.
+    <StatePanel kind="empty" title={t("No hay perfiles guardados")}>
+      {t("La carpeta tiene datos del launcher, pero ningún perfil. Puedes crear uno.")}
       <div class="panel-actions">
-        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />Crear perfil</button>
+        <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />{t("Crear perfil")}</button>
       </div>
     </StatePanel>
   {:else if data}
     <div class="grid">
       <!-- Lista de perfiles -->
-      <section class="plist" aria-label="Perfiles">
+      <section class="plist" aria-label={t("Perfiles")}>
         <label class="search">
           <Icon name="search" size={15} />
-          <span class="visually-hidden">Buscar perfil</span>
+          <span class="visually-hidden">{t("Buscar perfil")}</span>
           <input
             bind:this={searchEl}
             bind:value={query}
             onkeydown={onSearchKey}
             type="search"
-            placeholder="Buscar perfil…"
+            placeholder={t("Buscar perfil…")}
             autocomplete="off"
             spellcheck="false"
             aria-controls="profile-list"
-            title="Buscar perfil (Ctrl+F)"
+            title={t("Buscar perfil (Ctrl+F)")}
           />
         </label>
 
         {#if visible.length === 0}
-          <p class="no-match dim" role="status">Ningún perfil coincide con «{query}».</p>
+          <p class="no-match dim" role="status">{t("Ningún perfil coincide con «{query}».", { query })}</p>
         {:else}
           <div
             id="profile-list"
             class="items"
             role="listbox"
-            aria-label="Perfiles ({visible.length})"
+            aria-label={t("Perfiles ({n})", { n: visible.length })}
             tabindex="-1"
             onkeydown={onListKey}
           >
@@ -306,11 +388,11 @@
                 <div class="txt">
                   <div class="n" title={p.name}>{p.name}</div>
                   <div class="m">
-                    {p.minecraftVersion || "Sin versión"} · {p.loader}
+                    {p.minecraftVersion || t("Sin versión")} · {p.loader}
                   </div>
                 </div>
                 {#if p.id === data.lastPlayedId}
-                  <span class="lastp" title="Último jugado" aria-label="Último jugado">
+                  <span class="lastp" title={t("Último jugado")} aria-label={t("Último jugado")}>
                     <Icon name="clock" size={15} />
                   </span>
                 {/if}
@@ -321,108 +403,172 @@
 
         <div class="foot">
           <button onclick={() => openForm(null)} disabled={busy}>
-            <Icon name="plus" />Crear perfil
+            <Icon name="plus" />{t("Crear perfil")}
           </button>
-          <button
-            aria-disabled="true"
-            aria-describedby="code-note"
-            title="Usar un código de instancia: planificado, todavía no disponible"
-          >
-            Usar código
+          <button onclick={() => (importer = { code: "", busy: false, error: null, result: null })} disabled={busy}>
+            <Icon name="import" />{t("Usar código")}
           </button>
         </div>
       </section>
 
       <!-- Perfil seleccionado -->
-      <section class="detail" aria-label="Perfil seleccionado" aria-live="polite">
+      <section class="detail" aria-label={t("Perfil seleccionado")} aria-live="polite">
         {#if selected}
           <div class="card hero">
             <ProfileIcon icon={selected.icon} name={selected.name} size="lg" />
             <div class="hero-body">
               <h2 class="pname">{selected.name}</h2>
               <div class="badges">
-                <span class="badge accent">{selected.minecraftVersion || "Sin versión"}</span>
+                <span class="badge accent">{selected.minecraftVersion || t("Sin versión")}</span>
                 <span class="badge {loaderClass(selected.loader)}">{loaderText(selected)}</span>
                 {#if selected.id === data.lastPlayedId}
-                  <span class="badge neutral">Último jugado</span>
-                {/if}
-                {#if selected.imported}
-                  <span class="badge neutral" title="Importado del launcher anterior">Importado</span>
+                  <span class="badge neutral">{t("Último jugado")}</span>
                 {/if}
               </div>
               <dl class="stats">
                 <div>
-                  <dt>Tiempo jugado</dt>
+                  <dt>{t("Tiempo jugado")}</dt>
                   <dd class:played={selected.secondsPlayed > 0}>
                     {#if selected.secondsPlayed > 0}<Icon name="clock" size={13} />{/if}
                     {formatPlayed(selected.secondsPlayed)}
                   </dd>
                 </div>
                 <div>
-                  <dt>Memoria</dt>
+                  <dt>{t("Memoria")}</dt>
                   <dd>{formatMemory(selected.memoryMb)}</dd>
                 </div>
               </dl>
               <div class="quick">
-                <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
-                  Mods y contenido
-                </button>
-                <button aria-disabled="true" aria-describedby="later-note" title="Llega en una fase posterior">
-                  <Icon name="folder" />Abrir carpeta
-                </button>
-                <button
-                  aria-disabled="true"
-                  aria-describedby="code-note"
-                  title="Compartir por código: planificado, todavía no disponible"
-                >
-                  Compartir
+                <button onclick={() => openFolder(selected.id)}>
+                  <Icon name="folder" />{t("Abrir carpeta")}
                 </button>
                 <button onclick={() => openForm(selected)} disabled={busy}>
-                  <Icon name="edit" />Editar
+                  <Icon name="edit" />{t("Editar")}
+                </button>
+                {#if selected.loader && selected.loader.toLowerCase() !== "vanilla"}
+                  <button onclick={() => onMods?.(selected.id)}>
+                    <Icon name="mods" />{t("Mods")}
+                  </button>
+                {/if}
+                <button onclick={() => openShare(selected)} disabled={busy}>
+                  <Icon name="friends" />{t("Compartir")}
                 </button>
                 <button
-                  class="ghost"
-                  aria-disabled="true"
-                  aria-describedby="later-note"
-                  aria-label="Más acciones: eliminar (llega en una fase posterior)"
-                  title="Eliminar: llega en una fase posterior"
+                  class:danger={confirmDelete === selected.id}
+                  onclick={() => removeProfile(selected)}
+                  onblur={() => (confirmDelete = null)}
+                  disabled={busy}
                 >
-                  <Icon name="more" />
+                  {confirmDelete === selected.id ? t("¿Seguro? Pulsa otra vez") : t("Borrar")}
                 </button>
               </div>
+              {#if actionError}<p class="ferr" role="alert">{actionError}</p>{/if}
+              {#if folderError}<p class="ferr" role="alert">{folderError}</p>{/if}
               <details class="more">
-                <summary>Detalles técnicos</summary>
+                <summary>{t("Detalles técnicos")}</summary>
                 <dl class="tech">
-                  <dt>Carpeta del juego</dt>
+                  <dt>{t("Carpeta del juego")}</dt>
                   <dd>
-                    <span class="mono">{selected.gameDir || "(sin carpeta)"}</span>
+                    <span class="mono">{selected.gameDir || t("(sin carpeta)")}</span>
                     <span class="path-row">
                       <PathBadge status={selected.gameDirStatus} />
                       <span class="faint">{selected.gameDirStatus.label}</span>
                     </span>
                   </dd>
-                  <dt>ID en Next</dt>
+                  <dt>{t("ID en Next")}</dt>
                   <dd class="mono">{selected.id}</dd>
                 </dl>
               </details>
             </div>
           </div>
 
-          <!-- Barra de lanzamiento: Vanilla con cuenta offline (perfiles creados en Next). -->
-          <LaunchBar profile={selected} savedName={data.offlineName} />
+          {#if consoleOn}
+            <div class="console"><Console compact visible={shown} /></div>
+          {/if}
+
+          <!-- Barra de lanzamiento: Vanilla con cuenta offline (perfiles Vanilla). -->
+          <LaunchBar profile={selected} library={data} onLibrary={replaceLibrary} onReload={reloadQuiet} />
         {:else}
-          <StatePanel kind="empty" title="Elige un perfil de la lista" />
+          <StatePanel kind="empty" title={t("Elige un perfil de la lista")} />
         {/if}
       </section>
     </div>
   {/if}
 </section>
 
+{#if share}
+  {@const s = share}
+  <div class="overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !s.busy) share = null; }}>
+    <div class="modal" role="dialog" aria-modal="true" aria-label={t("Compartir perfil")}>
+      <h2>{t("Compartir «{v1}»", { v1: s.profile.name })}</h2>
+      {#if s.result}
+        <p class="faint">{t("Pasa este código a tus amigos. Con «Usar código» se crea el mismo perfil.")}</p>
+        <div class="code">{s.result.code}</div>
+        <p class="faint">
+          {t("Incluye {m} mods, {s} shaders y {x} texturas.", { m: s.result.mods, s: s.result.shaders, x: s.result.textures })}
+          {#if s.result.skipped}{t("{n} archivos no están en Modrinth ni CurseForge y no se incluyen.", { n: s.result.skipped })}{/if}
+        </p>
+        <div class="mrow">
+          <button class="tinted" style="--c: var(--col-play)" onclick={copyCode}>{s.copied ? t("Copiado") : t("Copiar")}</button>
+          <button class="secondary" onclick={() => (share = null)}>{t("Cerrar")}</button>
+        </div>
+      {:else}
+        <p class="faint">{t("Qué incluir. Solo se comparten archivos que están en Modrinth o CurseForge.")}</p>
+        <label class="opt"><input type="checkbox" bind:checked={s.mods} disabled={s.busy} />{t("Mods")}</label>
+        <label class="opt"><input type="checkbox" bind:checked={s.shaders} disabled={s.busy} />{t("Shaders")}</label>
+        <label class="opt"><input type="checkbox" bind:checked={s.textures} disabled={s.busy} />{t("Texturas")}</label>
+        {#if s.error}<p class="ferr" role="alert">{s.error}</p>{/if}
+        <div class="mrow">
+          <button class="tinted" style="--c: var(--col-play)" onclick={makeCode} disabled={s.busy}>
+            {s.busy ? t("Generando…") : t("Generar código")}
+          </button>
+          <button class="secondary" onclick={() => (share = null)} disabled={s.busy}>{t("Cancelar")}</button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if importer}
+  {@const im = importer}
+  <div class="overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !im.busy) importer = null; }}>
+    <div class="modal" role="dialog" aria-modal="true" aria-label={t("Usar código")}>
+      <h2>{t("Usar código")}</h2>
+      {#if im.result}
+        <p>{t("Perfil «{v1}» creado, pero {n} archivos no se pudieron bajar:", { v1: im.result.name, n: im.result.failed.length })}</p>
+        <ul class="fails">
+          {#each im.result.failed.slice(0, 8) as f (f)}<li class="mono">{f}</li>{/each}
+          {#if im.result.failed.length > 8}<li>… +{im.result.failed.length - 8}</li>{/if}
+        </ul>
+        <div class="mrow"><button class="secondary" onclick={() => (importer = null)}>{t("Cerrar")}</button></div>
+      {:else}
+        <p class="faint">{t("Escribe el código de 6 dígitos que te pasaron. Se crea un perfil nuevo con sus mods.")}</p>
+        <form onsubmit={(e) => { e.preventDefault(); void runImport(); }}>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="codein" inputmode="numeric" maxlength="6" autofocus bind:value={im.code} disabled={im.busy} placeholder="000000" />
+          {#if im.busy}<p class="faint" role="status">{t("Creando el perfil y bajando sus archivos…")}</p>{/if}
+          {#if im.error}<p class="ferr" role="alert">{im.error}</p>{/if}
+          <div class="mrow">
+            <button class="tinted" style="--c: var(--col-play)" type="submit" disabled={im.busy}>{t("Importar")}</button>
+            <button class="secondary" type="button" onclick={() => (importer = null)} disabled={im.busy}>{t("Cancelar")}</button>
+          </div>
+        </form>
+      {/if}
+    </div>
+  </div>
+{/if}
+
 {#if form}
   <ProfileForm profile={form.profile} revision={form.revision} onClose={closeForm} {onSaved} />
 {/if}
 
 <style>
+  .ferr {
+    margin: 8px 0 0;
+    color: var(--danger, #e5534b);
+    font-size: 13px;
+  }
+
   .play-page {
     display: flex;
     flex-direction: column;
@@ -589,6 +735,16 @@
     min-width: 0;
   }
 
+  .console {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .console > :global(*) {
+    flex: 1;
+  }
+
   .hero {
     display: flex;
     gap: 18px;
@@ -655,11 +811,63 @@
   .quick button {
     padding: 0 12px;
   }
-
-  .quick button.ghost {
-    width: 36px;
-    padding: 0;
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: grid;
+    place-items: center;
+    z-index: 50;
   }
+  .modal {
+    width: min(440px, calc(100vw - 40px));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+  }
+  .modal h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .modal form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .mrow {
+    display: flex;
+    gap: 8px;
+  }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .code,
+  .codein {
+    font: 700 32px/1.2 ui-monospace, monospace;
+    letter-spacing: 8px;
+    text-align: center;
+  }
+  .code {
+    padding: 10px;
+    border-radius: 12px;
+    background: var(--bg-card-alt);
+    user-select: all;
+  }
+  .fails {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+
 
   details.more {
     margin-top: 12px;

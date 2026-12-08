@@ -18,12 +18,42 @@ pub const DEFAULT_MEMORY_MB: u32 = 2048;
 /// Valor de `--accessToken` en offline: no es un token y no da acceso a nada.
 pub const OFFLINE_ACCESS_TOKEN: &str = "offline";
 
+/// Cuenta con inicio de sesión (Microsoft o TecniStudio). `None` = offline.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OnlineAccount {
+    pub name: String,
+    /// UUID sin guiones.
+    pub uuid: String,
+    pub access_token: String,
+    /// `msa` (Microsoft) o `mojang` (TecniStudio).
+    pub user_type: String,
+    pub xuid: Option<String>,
+}
+
+impl std::fmt::Debug for OnlineAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OnlineAccount({}, {})", self.name, self.user_type)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LaunchOptions {
     pub player_name: String,
+    /// Si hay cuenta, se usa en lugar del nombre offline.
+    pub account: Option<OnlineAccount>,
     pub memory_mb: Option<u32>,
     /// Carpeta del juego de la instancia (mundos, opciones, capturas…).
     pub game_dir: PathBuf,
+    /// Tamaño de la ventana y pantalla completa (Ajustes). `None`: lo que decida el juego.
+    pub window: Option<GameWindow>,
+}
+
+/// `JuegoAncho`, `JuegoAlto` y `PantallaCompleta` del WPF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameWindow {
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
 }
 
 /// Programa, argumentos y carpeta de trabajo. No incluye secretos.
@@ -37,10 +67,7 @@ pub struct LaunchSpec {
 
 /// Nombre offline como lo acepta Minecraft: 3–16 letras, números o `_`. Se recortan espacios.
 pub fn validate_player_name(name: &str) -> Result<String, McError> {
-    let n = name.trim();
-    let ok =
-        (3..=16).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    if ok {
+    if let Some(n) = kero_core::valid_offline_name(name) {
         Ok(n.to_owned())
     } else {
         Err(McError::new(
@@ -57,14 +84,32 @@ pub fn build(
     opts: &LaunchOptions,
 ) -> Result<LaunchSpec, McError> {
     let v = &installed.version;
-    let name = validate_player_name(&opts.player_name)?;
-    let uuid = kero_core::offline_uuid(&name);
-    let args = v.arguments.as_ref().ok_or_else(|| {
-        McError::new(
+    let (name, uuid, token, user_type, xuid) = match &opts.account {
+        Some(a) => (
+            a.name.clone(),
+            a.uuid.clone(),
+            a.access_token.clone(),
+            a.user_type.clone(),
+            a.xuid.clone().unwrap_or_else(|| "0".to_owned()),
+        ),
+        None => {
+            let name = validate_player_name(&opts.player_name)?;
+            let uuid = kero_core::offline_uuid(&name);
+            (
+                name,
+                uuid,
+                OFFLINE_ACCESS_TOKEN.to_owned(),
+                "legacy".to_owned(),
+                "0".to_owned(),
+            )
+        }
+    };
+    if v.arguments.is_none() && v.minecraft_arguments.is_none() {
+        return Err(McError::new(
             McErrorCode::UnsupportedVersion,
-            "La versión no tiene argumentos de arranque modernos.",
-        )
-    })?;
+            "La versión no tiene argumentos de arranque.",
+        ));
+    }
 
     // Classpath: bibliotecas permitidas (sin repetir) y el jar del cliente al final.
     let mut cp: Vec<String> = Vec::new();
@@ -93,10 +138,14 @@ pub fn build(
     vars.insert("assets_root", path_str(&layout.assets()));
     vars.insert("assets_index_name", v.asset_index.id.clone());
     vars.insert("auth_uuid", uuid.clone());
-    vars.insert("auth_access_token", OFFLINE_ACCESS_TOKEN.to_owned());
+    vars.insert("auth_access_token", token.clone());
+    // Solo en el formato antiguo (`minecraftArguments`).
+    vars.insert("auth_session", token);
+    vars.insert("user_properties", "{}".to_owned());
+    vars.insert("game_assets", path_str(&layout.assets()));
     vars.insert("clientid", String::new());
-    vars.insert("auth_xuid", "0".to_owned());
-    vars.insert("user_type", "legacy".to_owned());
+    vars.insert("auth_xuid", xuid);
+    vars.insert("user_type", user_type);
     vars.insert("version_type", v.kind.clone());
     vars.insert("natives_directory", path_str(&layout.natives(&v.id)));
     vars.insert("launcher_name", LAUNCHER_NAME.to_owned());
@@ -110,13 +159,46 @@ pub fn build(
 
     let memory = opts.memory_mb.unwrap_or(DEFAULT_MEMORY_MB);
     let mut out = vec![format!("-Xmx{memory}M")];
-    expand(&args.jvm, platform, &vars, &mut out);
+    match &v.arguments {
+        Some(args) => expand(&args.jvm, platform, &vars, &mut out),
+        // Formato antiguo: los argumentos de Java que ponía el launcher oficial.
+        None => {
+            match platform.rule_os() {
+                "windows" => out.push(
+                    "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump"
+                        .to_owned(),
+                ),
+                "osx" => out.push("-XstartOnFirstThread".to_owned()),
+                _ => {}
+            }
+            out.push(substitute("-Djava.library.path=${natives_directory}", &vars));
+            out.push("-cp".to_owned());
+            out.push(vars["classpath"].clone());
+        }
+    }
     if let Some(log) = v.logging.as_ref().and_then(|l| l.client.as_ref()) {
         let path = layout.assets().join("log_configs").join(&log.file.id);
         out.push(log.argument.replace("${path}", &path_str(&path)));
     }
     out.push(v.main_class.clone());
-    expand(&args.game, platform, &vars, &mut out);
+    match (&v.arguments, &v.minecraft_arguments) {
+        (Some(args), _) => expand(&args.game, platform, &vars, &mut out),
+        (None, Some(line)) => out.extend(line.split_whitespace().map(|s| substitute(s, &vars))),
+        (None, None) => {}
+    }
+    if let Some(w) = opts.window {
+        if !out.iter().any(|a| a == "--width") {
+            out.extend([
+                "--width".to_owned(),
+                w.width.to_string(),
+                "--height".to_owned(),
+                w.height.to_string(),
+            ]);
+        }
+        if w.fullscreen && !out.iter().any(|a| a == "--fullscreen") {
+            out.push("--fullscreen".to_owned());
+        }
+    }
 
     Ok(LaunchSpec {
         program: installed.java.clone(),

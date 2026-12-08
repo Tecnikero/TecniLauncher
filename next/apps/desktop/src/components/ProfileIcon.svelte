@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import { builtinIcon } from "../lib/icons";
   import type { IconView } from "../lib/types";
 
@@ -12,7 +13,7 @@
   const src = $derived(icon.kind === "builtin" ? builtinIcon(icon.index) : undefined);
   const initial = $derived((name.trim()[0] ?? "?").toUpperCase());
   const title = $derived(
-    icon.kind === "remote" ? "Icono remoto: no se descarga en esta fase" : undefined,
+    icon.kind === "remote" ? t("Icono de Modrinth") : undefined,
   );
 </script>
 
@@ -21,7 +22,7 @@
     <img {src} alt="" width="40" height="40" />
   {:else}
     <span class="initial">{initial}</span>
-    {#if icon.kind === "remote"}<span class="remote-dot" aria-label="icono remoto no cargado"></span>{/if}
+    {#if icon.kind === "remote"}<span class="remote-dot" aria-label={t("icono remoto no cargado")}></span>{/if}
   {/if}
 </div>
 

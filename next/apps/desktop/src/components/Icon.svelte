@@ -18,7 +18,8 @@
     | "import"
     | "user"
     | "check"
-    | "edit";
+    | "edit"
+    | "terminal";
 </script>
 
 <script lang="ts">
@@ -43,6 +44,8 @@
     <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
   {:else if name === "pack"}
     <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+  {:else if name === "terminal"}
+    <path d="M4 5h16v14H4z" /><path d="M8 10l3 2-3 2M13 15h3" />
   {:else if name === "bolt"}
     <path d="M13 2L4 14h8l-1 8 9-12h-8z" />
   {:else if name === "friends"}

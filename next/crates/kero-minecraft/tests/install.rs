@@ -262,8 +262,7 @@ fn unsupported_or_unknown_versions_write_nothing() {
     let tmp = TempDir::new("old");
     let layout = Layout::new(&tmp.0);
     let u = universe(p, |v| {
-        v.as_object_mut().unwrap().remove("arguments");
-        v["minecraftArguments"] = json!("--username ${auth_player_name}");
+        v.as_object_mut().unwrap().remove("javaVersion");
     });
     let e = run(&layout, &u.mojang, p, &Cancel::new()).unwrap_err();
     assert_eq!(e.code, McErrorCode::UnsupportedVersion);
@@ -372,7 +371,9 @@ fn offline_launch_line_uses_the_wpf_uuid_and_no_real_token() {
         &installed,
         p,
         &LaunchOptions {
+            window: None,
             player_name: " Steve_1 ".into(),
+            account: None,
             memory_mb: Some(3072),
             game_dir: game_dir.clone(),
         },
@@ -424,13 +425,42 @@ fn offline_launch_line_uses_the_wpf_uuid_and_no_real_token() {
         &installed,
         p,
         &LaunchOptions {
+            window: None,
             player_name: "Alex".into(),
+            account: None,
+            memory_mb: None,
+            game_dir: game_dir.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(spec.args[0], "-Xmx2048M");
+
+    // Con cuenta (Microsoft): nombre, UUID, token y tipo de la cuenta; el nombre offline no cuenta.
+    let spec = build_launch(
+        &layout,
+        &installed,
+        p,
+        &LaunchOptions {
+            window: None,
+            player_name: "no valido!".into(),
+            account: Some(kero_minecraft::OnlineAccount {
+                name: "Kero".into(),
+                uuid: "0123456789abcdef0123456789abcdef".into(),
+                access_token: "tok".into(),
+                user_type: "msa".into(),
+                xuid: Some("42".into()),
+            }),
             memory_mb: None,
             game_dir,
         },
     )
     .unwrap();
-    assert_eq!(spec.args[0], "-Xmx2048M");
+    let a = &spec.args;
+    let after = |flag: &str| a[a.iter().position(|x| x == flag).unwrap() + 1].clone();
+    assert_eq!(after("--username"), "Kero");
+    assert_eq!(after("--uuid"), "0123456789abcdef0123456789abcdef");
+    assert_eq!(after("--accessToken"), "tok");
+    assert_eq!(after("--userType"), "msa");
 }
 
 #[test]
@@ -496,4 +526,176 @@ fn the_game_process_is_followed_until_it_closes() {
         Err(e) => assert_eq!(e.code, McErrorCode::LaunchFailed),
         Ok(_) => panic!("no debería arrancar"),
     }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let t = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &t);
+        } else {
+            fs::copy(e.path(), &t).unwrap();
+        }
+    }
+}
+
+fn count_files(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                count_files(&e.path())
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+/// Un `Global/` del WPF: `versions`, `libraries` y `assets` con el formato de Mojang y Java donde
+/// lo pone CmlLib (`runtime/<sistema>/<componente>/`, sin manifiesto). Next solo descarga Java,
+/// al lado, sin tocar el de CmlLib.
+#[test]
+fn a_wpf_global_folder_is_reused_except_java() {
+    let tmp = TempDir::new("wpf-global");
+    let p = platform();
+    let u = universe(p, |_| {});
+    let source = Layout::new(&tmp.0.join("origen"));
+    run(&source, &u.mojang, p, &Cancel::new()).unwrap();
+
+    let global = tmp.0.join("Global");
+    for dir in ["versions", "libraries", "assets"] {
+        copy_tree(&source.root().join(dir), &global.join(dir));
+    }
+    let key = fs::read_dir(source.root().join("runtime").join(COMPONENT))
+        .unwrap()
+        .map(|e| e.unwrap())
+        .find(|e| e.file_type().unwrap().is_dir())
+        .unwrap()
+        .file_name();
+    let cmllib_java = global.join("runtime").join(&key).join(COMPONENT);
+    copy_tree(
+        &source.root().join("runtime").join(COMPONENT).join(&key),
+        &cmllib_java,
+    );
+    let java_files = count_files(&cmllib_java);
+
+    let layout = Layout::at(&global);
+    assert_eq!(layout.root(), global.as_path());
+    let r = run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+    assert_eq!(r.downloaded_files, java_files, "solo se descarga Java");
+    assert!(r.java.starts_with(global.join("runtime").join(COMPONENT)));
+    assert_eq!(
+        count_files(&cmllib_java),
+        java_files,
+        "el Java de CmlLib no se toca"
+    );
+    // Y la siguiente vez, nada.
+    assert_eq!(
+        run(&layout, &u.mojang, p, &Cancel::new())
+            .unwrap()
+            .downloaded_files,
+        0
+    );
+}
+
+#[test]
+fn settings_window_size_and_fullscreen_reach_the_game() {
+    let tmp = TempDir::new("window");
+    let layout = Layout::new(&tmp.0);
+    let p = platform();
+    let u = universe(p, |_| {});
+    let installed = run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+    let opts = |window| LaunchOptions {
+        window,
+        player_name: "Steve".into(),
+        account: None,
+        memory_mb: None,
+        game_dir: tmp.0.join("g"),
+    };
+    let a = build_launch(
+        &layout,
+        &installed,
+        p,
+        &opts(Some(kero_minecraft::GameWindow {
+            width: 1280,
+            height: 720,
+            fullscreen: true,
+        })),
+    )
+    .unwrap()
+    .args;
+    let i = a.iter().position(|x| x == "--width").unwrap();
+    assert_eq!(&a[i..i + 4], ["--width", "1280", "--height", "720"]);
+    assert_eq!(a.iter().filter(|x| *x == "--fullscreen").count(), 1);
+    let a = build_launch(&layout, &installed, p, &opts(None))
+        .unwrap()
+        .args;
+    assert!(!a.iter().any(|x| x == "--width" || x == "--fullscreen"));
+}
+
+/// Formato antiguo (1.8.9): `minecraftArguments` y natives en un jar que se extrae.
+#[test]
+fn old_versions_extract_natives_and_use_minecraft_arguments() {
+    use std::io::Write as _;
+    let p = platform();
+    let tmp = TempDir::new("legacy");
+    let layout = Layout::new(&tmp.0);
+
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::FileOptions::default();
+        z.start_file("lwjgl64.dll", o).unwrap();
+        z.write_all(b"native").unwrap();
+        z.start_file("META-INF/MANIFEST.MF", o).unwrap();
+        z.write_all(b"fuera").unwrap();
+    }
+    let jar = buf.into_inner();
+    let url = "https://libraries.minecraft.net/org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-x.jar";
+    let sha = kero_minecraft::testing::sha1_hex(&jar);
+    let (len, os) = (jar.len(), p.rule_os().to_owned());
+    let u = universe(p, |v| {
+        v.as_object_mut().unwrap().remove("arguments");
+        v["minecraftArguments"] = json!("--username ${auth_player_name} --session ${auth_session} --userProperties ${user_properties} --assetsDir ${game_assets}");
+        v["libraries"].as_array_mut().unwrap().push(json!({
+            "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4",
+            "natives": {os.clone(): "natives-x"},
+            "extract": {"exclude": ["META-INF/"]},
+            "downloads": {"classifiers": {"natives-x": {
+                "path": "org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-x.jar",
+                "sha1": sha, "size": len, "url": url}}}
+        }));
+    });
+    u.mojang.put(url, jar);
+    let installed = run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+    let natives = layout.natives(VERSION);
+    assert_eq!(fs::read(natives.join("lwjgl64.dll")).unwrap(), b"native");
+    assert!(!natives.join("META-INF").exists());
+
+    let game_dir = tmp.0.join("game");
+    let spec = build_launch(
+        &layout,
+        &installed,
+        p,
+        &LaunchOptions {
+            window: None,
+            player_name: "Steve".into(),
+            account: None,
+            memory_mb: Some(1024),
+            game_dir,
+        },
+    )
+    .unwrap();
+    let a = &spec.args;
+    assert!(a.iter().any(|x| x.starts_with("-Djava.library.path=")));
+    let cp = a.iter().position(|x| x == "-cp").unwrap();
+    assert!(a[cp + 1].contains("client") || a[cp + 1].ends_with(".jar"));
+    let main = a.iter().position(|x| x == "net.minecraft.client.main.Main").unwrap();
+    assert_eq!(a[main + 1..main + 5], ["--username", "Steve", "--session", OFFLINE_ACCESS_TOKEN]);
+    assert!(a.iter().any(|x| x == "{}"));
+    assert!(!a.iter().any(|x| x.contains("${")), "{a:?}");
 }

@@ -1,6 +1,6 @@
 # KeroLauncher Next — Fundamentos técnicos (Fase 0)
 
-> **Estado:** aprobado (D1–D3 aprobadas el 2026-12-04) · **Fecha:** 2026-12-04 · **Base analizada:** `master` @ `8245d15` (KeroLauncher 1.6.3)
+> **Estado:** aprobado (D1–D3 aprobadas el 2026-12-04; **D3 revisada el 2026-12-06**: Next usa en el sitio los datos del WPF, que se retira al lanzar) · **Fecha:** 2026-12-04, revisión 2026-12-06 · **Base analizada:** `master` @ `8245d15` (KeroLauncher 1.6.3)
 >
 > Este documento es el plan maestro de la migración de KeroLauncher (WPF/.NET) a KeroLauncher Next (núcleo Rust, multiplataforma). Es solo diseño: no cambia código, datos, cuentas ni infraestructura.
 >
@@ -32,8 +32,8 @@
 
 - KeroLauncher es hoy **una sola aplicación WPF** (`net10.0-windows`) con casi toda la lógica dentro de `MainWindow.xaml.cs` (~4.000 líneas). La lógica de Minecraft la aporta la librería **CmlLib** (.NET).
 - KeroLauncher Next será un **núcleo Rust** dividido en crates (paquetes) independientes de la interfaz, con una **interfaz Tauri 2 + frontend web**.
-- El launcher WPF **sigue siendo el producto en producción** hasta que Next alcance paridad. Los dos conviven en Windows durante la transición.
-- La migración **no mueve ni reescribe** las instancias: Next importa perfiles y configuración, y apunta a las carpetas de juego existentes.
+- El launcher WPF **sigue siendo el producto en producción** hasta que Next alcance paridad. **Al lanzar Next, el WPF se retira:** no hay convivencia ni dos programas escribiendo los mismos datos.
+- **Next usa los datos del WPF en el sitio** (D3 revisada): lee y escribe `%APPDATA%\.TecniLauncher\Data\perfiles.json` y `config.json` con el mismo formato, usa `Global\` como carpeta compartida de Minecraft y las instancias siguen en `Instances\<Nombre>\`. No hay importación ni copia.
 - **No se migran sesiones.** Cada cuenta inicia sesión de nuevo en Next (motivos en la §5.4).
 - Secretos: una **clave maestra en el almacén seguro del sistema** (Credential Manager, Keychain o Secret Service) que cifra un archivo local de sesiones. Así funciona igual en los tres sistemas.
 - Primera función social: **Amigos v1** (solicitudes, lista, en línea/desconectado, “última vez”, privacidad y bloqueo), solo con cuenta TecniStudio, implementada con **funciones RPC de Supabase y RLS estricta**.
@@ -103,6 +103,21 @@ Raíz: `%APPDATA%\.TecniLauncher\`
 ```
 
 Cada instancia usa una `MinecraftPath` “híbrida”: su propia carpeta de juego, pero `assets`, `libraries`, `versions` y `runtime` de `Global/`.
+
+**Uso por Next (D3 revisada):** esta misma estructura es la de Next. Qué hace Next con cada parte:
+
+| Ruta | Next | Nota |
+|---|---|---|
+| `Data/perfiles.json`, `Data/config.json` | **Lee y escribe**, mismo formato, misma clave `Nombre`. Escritura atómica `.tmp` + reemplazo con `.bak`, como `Core.EscribirAtomico`. | Campos que Next no conoce se conservan tal cual. Sin cambios, el archivo no se reescribe. [Verificado con prototipo: ida y vuelta byte a byte, §5.6] |
+| `Data/*.bak`, `*.tmp` | Los genera la escritura atómica. | Nunca se borran datos del usuario. |
+| `Data/tcl_session.json`, `tecni_session.bin`, `secrets.bin` | **No los lee ni los toca.** | Sesiones nuevas en el almacén seguro de Next (§5.4, §6). |
+| `Data/analytics*.json` | No los lee ni los toca. | El consentimiento se vuelve a pedir. |
+| `Global/` | **Raíz de Minecraft compartida** (`versions`, `libraries`, `assets`, `runtime`). Lo que ya está y pasa la verificación SHA-1/tamaño no se vuelve a descargar. | [Verificado para `versions`, `libraries` y `assets`. Java se descarga otra vez: otra ruta y otra versión, §5.6] |
+| `Global/authlib-injector.jar` | Se reutiliza si su SHA-256 coincide. | |
+| `Instances/<Nombre>/` | Carpeta de juego del perfil (`RutaCarpeta`). No se mueve ni se copia. | |
+| `Logs/` | Next escribe sus propios registros con otro prefijo. | [Por decidir: carpeta y prefijo] |
+
+En Linux y macOS no existe `.TecniLauncher` del WPF. Next crea la misma estructura en la carpeta de datos del sistema (§5.2) para que el código sea uno solo.
 
 ### 2.5 Gestión de perfiles  [Verificado]
 
@@ -188,7 +203,7 @@ La URL del proyecto Supabase está escrita en el código en varios sitios (`Auth
 ### 3.1 Principios
 
 1. **El núcleo no conoce la interfaz.** Toda la lógica vive en crates Rust que se pueden probar sin ventana.
-2. **Una sola fuente de verdad por dato.** Perfiles en el almacén local de Next; cuenta y amigos en Supabase.
+2. **Una sola fuente de verdad por dato.** Perfiles y ajustes en `perfiles.json`/`config.json` (formato del WPF); cuenta y amigos en Supabase.
 3. **Las capacidades por sistema se declaran, no se adivinan.** Si una función no está disponible en un sistema, la interfaz lo sabe por una consulta al núcleo (`capabilities()`), no por comprobaciones repartidas por el código.
 4. **Nada sensible sale del núcleo hacia la interfaz.** El frontend nunca recibe tokens; solo estados (“sesión activa como X”).
 5. **Seguridad igual o mejor que la actual:** hashes, firmas, protección *zip-slip*, escritura atómica y ocultación de secretos en logs se conservan.
@@ -221,24 +236,29 @@ La URL del proyecto Supabase está escrita en el código en varios sitios (`Auth
 
 | Crate | Responsabilidad | No hace |
 |---|---|---|
-| `kero-core` | Tipos de dominio: `Profile` (con **ID estable**), `Instance`, `Settings`, `Loader`, `AccountKind`, errores comunes, `capabilities()`. | Nada de E/S. |
-| `kero-storage` | Rutas por sistema, escritura atómica, esquema versionado (`schema_version`) y migraciones de formato propio. | Secretos. |
+| `kero-core` | Tipos de dominio: `Profile` (clave = `Nombre`, como en el WPF; el ID interno se deriva del nombre), `Instance`, `Settings`, `Loader`, `AccountKind`, errores comunes, `capabilities()`. | Nada de E/S. |
+| `kero-storage` | Rutas por sistema, escritura atómica (`.tmp` + reemplazo con `.bak`), bloqueo entre procesos de Next. | Secretos. Formato propio de perfiles (ya no hay `state.json`; ver §3.4). |
 | `kero-secrets` | Trait `SecretStore`; implementación con clave maestra en el almacén del sistema + archivo cifrado (§6). | Lógica de cuentas. |
-| `kero-legacy` | **Lectura** de `perfiles.json` y `config.json` del launcher WPF y conversión al modelo de Next. | Escribir en `.TecniLauncher`. |
+| `kero-legacy` | **Lectura y escritura** de `perfiles.json` y `config.json` en el formato del WPF (D3 revisada), conservando campos desconocidos y sin reescribir si nada cambió. Conversión al modelo de Next. | Cambiar el formato del WPF o “arreglar” datos en silencio. Tocar sesiones o secretos. |
+| ~~`kero-import`~~, ~~`kero-wizard`~~ | **Se eliminan** (D3 revisada): no hay importación ni copia a `state.json`. | — |
 | `kero-minecraft` | Manifiesto de Mojang, librerías, assets, runtime Java, *natives*, argumentos de lanzamiento, loaders (Fabric, Quilt, Forge, NeoForge), proceso del juego y consola. | Cuentas (recibe una “identidad de juego” ya resuelta). |
 | `kero-content` | Modrinth, CurseForge, modpacks (`.mrpack` y CurseForge), actualización de mods, mods bloqueados, códigos para compartir. | Lanzar el juego. |
 | `kero-accounts` | Lista de cuentas, cuenta activa, tipo (premium / TecniStudio / offline), UUID offline. Orquesta los proveedores. | Hablar HTTP directamente. |
 | `kero-auth-msa` | Microsoft → Xbox Live → XSTS → Minecraft Services. **Compilado y activo solo en Windows** al principio (`cfg` + *feature*). | Guardar contraseñas (nunca las ve). |
 | `kero-tecnistudio` | Cliente de Supabase: auth (login, refresh con rotación, logout), perfil, skins, compartir, **Amigos**, presencia. | Usar la `service_role` (jamás en el cliente). |
 | `kero-updater` | Comprobación y aplicación de actualizaciones de Next. | Actualizar el launcher WPF. |
+| `kero-play` / `kero-profiles` | Crear, editar y jugar perfiles **sobre `perfiles.json`** e `Instances\<Nombre>\`. | — |
 | `apps/desktop` | Shell Tauri: expone comandos y eventos, aplica permisos de Tauri. | Lógica de negocio. |
 | `ui/` | Frontend web. | Acceso a disco o red de terceros. |
 
 ### 3.4 Almacenamiento
 
-- Datos propios de Next (perfiles, ajustes, cuentas sin secretos) en un único archivo de estado o en varios JSON pequeños con `schema_version`. Recomendación: **JSON con escritura atómica**, igual que hoy, por simplicidad y para poder inspeccionarlo. SQLite solo si en el futuro hay muchos datos consultables.
+- **Perfiles y ajustes:** `Data/perfiles.json` y `Data/config.json` del WPF, en su formato (D3 revisada). Escritura atómica `.tmp` + reemplazo con `.bak`. No hay `schema_version`: el formato lo define el WPF y Next no lo cambia. Campos desconocidos se conservan.
+- **Lo que el WPF no guarda** (p. ej. cuentas sin secretos, datos de Amigos en caché): en archivos propios de Next dentro de `Data/` con nombres que el WPF no usa. [Por decidir: nombres]
+- **Clave del perfil:** `Nombre`, igual que el WPF. Renombrar un perfil cambia la clave y, si la carpeta sigue el patrón `Instances\<Nombre>`, hay que decidir si se renombra la carpeta. [Por verificar: qué hace hoy el WPF al renombrar]
 - Las instancias siguen siendo carpetas normales de Minecraft.
-- Un archivo `instance.lock` dentro de la instancia mientras el juego corre, para que WPF y Next no la usen a la vez (WPF no lo respeta; se documenta como riesgo de la convivencia).
+- Sin convivencia con el WPF (se retira al lanzar): `instance.lock` solo protege de dos ventanas de Next a la vez.
+- El `state.json` de las fases 2 y 3A de `next/` queda obsoleto. [Por decidir: qué hacer con las carpetas de datos de prueba que lo usan; nunca se borran solas]
 
 ### 3.5 Actualizador
 
@@ -293,46 +313,49 @@ Alternativa aceptable: **React + TypeScript**, si se prioriza un ecosistema más
 
 ---
 
-## 5. Migración de datos existentes
+## 5. Datos existentes: uso en el sitio
+
+> **D3 revisada (2026-12-06):** ya no hay migración ni importación. Next abre los datos del WPF donde están y los sigue usando. El WPF se retira al lanzar Next.
 
 ### 5.1 Reglas
 
-1. **Lectura, nunca escritura**, sobre `%APPDATA%\.TecniLauncher` mientras WPF siga instalado.
-2. **Las instancias no se copian ni se mueven.** Next guarda la ruta existente.
-3. La importación es **idempotente**: repetirla no duplica perfiles.
-4. Siempre hay **vista previa** antes de importar y un informe después (importados, omitidos y por qué).
-5. Si algo no se entiende, se omite y se informa; nunca se “arregla” en silencio.
+1. Next **lee y escribe** `Data/perfiles.json` y `Data/config.json` en el **mismo formato** que el WPF. Nunca cambia el formato ni “arregla” valores en silencio: si algo no se entiende, se muestra y se conserva.
+2. **Nunca se borran datos del usuario.** Escritura atómica `.tmp` + reemplazo con `.bak`.
+3. **Las instancias no se copian ni se mueven.** `RutaCarpeta` se usa tal cual.
+4. Si Next no cambia nada, **no reescribe** el archivo (ida y vuelta byte a byte, §5.6).
+5. Sesiones, secretos y analítica del WPF **no se leen** (§5.4).
+6. El WPF y Next no se usan a la vez: el WPF se retira al lanzar Next.
 
 ### 5.2 Rutas de Next
 
 | Sistema | Datos de Next | Instancias nuevas |
 |---|---|---|
-| Windows | `%APPDATA%\KeroLauncher\` | `%APPDATA%\KeroLauncher\instances\` |
-| Linux | `$XDG_DATA_HOME/KeroLauncher/` (por defecto `~/.local/share/KeroLauncher/`) | `…/instances/` |
-| macOS | `~/Library/Application Support/KeroLauncher/` | `…/instances/` |
+| Windows | `%APPDATA%\.TecniLauncher\` (la del WPF) | `%APPDATA%\.TecniLauncher\Instances\<Nombre>\` |
+| Linux | `$XDG_DATA_HOME/.TecniLauncher/` (por defecto `~/.local/share/.TecniLauncher/`) [Por decidir: nombre de carpeta] | `…/Instances/<Nombre>/` |
+| macOS | `~/Library/Application Support/.TecniLauncher/` [Por decidir: nombre de carpeta] | `…/Instances/<Nombre>/` |
 
 Las rutas se obtienen con la crate `directories` (o equivalente), no se escriben a mano. El usuario podrá elegir otra carpeta de instancias más adelante.
 
-`Global/` (assets, librerías, versiones, runtime): en Windows, Next **puede reutilizar** el `Global/` existente en modo lectura para no volver a descargar gigas, y escribe lo nuevo en su propia carpeta. [Por verificar en la prueba técnica: que el formato de CmlLib coincide con el oficial de Mojang, que es lo esperado.]
+`Global/` (assets, librerías, versiones, runtime) es la **raíz de Minecraft de Next** (configurable). Lo que ya está y pasa la verificación SHA-1/tamaño no se descarga otra vez. Ver el resultado de la comprobación en §5.6.
 
-### 5.3 Correspondencia de datos
+### 5.3 Correspondencia de datos (lectura y escritura en el sitio)
 
-| Origen (WPF) | Destino (Next) | Regla |
+| Campo del WPF | Uso en Next | Regla |
 |---|---|---|
-| `Perfil.Nombre` | `Profile.name` + **`Profile.id` (UUID nuevo)** | El ID nuevo se guarda junto a una huella del origen (`legacy_key = Nombre`) para que la importación sea idempotente. |
-| `Perfil.RutaCarpeta` | `Profile.game_dir` | Si no existe, se importa marcada como “carpeta no encontrada”. |
-| `Version`, `TipoLoader`, `VersionLoaderExacta`, `MemoriaRam`, `ModoRendimientoActivado`, `SegundosJugados` | Campos equivalentes | Valores fuera de rango (RAM ≤ 0, loader desconocido) se marcan, no se descartan. |
-| `IconoPath` (`/Resources/Icons/iconN.png`) | `Profile.icon = "builtin:iconN"` | Desconocido → icono por defecto. |
-| `config.json` | `Settings` | Campo por campo; `EsTecniStudio` **no** se importa (no hay sesión que lo respalde). |
-| `UltimoPerfil` (nombre) | `last_profile_id` | Se resuelve por nombre tras importar. |
-| `UltimoNombreOffline` | Cuenta offline con ese nombre | **Mismo algoritmo de UUID** (`MD5("OfflinePlayer:" + nombre)`, versión 3) para conservar inventarios y datos de mundo. |
-| `analytics.json` | — | **No se importa el consentimiento.** Next vuelve a preguntar, con la analítica desactivada por defecto. |
-| `secrets.bin`, `tecni_session.bin`, `tcl_session.json` | — | **No se importan** (§5.4). |
-| Logs, cachés, `*.bak`, `*.tmp` | — | No se importan. |
+| `Perfil.Nombre` | Clave y nombre del perfil | Sigue siendo la clave. El ID interno de Next se deriva del nombre y no se guarda en el archivo. |
+| `Perfil.RutaCarpeta` | Carpeta de juego | Si no existe, se muestra “carpeta no encontrada”; no se crea ni se cambia sola. |
+| `Version`, `TipoLoader`, `VersionLoaderExacta`, `MemoriaRam`, `ModoRendimientoActivado` | Campos equivalentes | Valores fuera de rango se muestran y se conservan, no se corrigen. |
+| `SegundosJugados` | Tiempo de juego | Next suma aquí el tiempo de sus partidas. |
+| `IconoPath` | Icono | Se lee y se escribe en el formato del WPF. Desconocido → icono por defecto en pantalla, valor original conservado. |
+| `UltimoPerfil` | Último perfil jugado | Next lo escribe solo cuando Minecraft abre su ventana (regla de `next/docs/play-vanilla.md`). |
+| `UltimoNombreOffline` | Nombre offline | **Mismo algoritmo de UUID** (`MD5("OfflinePlayer:" + nombre)`, versión 3) [Verificado: probado en `kero-core`]. |
+| Resto de `config.json` | Ajustes | Se leen y escriben con su nombre. Los que Next no usa se conservan. `EsTecniStudio` no se usa como prueba de sesión. |
+| `analytics.json` | — | No se lee. Next vuelve a pedir consentimiento. |
+| `secrets.bin`, `tecni_session.bin`, `tcl_session.json` | — | No se leen ni se tocan (§5.4). |
 
-### 5.4 Por qué no se migran las sesiones
+### 5.4 Por qué no se reutilizan las sesiones
 
-- **TecniStudio:** Supabase rota el refresh token en cada uso. Si WPF y Next compartieran el mismo token, el primero que lo renueve invalidaría al otro y la detección de reutilización podría cerrar la sesión de ambos. Cada app debe tener su **propia sesión**. Iniciar sesión otra vez cuesta un minuto; perder la sesión en los dos, más.
+- **TecniStudio:** la sesión del WPF está cifrada con DPAPI y su refresh token rota en cada uso. Aunque el WPF se retire, Next no lee secretos de otra app: crea su propia sesión con un nuevo inicio de sesión (un minuto).
 - **Microsoft:** los tokens de la caché de CmlLib están ligados al ID de cliente que usa esa librería. Next usará el ID de su propia aplicación de Azure, así que esos tokens no sirven y no deben reutilizarse.
 - **Secretos varios** (`supabase_anon_key`, clave de CurseForge, token de analítica): en Next la clave `anon` es configuración pública; el token de analítica se genera de nuevo con nuevo consentimiento; la clave de CurseForge es una decisión aparte (§12, riesgos).
 
@@ -343,6 +366,20 @@ Para no perder datos de jugador en mundos y servidores:
 - **Offline:** UUID idéntico al actual (ver §5.3). Se cubrirá con pruebas usando valores calculados por el launcher WPF.
 - **TecniStudio:** UUID = `id` del usuario de Supabase sin guiones (igual que hoy).
 - **Premium:** UUID que devuelve Minecraft Services (no depende del launcher).
+
+### 5.6 Comprobaciones previas al código (D3 revisada)
+
+| Comprobación | Estado |
+|---|---|
+| Un `Global/` generado por el WPF (CmlLib) lo acepta Next sin descargar nada | **[Verificado, con una diferencia]** (2026-12-06, Windows, versión 1.21.1, copia de solo lo que usa esa versión: 985 MB). `versions/`, `libraries/` y `assets/` (índice 17, 3.913 objetos): **0 descargas**, todo pasa la verificación SHA-1/tamaño. **Java no:** CmlLib lo guarda en `runtime/<sistema>/<componente>/` sin manifiesto y Next en `runtime/<componente>/<sistema>/` + `<sistema>.manifest.json`, así que Next descargó Java entero (392 archivos, ~95 MB) al lado del de CmlLib, sin tocarlo. Además el Java de CmlLib era más antiguo (21.0.7) que el que publica hoy Mojang (21.0.13.1): 150 de 402 archivos no coinciden, así que **aunque Next leyera la ruta de CmlLib habría descarga parcial igualmente**. Segunda instalación: 0 descargas. Coste: ~95 MB por componente de Java la primera vez (`java-runtime-delta`; también `gamma` o `epsilon` si una versión los pide). |
+| `perfiles.json` y `config.json` se leen y, sin cambios, se escriben byte a byte igual | **[Verificado con un prototipo]** (2026-12-06). Con una copia anonimizada de los archivos reales (5 perfiles; solo se cambiaron nombres, rutas y nombre offline) y con el fixture `normal` de `kero-legacy`: el `kero-legacy` actual los lee sin avisos, y un escritor que imita a `System.Text.Json` (`WriteIndented`; `JavaScriptEncoder.Default`, que escribe comillas, `&'+<>` y lo no ASCII como `\uXXXX`; CRLF; sin BOM ni salto final) produce **los mismos bytes** en los cuatro archivos. El prototipo está fuera del repositorio; el escritor real se hará en la tarea de código. Los fixtures dañados a propósito no se pueden leer y **no deben reescribirse nunca**. |
+
+Hallazgos que afectan al diseño:
+
+- `perfiles.json` del WPF guarda también dos campos **calculados**: `TiempoJugadoFormateado` (p. ej. `"5h 17m"`) y `DetallesVisuales` (p. ej. `"Fabric 0.20.1  •  8 GB RAM"`). Son propiedades de solo lectura en `Perfil.cs`: `System.Text.Json` las escribe pero **las ignora al leer** [Verificado leyendo `Perfil.cs`]. Para que el archivo siga igual que si lo escribiera el WPF, Next debe recalcularlas con las mismas fórmulas cuando cambie `SegundosJugados`, `MemoriaRam`, `TipoLoader` o `VersionLoaderExacta`. Ojo: `{gb:0.#}` usa la cultura del sistema (`4,5` en `es-ES`, `4.5` en `en-US`) y `"Xm "` lleva un espacio final por debajo de una hora.
+- `IconoPath` también puede ser una **URL de Modrinth**, no solo `/Resources/Icons/iconN.png`.
+- `RutaCarpeta` es la fuente de verdad de la carpeta; el patrón `Instances/<Nombre>` es solo lo habitual.
+- Linux y macOS: no hay `Global/` de CmlLib que reutilizar; no se probó nada allí.
 
 ---
 
@@ -392,7 +429,8 @@ Las capacidades concretas de la crate `keyring` en cada backend se confirmarán 
 | **Amigos v1** | ✅ (con cuenta TecniStudio) | ✅ | ✅ |
 | Discord Rich Presence | ✅ | ✅ [Por verificar] | ✅ [Por verificar] |
 | Actualización automática | ✅ | ✅ (AppImage) / gestor de paquetes (`.deb`) | ✅ (requiere firma) |
-| Importar datos del launcher WPF | ✅ | — | — |
+| ~~Importar datos del launcher WPF~~ (ya no existe, D3 revisada) | — | — | — |
+| Abrir perfiles y `Global/` del WPF sin cambios | ✅ | — | — |
 
 Amigos requiere cuenta TecniStudio en todos los sistemas. Una cuenta premium u offline no tiene identidad social en v1.
 
@@ -412,7 +450,7 @@ Arquitecturas: Windows x64; Linux x64; macOS **Apple Silicon e Intel**. Windows 
 
 ### 8.2 Automáticas (CI en los tres sistemas)
 
-- **Unitarias:** UUID offline (comparado con valores del WPF), conversión de `perfiles.json`/`config.json` con *fixtures* reales anonimizados (incluidos archivos corruptos, vacíos o a medias), escritura atómica, rutas por sistema, protección *zip-slip*, verificación de hash y firma, ocultación de logs.
+- **Unitarias:** UUID offline (comparado con valores del WPF), lectura y escritura de `perfiles.json`/`config.json` con *fixtures* reales anonimizados, ida y vuelta byte a byte sin cambios y conservación de campos desconocidos (incluidos archivos corruptos, vacíos o a medias), escritura atómica, rutas por sistema, protección *zip-slip*, verificación de hash y firma, ocultación de logs.
 - **Integración sin red:** resolución de argumentos de lanzamiento con manifiestos grabados; instalación de loaders contra respuestas grabadas.
 - **Contrato:** tipos Rust ↔ TypeScript generados y comprobados en CI.
 
@@ -429,16 +467,17 @@ Arquitecturas: Windows x64; Linux x64; macOS **Apple Silicon e Intel**. Windows 
 | Skin TecniStudio visible en el juego | ☐ | ☐ | ☐ |
 | Login premium, silencioso tras reinicio, cierre de sesión | ☐ | — | — |
 | Sin almacén seguro disponible (Linux sin Secret Service) | — | ☐ | — |
-| Importar datos del WPF: vista previa, importar, repetir (sin duplicados) | ☐ | — | — |
-| Jugar una instancia importada y comprobar que mundos y UUID offline se conservan | ☐ | — | — |
-| WPF y Next instalados a la vez sin interferir | ☐ | — | — |
+| ~~Importar datos del WPF~~ — ya no existe (D3 revisada) | — | — | — |
+| Next abre perfiles y `Global/` del WPF sin cambios (sin descargas, archivos idénticos si no se edita nada) | ☐ | — | — |
+| Jugar una instancia del WPF desde Next y comprobar que mundos y UUID offline se conservan | ☐ | — | — |
+| Editar un perfil en Next: `perfiles.json` sigue siendo legible por el WPF (por si hay que volver atrás) | ☐ | — | — |
 | Actualización firmada; actualización con firma mala rechazada | ☐ | ☐ | ☐ |
 | Amigos: enviar, aceptar, rechazar, cancelar, eliminar, bloquear, privacidad | ☐ | ☐ | ☐ |
 | Sin conexión: el launcher abre y deja jugar offline | ☐ | ☐ | ☐ |
 
 ### 8.4 Criterio general
 
-Una fase no se cierra hasta que su lista está completa en los sistemas que la afectan y no hay pérdida de datos en ningún caso de importación.
+Una fase no se cierra hasta que su lista está completa en los sistemas que la afectan y no hay pérdida de datos en `.TecniLauncher` en ningún caso.
 
 ---
 
@@ -603,13 +642,13 @@ El cliente **no lee ni escribe estas tablas directamente**. Todo pasa por funcio
 
 ## 12. Fases de migración
 
-Cada fase termina en algo probado y no rompe el launcher WPF, que sigue en producción.
+Cada fase termina en algo probado y no rompe el launcher WPF, que sigue en producción hasta el lanzamiento de Next (entonces se retira).
 
 | Fase | Contenido | Criterios de aceptación | Riesgos principales |
 |---|---|---|---|
 | **0. Diseño** (esta) | Este documento. | D1–D3 aprobadas (§14) ✅ | — |
 | **1. Pruebas técnicas** | Esqueleto Tauri 2 + Svelte en los tres sistemas; `keyring` en los tres; lectura de datos WPF reales (copia); lanzar Minecraft vanilla offline desde Rust en los tres. | Binario arranca en Win/Ubuntu/macOS; secreto guardado y leído en cada sistema; vanilla offline jugable; informe de lo que falla en WebKitGTK. | WebKitGTK; firma en macOS; *natives* en Apple Silicon. |
-| **2. Núcleo y migración de datos** | `kero-core`, `kero-storage`, `kero-legacy`, `kero-secrets`. | Importación idempotente con *fixtures*; UUID offline idéntico al WPF; cero escrituras en `.TecniLauncher` (comprobado por prueba). | Archivos de usuarios corruptos o con formatos antiguos. |
+| **2. Núcleo y datos del WPF** | `kero-core`, `kero-storage`, `kero-legacy` (lectura y escritura), `kero-secrets`. | Ida y vuelta byte a byte de `perfiles.json`/`config.json` con *fixtures*; campos desconocidos conservados; UUID offline idéntico al WPF. ~~Importación~~ eliminada (D3 revisada). | Archivos de usuarios corruptos o con formatos antiguos. |
 | **3. Lanzamiento y loaders** | `kero-minecraft`: vanilla, Fabric, Quilt, Forge, NeoForge; runtime Java; consola. | Matriz de §8.3 (filas de loaders) verde en tres sistemas, versiones moderna y antigua. | **Forge/NeoForge:** hay que ejecutar sus *processors* del instalador; es lo más costoso de portar. Versiones antiguas sin *natives* ARM64 en macOS. |
 | **4. Contenido** | `kero-content`: Modrinth, CurseForge, modpacks, mods bloqueados, actualizar mods, compartir, KeroClient. | Instalar los mismos modpacks que el WPF y obtener las mismas carpetas; códigos compatibles en ambos sentidos con el WPF. | Clave de CurseForge en el cliente (ver abajo). Cambios de API de terceros. |
 | **5. Cuenta TecniStudio** | Login, refresh con rotación, logout, skins, authlib-injector. | Sesión propia de Next sin afectar a la del WPF; skin visible en el juego en los tres sistemas. | Rotación de tokens; disponibilidad de Secret Service en Linux. |
@@ -617,7 +656,7 @@ Cada fase termina en algo probado y no rompe el launcher WPF, que sigue en produ
 | **7. Distribución y actualizador** | Instaladores (Windows NSIS/MSI, Linux AppImage + `.deb`, macOS `.dmg` firmado y notarizado); actualizador firmado. | Actualización firmada aplicada en los tres; firma mala rechazada. | Certificados de firma (coste y custodia). SmartScreen en Windows. |
 | **8. Microsoft premium (Windows)** | `kero-auth-msa` con la aplicación Azure aprobada. | Login, login silencioso, cierre de sesión; licencia comprobada; sin contraseñas en el launcher. | **Aprobación de Microsoft** (plazo fuera de nuestro control). |
 | **9. Amigos v1** | Migraciones de Supabase (en fase propia y revisada), RPC, RLS, pantalla de amigos. | Pruebas de RLS verdes; matriz de §8.3 (fila Amigos) verde; revisión de privacidad. | Abuso (spam de solicitudes); enumeración de usuarios. |
-| **10. Beta y retirada del WPF** | Beta pública de Next en paralelo; asistente de importación; aviso en el WPF con enlace a Next. | Sin incidencias de pérdida de datos en la beta; paridad confirmada; plan de fin de soporte del WPF. | Usuarios que usan ambos a la vez sobre la misma instancia. |
+| **10. Lanzamiento y retirada del WPF** | Next sustituye al WPF sobre los mismos datos; el WPF deja de usarse (sin convivencia ni asistente de importación). | Sin pérdida de datos en las pruebas sobre copias; paridad confirmada; copia de seguridad de `Data/` antes del primer arranque [Por decidir]. | Usuarios que vuelvan a abrir un WPF antiguo sobre los mismos datos. |
 
 Las fases 3, 4 y 5 pueden avanzar en paralelo cuando la 2 esté cerrada. Amigos (9) solo depende de la 5 y de la 6.
 
@@ -625,7 +664,8 @@ Las fases 3, 4 y 5 pueden avanzar en paralelo cuando la 2 esté cerrada. Amigos 
 
 - **No hay equivalente maduro de CmlLib en Rust** [Por verificar en Fase 1]: lo previsible es implementar el lanzamiento con el formato oficial de Mojang. Es trabajo conocido, pero largo.
 - **Clave de API de CurseForge:** hoy se siembra en un archivo cifrado, pero cualquier clave distribuida en un cliente se puede extraer. Opciones futuras: mantenerla así (riesgo aceptado), o un proxy propio. **No se decide ni se despliega nada en esta fase.**
-- **Convivencia WPF/Next:** abrir la misma instancia con los dos a la vez puede corromper archivos. Next escribe `instance.lock`; el WPF no lo respeta. Mitigación: aviso claro en Next y, si hace falta, una actualización menor del WPF que también lo respete (sería un cambio de código aparte, no de esta fase).
+- **Sin convivencia (D3 revisada):** el WPF se retira al lanzar. Riesgo restante: alguien abre un WPF antiguo sobre los datos ya usados por Next. Como el formato no cambia, el WPF los sigue leyendo; no se protege más allá de eso.
+- **Premium al retirar el WPF (D2 revisada, 2026-12-07):** el inicio premium lo hace **Next, solo en Windows**; en Linux y macOS no hay premium por ahora. Como el WPF se retira al lanzar, el lanzamiento depende de tener la aplicación de Azure aprobada (fase 8 antes de la 10). [Por verificar: plazo de Microsoft]
 - **`MainWindow.xaml.cs` mezcla interfaz y lógica:** portar exige leer bien cada flujo; no hay pruebas que sirvan de red.
 
 ---
@@ -650,13 +690,13 @@ Fuera de alcance hasta nueva decisión explícita:
 
 ## 14. Decisiones aprobadas
 
-Las tres decisiones se aprobaron el 2026-12-04 tal como se recomendaban.
+Las tres decisiones se aprobaron el 2026-12-04 tal como se recomendaban. D3 se revisó el 2026-12-06 y D2 el 2026-12-07.
 
 | # | Decisión | Aprobado | Alternativa descartada |
 |---|---|---|---|
 | **D1** | **Framework de interfaz** | Tauri 2 + **Svelte 5 + TypeScript**. | Tauri 2 + React + TypeScript. |
-| **D2** | **Inicio premium en Next** | Registrar una **aplicación Azure propia de TecniStudio** y solicitar acceso a la API de Minecraft. Hasta tenerlo, **el premium en Windows sigue en el launcher WPF** (convivencia), y Next sale primero con TecniStudio y offline. | Retrasar la beta de Next hasta tener la aprobación. |
-| **D3** | **Estrategia de migración de datos** | Nueva carpeta `KeroLauncher`; **importar** perfiles y ajustes (solo lectura sobre los datos del WPF); **instancias en su sitio**; **sin migrar sesiones** (nuevo inicio de sesión). | Migración en el sitio (Next usa `.TecniLauncher` directamente): menos espacio, más riesgo de conflictos con el WPF. |
+| **D2** (revisada 2026-12-07) | **Inicio premium en Next** | Registrar una **aplicación Azure propia de TecniStudio** y solicitar acceso a la API de Minecraft. **Premium solo en Windows** y hecho por Next; **Linux y macOS sin premium** por ahora. Como el WPF se retira al lanzar (D3), Next no se lanza hasta tener premium en Windows. | ~~El premium sigue en el WPF mientras tanto (convivencia)~~: sustituida al retirar el WPF. |
+| **D3** (revisada 2026-12-06) | **Datos del WPF** | **Uso en el sitio de los datos del WPF**: `perfiles.json` y `config.json` (mismo formato y clave `Nombre`), `Global/` como raíz de Minecraft, instancias en `Instances\<Nombre>\`. **WPF retirado al lanzar**; sin convivencia. **Sin reutilizar sesiones** (nuevo inicio de sesión). | ~~Nueva carpeta `KeroLauncher` e importación~~ (aprobada el 2026-12-04 y sustituida: suponía copiar datos y mantener dos fuentes). |
 
 Decisión menor, sin bloquear: ubicar el código de Next en una carpeta `next/` de este repositorio (recomendado, para compartir historial y documentos) o en un repositorio nuevo.
 
@@ -670,7 +710,7 @@ Contenido:
 
 1. `next/Cargo.toml` (workspace) con `crates/kero-core` y `crates/kero-legacy`.
 2. `kero-core`: tipos `Profile`, `Settings`, `Loader`, `OfflineIdentity` (con la función de UUID offline).
-3. `kero-legacy`: `read_legacy(root: &Path) -> ImportPreview` que lee `Data/perfiles.json` y `Data/config.json` **sin escribir nada**, y devuelve perfiles convertidos, avisos y omitidos.
+3. `kero-legacy`: lee `Data/perfiles.json` y `Data/config.json`. ~~Vista previa de importación~~: tras la revisión de D3 pasa a leer **y escribir** el formato del WPF (§5).
 4. Pruebas con *fixtures* anonimizados: archivo normal, vacío, corrupto, con campos ausentes, con `RutaCarpeta` inexistente, con iconos desconocidos, y vectores de UUID offline calculados con el launcher WPF actual.
 5. Una prueba que verifique que la carpeta de origen no cambia (huella de archivos antes y después).
 

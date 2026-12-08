@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-addons-remove"
+description = "Enables the addons_remove command without any pre-configured scope."
+commands.allow = ["addons_remove"]
+
+[[permission]]
+identifier = "deny-addons-remove"
+description = "Denies the addons_remove command without any pre-configured scope."
+commands.deny = ["addons_remove"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-modpacks-cancel"
+description = "Enables the modpacks_cancel command without any pre-configured scope."
+commands.allow = ["modpacks_cancel"]
+
+[[permission]]
+identifier = "deny-modpacks-cancel"
+description = "Denies the modpacks_cancel command without any pre-configured scope."
+commands.deny = ["modpacks_cancel"]

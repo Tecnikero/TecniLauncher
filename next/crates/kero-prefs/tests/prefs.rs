@@ -68,7 +68,8 @@ fn remembers_and_changes_the_folder() {
 
     // Solo se guarda el formato y la ruta.
     let raw: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-    let keys: Vec<&String> = raw.as_object().unwrap().keys().collect();
+    let mut keys: Vec<&String> = raw.as_object().unwrap().keys().collect();
+    keys.sort();
     assert_eq!(keys, vec!["libraryFolder", "schema"]);
     assert_eq!(raw["libraryFolder"], b.display().to_string());
 }

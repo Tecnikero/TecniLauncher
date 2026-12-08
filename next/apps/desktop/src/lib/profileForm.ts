@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 // Formulario «Crear perfil» / «Editar perfil», sin Svelte, para probarlo con `node --test`.
 // La validación de verdad está en Rust (`kero-profiles`): aquí solo se arma la entrada y se
 // reparten los errores por campo. El formulario nunca envía rutas.
@@ -12,11 +13,11 @@ import type {
 } from "./types";
 
 export const LOADERS: { value: LoaderChoice; label: string }[] = [
-  { value: "vanilla", label: "Vanilla" },
-  { value: "fabric", label: "Fabric" },
-  { value: "forge", label: "Forge" },
-  { value: "neoforge", label: "NeoForge" },
-  { value: "quilt", label: "Quilt" },
+  { value: "vanilla", label: t("Vanilla") },
+  { value: "fabric", label: t("Fabric") },
+  { value: "forge", label: t("Forge") },
+  { value: "neoforge", label: t("NeoForge") },
+  { value: "quilt", label: t("Quilt") },
 ];
 
 /** Iconos incluidos en la app (los 10 del launcher anterior). */
@@ -87,7 +88,7 @@ export function memoryOptions(current: number | null): { value: string; label: s
     steps.sort((a, b) => a - b);
   }
   return [
-    { value: "", label: "Por defecto del launcher" },
+    { value: "", label: t("Predeterminada (Ajustes)") },
     ...steps.map((mb) => ({
       value: String(mb),
       label: mb === current && !MEMORY_STEPS_MB.includes(mb) ? `${memoryLabel(mb)} · actual` : memoryLabel(mb),
@@ -106,7 +107,8 @@ function iconInput(icon: IconChoice): IconInput {
  * su carpeta de juego ya tiene mundos y mods de esa versión.
  */
 export function toInput(form: FormState, mode: FormMode): ProfileInput {
-  const locked = mode.kind === "edit" && mode.imported;
+  // Como en el WPF, versión y loader de un perfil existente no se cambian.
+  const locked = mode.kind === "edit";
   const loaderVersion = form.loader === "vanilla" ? "" : form.loaderVersion.trim();
   return {
     name: form.name.trim(),
@@ -161,20 +163,20 @@ export function withoutField(err: ProfileError | null, field: ProfileField): Pro
 }
 
 const TITLES: Partial<Record<ProfileErrorCode, string>> = {
-  no_folder: "No hay carpeta de datos abierta",
-  changed: "Los datos de Next cambiaron",
-  not_found: "El perfil ya no existe",
-  locked: "La carpeta está bloqueada",
-  forbidden_destination: "Carpeta no permitida",
-  store_corrupt: "Los datos de Next están dañados",
-  store_newer_schema: "Datos de una versión más nueva de Next",
-  store_unexpected_link: "Archivo de datos no admitido",
-  write_failed: "No se pudo guardar",
-  write_unverified: "No se pudo comprobar el guardado",
+  no_folder: t("No hay carpeta .TecniLauncher abierta"),
+  changed: t("Los datos cambiaron mientras editabas"),
+  not_found: t("El perfil ya no existe"),
+  locked: t("La carpeta está bloqueada"),
+  forbidden_destination: t("Carpeta no permitida"),
+  store_corrupt: t("Los datos de perfiles.json o config.json están dañados"),
+  store_newer_schema: t("Datos de una versión más nueva de Next"),
+  store_unexpected_link: t("Archivo de datos no admitido"),
+  write_failed: t("No se pudo guardar"),
+  write_unverified: t("No se pudo comprobar el guardado"),
 };
 
 export function errorTitle(err: ProfileError): string {
-  return TITLES[err.code] ?? "No se pudo guardar";
+  return TITLES[err.code] ?? t("No se pudo guardar");
 }
 
 /**

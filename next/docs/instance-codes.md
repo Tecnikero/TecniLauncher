@@ -12,7 +12,7 @@
 | Red | No | Sí |
 | Escribe | `state.json` de Next | `state.json` de Next **y** descarga archivos a una carpeta nueva |
 | Dónde está | Ajustes › Launcher › Importar… (asistente) | Jugar › «Usar código» (pendiente) |
-| Código | `kero-import`, `kero-wizard` | Por hacer (propuesta: `kero-share`) |
+| Código | `kero-import`, `kero-wizard` (**retirados** el 7-12-2026: Next usa los datos del WPF en el sitio, ver `storage-and-import.md`) | Por hacer (propuesta: `kero-share`) |
 
 En la interfaz y en la documentación se mantienen separadas: nombres, botones y textos distintos;
 el asistente nunca pide un código y «Usar código» nunca lee la carpeta del WPF.

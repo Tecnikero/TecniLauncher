@@ -14,6 +14,8 @@ mod paths;
 mod profiles;
 mod read;
 pub mod report;
+pub mod store;
+pub mod wpf;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

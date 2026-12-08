@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-options-clear-cache"
+description = "Enables the options_clear_cache command without any pre-configured scope."
+commands.allow = ["options_clear_cache"]
+
+[[permission]]
+identifier = "deny-options-clear-cache"
+description = "Denies the options_clear_cache command without any pre-configured scope."
+commands.deny = ["options_clear_cache"]

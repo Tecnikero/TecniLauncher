@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-game-running"
+description = "Enables the window_game_running command without any pre-configured scope."
+commands.allow = ["window_game_running"]
+
+[[permission]]
+identifier = "deny-window-game-running"
+description = "Denies the window_game_running command without any pre-configured scope."
+commands.deny = ["window_game_running"]

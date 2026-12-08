@@ -1,4 +1,8 @@
-//! Formato de `state.json`, esquema 1.
+//! Formato de `state.json`, esquema 2.
+//!
+//! Esquema 2 = esquema 1 + `last_played` (último perfil que consiguió arrancar Minecraft). Un
+//! archivo del esquema 1 se lee igual (sin último jugado) y se guarda como esquema 2 en la
+//! siguiente escritura. Una versión de Next que solo entiende el 1 se niega a tocar un archivo 2.
 //!
 //! Reglas:
 //! - `schema_version` es obligatorio. Un valor mayor que [`SCHEMA_VERSION`] no se toca.
@@ -12,7 +16,9 @@ use kero_core::{ContentSource, Language, Loader, ProfileDraft, ProfileIcon, Sett
 use serde::{Deserialize, Serialize};
 
 /// Versión de esquema que escribe y entiende esta versión de Next.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+/// Esquema más antiguo que se sigue leyendo (y se actualiza al guardar).
+pub const OLDEST_READABLE_SCHEMA: u32 = 1;
 
 /// Valor de `origin.kind` para perfiles importados del launcher WPF.
 pub const ORIGIN_LEGACY_WPF: &str = "legacy-wpf";
@@ -27,6 +33,18 @@ pub struct StoreFile {
     pub settings: Option<StoredSettings>,
     /// Historial de importaciones aplicadas.
     pub imports: Vec<ImportRecord>,
+    /// Último perfil con el que Minecraft **arrancó** (no el último seleccionado ni un intento
+    /// fallido). Esquema 2; ausente en el 1.
+    #[serde(default)]
+    pub last_played: Option<LastPlayed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastPlayed {
+    pub profile_id: String,
+    /// Segundos desde 1970 (UTC) en que se confirmó el arranque.
+    pub at_unix: u64,
 }
 
 impl StoreFile {
@@ -38,6 +56,7 @@ impl StoreFile {
             profiles: Vec::new(),
             settings: None,
             imports: Vec::new(),
+            last_played: None,
         }
     }
 }

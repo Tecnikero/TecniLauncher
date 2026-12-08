@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 ureq.workspace = true
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
 
 [features]
 # Mojang falso para pruebas de este y otros crates. La app no lo activa.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-account-use"
+description = "Enables the account_use command without any pre-configured scope."
+commands.allow = ["account_use"]
+
+[[permission]]
+identifier = "deny-account-use"
+description = "Denies the account_use command without any pre-configured scope."
+commands.deny = ["account_use"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-addons-install"
+description = "Enables the addons_install command without any pre-configured scope."
+commands.allow = ["addons_install"]
+
+[[permission]]
+identifier = "deny-addons-install"
+description = "Denies the addons_install command without any pre-configured scope."
+commands.deny = ["addons_install"]

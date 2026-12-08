@@ -4,13 +4,17 @@ members = [
     "crates/kero-core",
     "crates/kero-legacy",
     "crates/kero-storage",
-    "crates/kero-import",
     "crates/kero-view",
-    "crates/kero-wizard",
     "crates/kero-prefs",
     "crates/kero-profiles",
     "crates/kero-minecraft",
     "crates/kero-play",
+    "crates/kero-auth",
+    "crates/kero-client",
+    "crates/kero-addons",
+    "crates/kero-modpacks",
+    "crates/kero-discord",
+    "crates/kero-analytics",
 ]
 # La app de escritorio tiene su propio workspace: compilarla necesita WebView2/WebKitGTK/WKWebView,
 # y así `cargo test --workspace` aquí sigue sin requisitos de sistema.
@@ -27,13 +31,17 @@ publish = false
 kero-core = { path = "crates/kero-core" }
 kero-legacy = { path = "crates/kero-legacy" }
 kero-storage = { path = "crates/kero-storage" }
-kero-import = { path = "crates/kero-import" }
 kero-view = { path = "crates/kero-view" }
-kero-wizard = { path = "crates/kero-wizard" }
 kero-prefs = { path = "crates/kero-prefs" }
 kero-profiles = { path = "crates/kero-profiles" }
 kero-minecraft = { path = "crates/kero-minecraft" }
 kero-play = { path = "crates/kero-play" }
+kero-auth = { path = "crates/kero-auth" }
+kero-client = { path = "crates/kero-client" }
+kero-addons = { path = "crates/kero-addons" }
+kero-modpacks = { path = "crates/kero-modpacks" }
+kero-discord = { path = "crates/kero-discord" }
+kero-analytics = { path = "crates/kero-analytics" }
 getrandom = "0.2"
 md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-client-play"
+description = "Enables the client_play command without any pre-configured scope."
+commands.allow = ["client_play"]
+
+[[permission]]
+identifier = "deny-client-play"
+description = "Denies the client_play command without any pre-configured scope."
+commands.deny = ["client_play"]

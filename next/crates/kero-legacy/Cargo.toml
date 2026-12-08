@@ -1,6 +1,6 @@
 [package]
 name = "kero-legacy"
-description = "Lectura (solo lectura) de los datos del launcher WPF para importarlos en KeroLauncher Next."
+description = "Lectura y escritura en el sitio de los datos del launcher WPF (perfiles.json y config.json) para KeroLauncher Next."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kero-core.workspace = true
+kero-storage.workspace = true
 md-5.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }

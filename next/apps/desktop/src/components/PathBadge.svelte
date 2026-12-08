@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   import type { PathStatus } from "../lib/types";
 
   let { status }: { status: PathStatus } = $props();
@@ -8,10 +9,10 @@
   );
   const text = $derived(
     status.group === "usable"
-      ? "Carpeta encontrada"
+      ? t("Carpeta encontrada")
       : status.group === "pending"
-        ? "Pendiente de comprobar"
-        : "Incompatible",
+        ? t("Pendiente de comprobar")
+        : t("Incompatible"),
   );
 </script>
 

@@ -1,10 +1,10 @@
 fn main() {
     // Solo estos comandos de la app existen para la interfaz, y cada uno necesita además un
-    // permiso concedido en `capabilities/`. Escriben datos solo `import_apply` (el plan guardado en
-    // Rust, ver `kero-wizard`) y `profile_create`/`profile_update` (validados en `kero-profiles`),
-    // siempre en `state.json` de Next. Elegir carpeta en Jugar guarda además su ruta en las
-    // preferencias de la app (`kero-prefs`), fuera de los datos. Jugar (`play_start`) descarga
-    // Minecraft y Java de Mojang en `minecraft/` e `instances/<id>/` de la carpeta de datos.
+    // permiso concedido en `capabilities/`. Escriben datos `profile_create`/`profile_update`,
+    // `account_set_offline_name` y Jugar, siempre sobre `Data/perfiles.json` y `Data/config.json`
+    // de la carpeta `.TecniLauncher` (validados en `kero-profiles`, guardado de `kero-legacy`).
+    // Elegir carpeta en Jugar guarda su ruta en las preferencias de la app (`kero-prefs`). Jugar
+    // (`play_start`) descarga Minecraft y Java de Mojang en `Global/`.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "startup_library",
@@ -12,16 +12,55 @@ fn main() {
             "reload_library",
             "profile_create",
             "profile_update",
-            "import_reset",
-            "import_cancel",
-            "import_choose_source",
-            "import_choose_dest",
-            "import_prepare",
-            "import_apply",
-            "import_open_in_play",
             "play_start",
             "play_cancel",
             "play_status",
+            "account_set_offline_name",
+            "catalog_minecraft_versions",
+            "catalog_loader_versions",
+            "open_profile_folder",
+            "account_status",
+            "account_use",
+            "account_logout",
+            "account_login_tecnistudio",
+            "account_microsoft_start",
+            "account_microsoft_wait",
+            "account_microsoft_cancel",
+            "client_list",
+            "client_set_ram",
+            "client_set_pvp",
+            "client_play",
+            "addons_search",
+            "addons_install",
+            "addons_installed",
+            "addons_versions",
+            "onboarding_get",
+            "onboarding_done",
+            "update_check",
+            "update_install",
+            "addons_updates",
+            "addons_apply_updates",
+            "profile_delete",
+            "share_create",
+            "share_import",
+            "addons_set_enabled",
+            "addons_remove",
+            "addons_sources",
+            "modpacks_search",
+            "modpacks_versions",
+            "modpacks_install",
+            "modpacks_status",
+            "modpacks_cancel",
+            "options_get",
+            "options_set",
+            "options_cache_size",
+            "options_clear_cache",
+            "window_game_started",
+            "console_read",
+            "stats_status",
+            "stats_set",
+            "skin_info",
+            "open_link",
         ]),
     ))
     .expect("error al preparar la compilación de Tauri");

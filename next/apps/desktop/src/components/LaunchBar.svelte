@@ -1,50 +1,69 @@
 <script lang="ts">
-  // Barra de Jugar: nombre offline, JUGAR, avance de la descarga, cancelar y errores.
+  import { t } from "../lib/i18n";
+  // Barra de Jugar: nombre offline guardado, JUGAR, avance de la descarga, cancelar y errores.
   // El estado vive en Rust (`play_status`) y se consulta cada poco mientras hay algo en marcha:
-  // la app no concede permisos de eventos.
+  // la app no concede permisos de eventos. Al abrirse la ventana del juego y al cerrarse,
+  // Jugar vuelve a leer la carpeta (último jugado y tiempo de juego).
   import { onDestroy, onMount } from "svelte";
-  import { playCancel, playStart, playStatus } from "../lib/api";
+  import { playCancel, playStart, playStatus, windowGameStarted } from "../lib/api";
   import {
     errorView,
-    initialPlayerName,
+    gameOpened,
     isBusy,
+    needsReload,
     playDisabledReason,
-    playerNameError,
     progressFraction,
     statusProfile,
     statusView,
     toPlayError,
+    usableName,
     type StatusView,
   } from "../lib/play";
-  import type { LibraryProfile, PlayStatus } from "../lib/types";
+  import type { LibraryProfile, LibraryView, PlayStatus } from "../lib/types";
+  import { accounts, activeAccount, loadAccounts } from "../lib/accounts.svelte";
   import Icon from "./Icon.svelte";
+  import OfflineName from "./OfflineName.svelte";
 
-  let { profile, savedName }: { profile: LibraryProfile; savedName: string | null } = $props();
+  let {
+    profile,
+    library,
+    onLibrary,
+    onReload,
+  }: {
+    profile: LibraryProfile;
+    library: LibraryView;
+    /** La carpeta releída tras guardar el nombre. */
+    onLibrary: (view: LibraryView) => void;
+    /** Volver a leer la carpeta (último jugado y tiempo cambiaron). */
+    onReload: () => void;
+  } = $props();
 
   let status = $state<PlayStatus>({ state: "idle" });
-  let name = $state("");
   let startError = $state<StatusView | null>(null);
   let sending = $state(false);
-  let nameTouched = $state(false);
   let timer: ReturnType<typeof setInterval> | null = null;
 
+  const name = $derived(usableName(library.offlineName));
   const blocked = $derived(profile.playBlock);
   const mine = $derived(statusProfile(status) === profile.id);
   const preparing = $derived(status.state === "preparing" && mine);
   const running = $derived(status.state === "running" && mine);
-  const reason = $derived(playDisabledReason(profile, status, name));
-  const nameError = $derived(nameTouched ? playerNameError(name) : null);
+  const account = $derived(activeAccount(accounts.view));
+  const reason = $derived(playDisabledReason(profile, status, library.offlineName, !!account));
   const shown = $derived(startError ?? statusView(status, profile.id));
   const fraction = $derived(
     status.state === "preparing" && mine ? progressFraction(status.progress) : null,
   );
 
   async function refresh() {
+    const before = status;
     try {
       status = await playStatus();
     } catch {
       // Se reintenta en el siguiente ciclo.
     }
+    if (needsReload(before, status)) onReload();
+    if (gameOpened(before, status)) void windowGameStarted().catch(() => {});
     if (!isBusy(status)) stopPolling();
   }
 
@@ -58,15 +77,11 @@
   }
 
   onMount(async () => {
+    if (!accounts.view) void loadAccounts();
     await refresh();
     if (isBusy(status)) startPolling();
   });
   onDestroy(stopPolling);
-
-  // Propone el nombre guardado en Next (al abrir otra carpeta, el de esa carpeta).
-  $effect(() => {
-    name = initialPlayerName(savedName);
-  });
 
   // Al cambiar de perfil se olvida el error del intento anterior.
   $effect(() => {
@@ -75,12 +90,11 @@
   });
 
   async function play() {
-    nameTouched = true;
     if (reason || sending || preparing || running) return;
     sending = true;
     startError = null;
     try {
-      status = await playStart(profile.id, name.trim());
+      status = await playStart(profile.id);
       startPolling();
     } catch (e) {
       startError = errorView(toPlayError(e));
@@ -101,29 +115,27 @@
 <div class="card launch" aria-busy={preparing}>
   <div class="state">
     {#if blocked}
-      <div class="t">No se puede jugar este perfil desde Next todavía</div>
+      <div class="t">{t("Este perfil no se puede jugar")}</div>
       <p class="s">{blocked.message}</p>
-    {:else}
+    {:else if account}
       <div class="account">
-        <label for="offline-name">Nombre offline</label>
-        <input
-          id="offline-name"
-          bind:value={name}
-          oninput={() => (nameTouched = true)}
-          maxlength="16"
-          autocomplete="off"
-          spellcheck="false"
-          disabled={preparing || running}
-          aria-invalid={nameError ? "true" : undefined}
-          aria-describedby="offline-note{nameError ? ' offline-err' : ''}"
-        />
-        <span class="badge neutral">Sin cuenta · modo offline</span>
+        <span class="who">{t("Jugarás como")} <b>{account.name}</b></span>
+        <span class="badge accent">{account.label}</span>
+        <span class="s">{t("Cámbiala en Ajustes › Cuenta.")}</span>
       </div>
-      {#if nameError}<p id="offline-err" class="ferr">{nameError}</p>{/if}
+    {:else if name}
+      <div class="account">
+        <span class="who">{t("Jugarás como")} <b>{name}</b></span>
+        <span class="badge neutral">{t("Sin cuenta · modo offline")}</span>
+        <span class="s">{t("Cámbialo en Ajustes › Cuenta.")}</span>
+      </div>
       <p id="offline-note" class="s">
-        No es una cuenta de Minecraft oficial: sirve para un solo jugador y servidores en modo offline.
-        Los servidores que exigen cuenta oficial no te dejarán entrar. Tu identidad (UUID) es la
-        misma que en el launcher anterior con este nombre. El nombre no se guarda.
+        {t("No es una cuenta Microsoft: sirve para un solo jugador y servidores en modo offline; los que exigen cuenta oficial no te dejarán entrar.")}
+      </p>
+    {:else}
+      <OfflineName {library} onSaved={onLibrary} idPrefix="bar" compact />
+      <p id="offline-note" class="s">
+        {t("Modo offline: no es una cuenta Microsoft. Con el mismo nombre tienes la misma identidad (UUID) que en el launcher anterior.")}
       </p>
     {/if}
 
@@ -133,9 +145,9 @@
         {#if shown.detail}<p class="sd">{shown.detail}</p>{/if}
         {#if preparing}
           {#if fraction === null}
-            <progress aria-label="Preparando Minecraft"></progress>
+            <progress aria-label={t("Preparando Minecraft")}></progress>
           {:else}
-            <progress aria-label="Preparando Minecraft" value={fraction} max="1"></progress>
+            <progress aria-label={t("Preparando Minecraft")} value={fraction} max="1"></progress>
           {/if}
         {/if}
         {#if shown.steps.length}
@@ -145,39 +157,30 @@
         {/if}
         {#if shown.lines.length}
           <details>
-            <summary>Últimas líneas del juego</summary>
+            <summary>{t("Últimas líneas del juego")}</summary>
             <pre>{shown.lines.join("\n")}</pre>
           </details>
         {/if}
       </div>
     {/if}
 
-    <p id="later-note" class="s">
-      Por ahora solo se juega Vanilla con perfiles creados en Next. Los perfiles importados y los de
-      Fabric, Forge, NeoForge o Quilt se siguen jugando desde el launcher actual. Abrir carpetas y
-      eliminar llegarán en fases posteriores.
-    </p>
-    <p id="code-note" class="s">
-      «Usar código» y «Compartir» (códigos de instancia) están planificados. Son distintos de
-      «Importar desde TecniLauncher», que trae perfiles de este equipo.
-    </p>
   </div>
 
   <div class="actions">
     {#if preparing}
       <button class="cancel" onclick={cancel} disabled={status.state === "preparing" && status.cancelling}>
-        Cancelar
+        {t("Cancelar")}
       </button>
     {/if}
     <button
       class="play-btn"
       onclick={play}
       aria-disabled={reason || sending || preparing || running ? "true" : undefined}
-      aria-describedby={blocked ? "later-note" : "offline-note"}
-      title={reason ?? (running ? "Minecraft ya está abierto" : "Descarga lo que falte y abre Minecraft")}
+      aria-describedby={blocked ? undefined : "offline-note"}
+      title={reason ?? (running ? t("Minecraft ya está abierto") : t("Descarga lo que falte y abre Minecraft"))}
     >
       <Icon name="play" size={18} />
-      {#if preparing}PREPARANDO…{:else if running}EN JUEGO{:else}JUGAR{/if}
+      {#if preparing}{t("PREPARANDO…")}{:else if running}{t("EN JUEGO")}{:else}{t("JUGAR")}{/if}
     </button>
   </div>
 </div>
@@ -216,34 +219,8 @@
     flex-wrap: wrap;
   }
 
-  label {
-    font-weight: 600;
+  .who {
     font-size: 13px;
-  }
-
-  input {
-    font: inherit;
-    color: var(--text);
-    height: 34px;
-    width: 170px;
-    padding: 0 10px;
-    border-radius: 9px;
-    border: 1px solid var(--border-strong);
-    background: var(--bg-card);
-  }
-
-  input[aria-invalid="true"] {
-    border-color: var(--danger);
-  }
-
-  input:disabled {
-    opacity: 0.55;
-  }
-
-  .ferr {
-    color: var(--danger);
-    font-size: 12px;
-    margin: 0;
   }
 
   .status {

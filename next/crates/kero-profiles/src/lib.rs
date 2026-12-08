@@ -1,32 +1,30 @@
-//! Crear y editar perfiles en el almacén de KeroLauncher Next.
+//! Crear y editar perfiles sobre los datos del launcher WPF (D3 revisada): `Data/perfiles.json`
+//! y `Data/config.json` de `.TecniLauncher`, con su mismo formato (`kero_legacy::store`).
 //!
 //! Reglas:
 //! - Todo se valida aquí, en Rust, antes de escribir: nombre, versión, loader, memoria, icono y
 //!   conflictos con los demás perfiles. La interfaz solo muestra los errores.
-//! - Se guarda con `kero-storage` (bloqueo, copia en `backups/`, temporal y renombrado) y se
-//!   comprueba releyendo `state.json`.
-//! - Se parte de la revisión que vio el usuario: si `state.json` cambió entretanto (otra ventana,
-//!   el asistente…), no se sobrescribe y se pide volver a leer.
-//! - Solo se escribe `state.json` de la carpeta de datos de Next. No se crean, mueven ni tocan
-//!   carpetas de juego, mundos ni mods, y nunca se escribe en el launcher WPF.
-//! - Editar un perfil importado conserva su `origin` (identidad e huella del WPF): volver a
-//!   ejecutar el asistente lo ve como «ya importado» y no pisa las ediciones.
-//! - En perfiles importados no se cambian versión ni loader: su carpeta de juego ya tiene mundos
-//!   y mods de esa versión (el WPF tampoco lo permitía).
+//! - Se guarda con bloqueo (`Data/kero-store.lock`), temporal y reemplazo con `.bak` (como el
+//!   WPF), y se comprueba releyendo.
+//! - Se parte de la revisión (huella de los archivos) que vio el usuario: si cambiaron entretanto,
+//!   no se sobrescribe y se pide volver a leer.
+//! - Perfil nuevo: carpeta `Instances/<Nombre>` (se crea, como en el WPF). Renombrar mueve esa
+//!   carpeta, como el WPF; nunca se mezcla con una carpeta que ya exista.
+//! - En un perfil existente no se cambian versión ni loader: su carpeta ya tiene mundos y mods de
+//!   esa versión (el WPF tampoco lo permitía).
+//! - Nunca se borran perfiles ni carpetas.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use kero_legacy::store::{commit_wpf, instance_dir, load_wpf, WpfStore, DATA_DIR};
 use kero_storage::{
-    commit, load, validate_destination, CommitOptions, FailPoint, LoadedStore, StoreError,
-    StoreFile, StoreLock, StoredGameDir, StoredIcon, StoredLoader, StoredProfile,
+    StoreError, StoreFile, StoreLock, StoredGameDir, StoredIcon, StoredLoader, StoredProfile,
 };
 use kero_view::{library_view, LibraryView};
 use serde::{Deserialize, Serialize};
 
-/// Carpeta, dentro de la carpeta de datos, donde irán las partidas de los perfiles creados en Next.
-/// Crear el perfil no la crea: se crea al jugar por primera vez (`kero-play`).
-pub const INSTANCES_DIR: &str = "instances";
+pub use kero_legacy::store::INSTANCES_DIR;
 /// Largo máximo del nombre (el mismo que admite el código de compartir del WPF).
 pub const MAX_NAME_CHARS: usize = 48;
 /// Memoria admitida, en MB.
@@ -35,8 +33,7 @@ pub const MAX_MEMORY_MB: u32 = 65_536;
 /// Iconos incluidos (`icon1` … `icon10`).
 pub const BUILTIN_ICONS: u8 = 10;
 
-/// Caracteres que el WPF no admitía en el nombre (era el nombre de la carpeta). Se mantienen
-/// para que un perfil de Next se pueda compartir y exportar sin cambiar su nombre.
+/// Caracteres que el WPF no admitía en el nombre: es el nombre de la carpeta `Instances/<Nombre>`.
 const FORBIDDEN_NAME_CHARS: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +72,7 @@ pub struct GameInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum IconInput {
-    /// Conservar el actual (p. ej. un icono remoto importado). En la creación equivale a `Default`.
+    /// Conservar el actual (p. ej. un icono remoto de Modrinth). En la creación equivale a `Default`.
     Keep,
     Default,
     Builtin {
@@ -88,7 +85,7 @@ pub enum IconInput {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileInput {
     pub name: String,
-    /// Obligatorio al crear. Al editar, `None` = no cambiar (y obligatorio en perfiles importados).
+    /// Obligatorio al crear. Al editar, `None` = no cambiar (obligatorio: versión y loader no se cambian).
     pub game: Option<GameInput>,
     /// `None` = la memoria por defecto del launcher.
     pub memory_mb: Option<u32>,
@@ -104,6 +101,8 @@ pub enum Field {
     LoaderVersion,
     MemoryMb,
     Icon,
+    /// Nombre de jugador offline (Ajustes › Cuenta).
+    OfflineName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -122,11 +121,11 @@ pub enum ProfileErrorCode {
     Invalid,
     /// Otro perfil ya usa ese nombre.
     NameInUse,
-    /// En un perfil importado no se cambian versión ni loader.
+    /// En un perfil existente no se cambian versión ni loader (como en el WPF).
     GameLocked,
     /// El perfil ya no existe.
     NotFound,
-    /// `state.json` cambió desde que se abrió el formulario.
+    /// `perfiles.json` o `config.json` cambiaron desde que se abrió el formulario.
     Changed,
     /// Otra operación está guardando en la carpeta.
     Locked,
@@ -134,7 +133,7 @@ pub enum ProfileErrorCode {
     StoreCorrupt,
     StoreNewerSchema,
     StoreUnexpectedLink,
-    /// No se pudo guardar; `state.json` sigue como estaba.
+    /// No se pudo guardar; los archivos siguen como estaban.
     WriteFailed,
     /// Se guardó, pero al releer no coincide.
     WriteUnverified,
@@ -191,17 +190,17 @@ fn recovery_for(code: ProfileErrorCode) -> Vec<String> {
         ]),
         ProfileErrorCode::Locked => s(&[
             "No se ha guardado nada.",
-            "Cierra otras ventanas de KeroLauncher Next y cualquier importación en marcha.",
+            "Cierra otras ventanas de KeroLauncher Next.",
             "Si no hay ninguna, comprueba si kero-store.lock está abandonado antes de borrarlo \
              (next/docs/storage-and-import.md, «¿Bloqueo activo o abandonado?»).",
         ]),
         ProfileErrorCode::WriteFailed => s(&[
-            "state.json no ha cambiado; tus perfiles siguen como estaban.",
+            "perfiles.json y config.json no han cambiado; tus perfiles siguen como estaban.",
             "Comprueba el espacio libre y los permisos de la carpeta y vuelve a guardar.",
         ]),
         ProfileErrorCode::WriteUnverified => s(&[
             "Pulsa «Volver a leer» en Jugar para ver qué quedó guardado.",
-            "Si algo no cuadra, la copia anterior está en backups/.",
+            "Si algo no cuadra, la copia anterior está en Data/perfiles.json.bak y Data/config.json.bak.",
         ]),
         ProfileErrorCode::StoreCorrupt
         | ProfileErrorCode::StoreNewerSchema
@@ -224,7 +223,7 @@ fn store_error(e: StoreError, writing: bool) -> ProfileError {
     };
     let message = match code {
         ProfileErrorCode::Changed => {
-            "los datos de Next cambiaron desde que abriste el formulario".to_owned()
+            "perfiles.json o config.json cambiaron desde que abriste el formulario".to_owned()
         }
         _ => e.to_string(),
     };
@@ -245,11 +244,9 @@ pub struct SaveResult {
     pub library: LibraryView,
 }
 
-/// Opciones de prueba (fallos inyectados).
+/// Opciones de guardado (sin opciones por ahora; se mantiene para no cambiar las llamadas).
 #[derive(Debug, Clone, Default)]
-pub struct SaveOptions {
-    pub fail_at: Option<FailPoint>,
-}
+pub struct SaveOptions {}
 
 // ------------------------------------------------------------------------------- validación
 
@@ -258,6 +255,16 @@ struct Valid {
     game: Option<(String, StoredLoader, Option<String>)>,
     memory_mb: Option<u32>,
     icon: Option<StoredIcon>,
+}
+
+/// Nombres que Windows no deja usar como carpeta (`CON`, `NUL`, `COM1`…), con o sin extensión.
+fn is_reserved_windows_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
 }
 
 fn version_ok(v: &str) -> bool {
@@ -294,11 +301,15 @@ fn validate(
             Field::Name,
             "El nombre no puede tener \\ / : * ? \" < > | ni caracteres de control.",
         );
-    } else if name == "." || name == ".." {
-        bad(Field::Name, "Ese nombre no es válido.");
+    } else if name.ends_with('.') || is_reserved_windows_name(&name) {
+        bad(
+            Field::Name,
+            "Ese nombre no sirve como nombre de carpeta en Windows.",
+        );
     }
 
-    let imported = editing.is_some_and(|p| p.origin.is_some());
+    // Todos los perfiles existentes tienen ya su carpeta de juego.
+    let imported = editing.is_some();
     let game = match (&input.game, editing) {
         (None, None) => {
             bad(Field::MinecraftVersion, "Elige la versión de Minecraft.");
@@ -309,8 +320,8 @@ fn validate(
             return Err(ProfileError::field(
                 ProfileErrorCode::GameLocked,
                 Field::MinecraftVersion,
-                "En los perfiles traídos del launcher anterior no se cambian la versión ni el \
-                 loader: su carpeta de juego ya tiene mundos y mods de esa versión.",
+                "En un perfil que ya existe no se cambian la versión ni el loader: su carpeta de \
+                 juego ya tiene mundos y mods de esa versión.",
             ));
         }
         (Some(g), _) => {
@@ -343,7 +354,7 @@ fn validate(
         }
     };
 
-    // Un valor importado fuera de rango se puede conservar tal cual; uno nuevo, no.
+    // Un valor del WPF fuera de rango se puede conservar tal cual; uno nuevo, no.
     let kept = editing.is_some_and(|p| p.memory_mb == input.memory_mb);
     if let Some(mb) = input.memory_mb {
         if !kept && !(MIN_MEMORY_MB..=MAX_MEMORY_MB).contains(&mb) {
@@ -353,7 +364,8 @@ fn validate(
 
     let icon = match input.icon {
         IconInput::Keep if editing.is_some() => None,
-        IconInput::Keep | IconInput::Default => Some(StoredIcon::Default),
+        // El WPF guarda el icono por defecto como icon1: así se relee igual.
+        IconInput::Keep | IconInput::Default => Some(StoredIcon::Builtin(1)),
         IconInput::Builtin { index } if (1..=BUILTIN_ICONS).contains(&index) => {
             Some(StoredIcon::Builtin(index))
         }
@@ -377,7 +389,7 @@ fn validate(
         });
     }
 
-    // Mismo criterio que la importación (`NameInUse`): sin distinguir mayúsculas.
+    // Sin distinguir mayúsculas, como las carpetas de Windows.
     let lower = name.to_lowercase();
     if let Some(other) = state
         .profiles
@@ -406,7 +418,7 @@ pub fn check(
     editing_id: Option<&str>,
     input: &ProfileInput,
 ) -> Result<(), ProfileError> {
-    let base = load(dest).map_err(|e| store_error(e, false))?;
+    let base = load_wpf(dest).map_err(|e| store_error(e, false))?;
     let editing = match editing_id {
         Some(id) => Some(find(&base.state, id)?),
         None => None,
@@ -425,105 +437,107 @@ fn find<'a>(state: &'a StoreFile, id: &str) -> Result<&'a StoredProfile, Profile
 
 // ------------------------------------------------------------------------------- guardado
 
-/// ID nuevo: UUID v4 aleatorio. Nunca se deriva del nombre.
-fn new_id(state: &StoreFile) -> Result<String, ProfileError> {
-    for _ in 0..8 {
-        let mut b = [0u8; 16];
-        getrandom::getrandom(&mut b).map_err(|e| {
-            ProfileError::new(ProfileErrorCode::Io, format!("no se pudo crear un ID: {e}"))
-        })?;
-        b[6] = (b[6] & 0x0f) | 0x40;
-        b[8] = (b[8] & 0x3f) | 0x80;
-        let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-        let id = format!(
-            "{}-{}-{}-{}-{}",
-            &h[0..8],
-            &h[8..12],
-            &h[12..16],
-            &h[16..20],
-            &h[20..32]
-        );
-        if !state.profiles.iter().any(|p| p.id == id) {
-            return Ok(id);
-        }
-    }
-    Err(ProfileError::new(
-        ProfileErrorCode::Io,
-        "no se pudo crear un ID único",
-    ))
-}
-
 /// Bloquea, comprueba la revisión y guarda `change` aplicado al estado. Después relee y verifica.
+/// `dest` es la carpeta `.TecniLauncher`.
 fn save(
     dest: &Path,
     base_revision: u64,
-    opts: &SaveOptions,
-    change: impl FnOnce(&LoadedStore, &Path) -> Result<Option<(StoreFile, String)>, ProfileError>,
+    _opts: &SaveOptions,
+    change: impl FnOnce(&WpfStore, &Path) -> Result<Option<(StoreFile, String)>, ProfileError>,
 ) -> Result<SaveResult, ProfileError> {
-    // Mismas protecciones que un destino de importación: la carpeta de datos no puede estar dentro
-    // de una carpeta de juego (ni contenerla).
-    let first = load(dest).map_err(|e| store_error(e, false))?;
-    let forbidden: Vec<PathBuf> = first
-        .state
-        .profiles
-        .iter()
-        .map(StoredProfile::game_dir_path)
-        .filter(|p| p.is_absolute())
-        .collect();
-    let dest = validate_destination(dest, &forbidden).map_err(|e| store_error(e, false))?;
     if !dest.is_dir() {
         return Err(ProfileError::new(
             ProfileErrorCode::ForbiddenDestination,
             format!("{} no es una carpeta", dest.display()),
         ));
     }
-
-    let lock = StoreLock::acquire(&dest).map_err(|e| store_error(e, false))?;
-    let base = load(&dest).map_err(|e| store_error(e, false))?;
+    let data = dest.join(DATA_DIR);
+    std::fs::create_dir_all(&data).map_err(|e| {
+        ProfileError::new(
+            ProfileErrorCode::WriteFailed,
+            format!("no se pudo crear {}: {e}", data.display()),
+        )
+    })?;
+    let lock = StoreLock::acquire(&data).map_err(|e| store_error(e, false))?;
+    let base = load_wpf(dest).map_err(|e| store_error(e, false))?;
     if base.state.revision != base_revision {
         return Err(store_error(StoreError::Changed, false));
     }
-    let Some((state, profile_id)) = change(&base, &dest)? else {
-        // Nada que cambiar: no se escribe (ni copia, ni revisión nueva).
-        let id = String::new();
+    let Some((state, profile_id)) = change(&base, dest)? else {
+        // Nada que cambiar: no se escribe.
         drop(lock);
         return Ok(SaveResult {
-            profile_id: id,
+            profile_id: String::new(),
             written: false,
             revision: base.state.revision,
             backup: None,
-            library: library_view(&dest).map_err(view_error)?,
+            library: library_view(dest).map_err(view_error)?,
         });
     };
-    let report = commit(
-        &lock,
-        &base,
-        &state,
-        &CommitOptions {
-            fail_at: opts.fail_at,
-        },
-    )
-    .map_err(|e| store_error(e, true))?;
+    let revision = commit_wpf(&base, &state).map_err(|e| store_error(e, true))?;
     drop(lock);
 
     // Solo se informa éxito si al releer está lo que se quería guardar.
-    let saved = load(&dest).map_err(|e| {
+    let saved = load_wpf(dest).map_err(|e| {
         ProfileError::new(ProfileErrorCode::WriteUnverified, format!("al releer: {e}"))
     })?;
-    let expected = state.profiles.iter().find(|p| p.id == profile_id);
-    let found = saved.state.profiles.iter().find(|p| p.id == profile_id);
-    if saved.state.revision != report.revision || expected != found {
+    let same = |a: &StoreFile, b: &StoreFile| {
+        a.profiles.len() == b.profiles.len()
+            && a.profiles.iter().zip(&b.profiles).all(|(x, y)| {
+                x.name == y.name
+                    && x.minecraft_version == y.minecraft_version
+                    && x.loader_version == y.loader_version
+                    && x.icon == y.icon
+                    && x.seconds_played == y.seconds_played
+            })
+            && a.settings.as_ref().map(|s| &s.offline_name)
+                == b.settings.as_ref().map(|s| &s.offline_name)
+    };
+    if saved.state.revision != revision || !same(&saved.state, &state) {
         return Err(ProfileError::new(
             ProfileErrorCode::WriteUnverified,
-            "state.json no contiene lo que se acaba de guardar",
+            "perfiles.json no contiene lo que se acaba de guardar",
         ));
     }
+    let backup = dest.join(DATA_DIR).join("perfiles.json.bak");
     Ok(SaveResult {
         profile_id,
         written: true,
-        revision: report.revision,
-        backup: report.backup.map(|p| p.display().to_string()),
-        library: library_view(&dest).map_err(view_error)?,
+        revision,
+        backup: backup.exists().then(|| backup.display().to_string()),
+        library: library_view(dest).map_err(view_error)?,
+    })
+}
+
+/// Guarda el nombre de jugador offline en los ajustes de Next (Ajustes › Cuenta).
+///
+/// - Mismas reglas que Minecraft: 3–16 letras sin acentos, números o `_`.
+/// - Se guarda en `UltimoNombreOffline` de `config.json`, como el WPF. El resto se conserva.
+/// - El UUID offline se deriva del nombre con el mismo algoritmo que el WPF.
+pub fn set_offline_name(
+    dest: &Path,
+    base_revision: u64,
+    name: &str,
+    opts: &SaveOptions,
+) -> Result<SaveResult, ProfileError> {
+    let Some(name) = kero_core::valid_offline_name(name).map(str::to_owned) else {
+        return Err(ProfileError::field(
+            ProfileErrorCode::Invalid,
+            Field::OfflineName,
+            "De 3 a 16 caracteres: letras sin acentos, números o _.",
+        ));
+    };
+    save(dest, base_revision, opts, |base, _| {
+        let mut settings = base.state.settings.clone().unwrap_or_else(|| {
+            kero_storage::StoredSettings::from_settings(&kero_core::Settings::default(), None)
+        });
+        if base.state.settings.is_some() && settings.offline_name == name {
+            return Ok(None);
+        }
+        settings.offline_name = name.clone();
+        let mut state = base.state.clone();
+        state.settings = Some(settings);
+        Ok(Some((state, String::new())))
     })
 }
 
@@ -531,10 +545,9 @@ fn view_error(e: kero_view::ViewError) -> ProfileError {
     ProfileError::new(ProfileErrorCode::WriteUnverified, e.message)
 }
 
-/// Crea un perfil en la carpeta de datos `dest`, partiendo de la revisión `base_revision`.
-///
-/// La carpeta de juego será `dest/instances/<id>`, propia de Next; **no se crea ahora** (se
-/// creará al instalar). El nombre no forma parte de la ruta: renombrar no mueve nada.
+/// Crea un perfil en `dest` (`.TecniLauncher`), partiendo de la revisión `base_revision`. Su ID
+/// es su nombre y su carpeta `Instances/<Nombre>`, que se crea (como en el WPF). Si esa carpeta
+/// ya existe, no se reutiliza: podría ser de otro perfil o tener datos.
 pub fn create_profile(
     dest: &Path,
     base_revision: u64,
@@ -545,8 +558,17 @@ pub fn create_profile(
         let v = validate(input, &base.state, None)?;
         let (minecraft_version, loader, loader_version) =
             v.game.expect("validate exige versión al crear");
-        let id = new_id(&base.state)?;
-        let game_dir = dest.join(INSTANCES_DIR).join(&id);
+        let game_dir = instance_dir(dest, &v.name);
+        if game_dir.exists() {
+            return Err(ProfileError::field(
+                ProfileErrorCode::NameInUse,
+                Field::Name,
+                format!(
+                    "Ya existe la carpeta {}. Elige otro nombre.",
+                    game_dir.display()
+                ),
+            ));
+        }
         let path = game_dir.to_str().ok_or_else(|| {
             ProfileError::new(
                 ProfileErrorCode::ForbiddenDestination,
@@ -554,10 +576,9 @@ pub fn create_profile(
             )
         })?;
         let mut state = base.state.clone();
-        state.revision += 1;
         state.profiles.push(StoredProfile {
-            id: id.clone(),
-            name: v.name,
+            id: v.name.clone(),
+            name: v.name.clone(),
             minecraft_version,
             loader,
             loader_version,
@@ -571,13 +592,13 @@ pub fn create_profile(
             icon: v.icon.unwrap_or(StoredIcon::Default),
             origin: None,
         });
-        Ok(Some((state, id)))
+        Ok(Some((state, v.name)))
     })
 }
 
-/// Edita el perfil `id`. Solo cambia nombre, memoria e icono (y versión y loader en perfiles
-/// creados en Next). Conserva ID, carpeta de juego, tiempo jugado, modo rendimiento y `origin`.
-/// Si no cambia nada, no escribe.
+/// Edita el perfil `id` (su nombre actual). Solo cambia nombre, memoria e icono. Renombrar mueve
+/// la carpeta `…/<Nombre>` como el WPF; el ID devuelto es el nombre nuevo. Si no cambia nada, no
+/// escribe.
 pub fn update_profile(
     dest: &Path,
     base_revision: u64,
@@ -604,17 +625,50 @@ pub fn update_profile(
             unchanged = true;
             return Ok(None);
         }
+        let new_id = edited.name.clone();
         let mut state = base.state.clone();
-        state.revision += 1;
         for p in &mut state.profiles {
             if p.id == edited.id {
                 *p = edited.clone();
             }
         }
-        Ok(Some((state, id.to_owned())))
+        Ok(Some((state, new_id)))
     })?;
     if unchanged {
         result.profile_id = id.to_owned();
     }
     Ok(result)
+}
+
+/// Borra el perfil `id`, como el WPF: lo quita de `perfiles.json` y, solo si su carpeta está
+/// dentro de `Instances`, la borra también. Una carpeta de fuera (externa) no se toca.
+/// Devuelve en `profile_id` un aviso si la carpeta no se borró.
+pub fn delete_profile(
+    dest: &Path,
+    base_revision: u64,
+    id: &str,
+    opts: &SaveOptions,
+) -> Result<SaveResult, ProfileError> {
+    let mut folder: Option<PathBuf> = None;
+    let mut r = save(dest, base_revision, opts, |base, dest| {
+        let current = find(&base.state, id)?;
+        let game_dir = PathBuf::from(&current.game_dir.path);
+        let instances = dest.join("Instances");
+        let inside = match (game_dir.canonicalize(), instances.canonicalize()) {
+            (Ok(g), Ok(i)) => g.starts_with(&i) && g != i,
+            _ => false,
+        };
+        if inside && !current.game_dir.external {
+            folder = Some(game_dir);
+        }
+        let mut state = base.state.clone();
+        state.profiles.retain(|p| p.id != id);
+        Ok(Some((state, String::new())))
+    })?;
+    if let Some(f) = folder {
+        if f.exists() && std::fs::remove_dir_all(&f).is_err() {
+            r.profile_id = format!("No se pudo borrar la carpeta {}", f.display());
+        }
+    }
+    Ok(r)
 }

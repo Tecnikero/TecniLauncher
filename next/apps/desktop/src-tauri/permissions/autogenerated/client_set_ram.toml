@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-client-set-ram"
+description = "Enables the client_set_ram command without any pre-configured scope."
+commands.allow = ["client_set_ram"]
+
+[[permission]]
+identifier = "deny-client-set-ram"
+description = "Denies the client_set_ram command without any pre-configured scope."
+commands.deny = ["client_set_ram"]

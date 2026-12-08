@@ -1,0 +1,11 @@
+[package]
+name = "kero-discord"
+description = "Discord Rich Presence («Jugando a…») por el canal local de Discord (IPC), sin dependencias nativas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true

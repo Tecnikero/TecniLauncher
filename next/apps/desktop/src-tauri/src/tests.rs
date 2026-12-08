@@ -1,9 +1,8 @@
 //! Pruebas de los comandos Tauri con el runtime simulado (sin ventana ni webview real).
 //!
 //! Usan la configuración y los permisos reales de la app (`context()`), una ventana
-//! «main» simulada y solo carpetas temporales con datos falsos. Los diálogos de carpetas no se
-//! pueden abrir aquí: las pruebas eligen origen y destino directamente en la sesión, igual que
-//! haría el diálogo nativo.
+//! «main» simulada y solo carpetas temporales con datos falsos. El diálogo de carpetas no se
+//! puede abrir aquí: las pruebas eligen la carpeta directamente, igual que haría el diálogo.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +14,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use super::{builder, context, Library, Prefs, Wizard};
+use super::{builder, context, open_library, remember, Library, Prefs};
 
 struct TempDir(PathBuf);
 
@@ -62,6 +61,12 @@ fn app() -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
 fn app_with_prefs(prefs: Option<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = builder(mock_builder())
         .manage(Prefs(prefs))
+        // Nunca la carpeta real del usuario.
+        .manage(crate::DefaultFolder(None))
+        .manage(crate::accounts::Accounts::memory(
+            Box::new(FakeAuth),
+            Some("clave-de-prueba"),
+        ))
         .build(context())
         .expect("no se pudo crear la app simulada");
     let window = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -92,172 +97,43 @@ fn invoke(window: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result
     .map(|b| b.deserialize::<Value>().unwrap())
 }
 
-/// Origen con el fixture `normal` y destino vacío, elegidos en la sesión.
-fn choose(app: &App<MockRuntime>, tmp: &TempDir) -> (PathBuf, PathBuf) {
-    let src = tmp.join("legacy");
+/// Copia de `.TecniLauncher` con el fixture `normal` (datos falsos).
+fn tecni(tmp: &TempDir, name: &str) -> PathBuf {
+    let root = tmp.join(name);
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../crates/kero-legacy/tests/fixtures/normal"),
-        &src,
+        &root,
     );
-    let dest = tmp.join("next");
-    fs::create_dir_all(&dest).unwrap();
-    let wizard = app.state::<Wizard>();
-    let mut w = wizard.0.lock().unwrap();
-    w.set_source(&src).unwrap();
-    w.set_dest(&dest).unwrap();
-    (src, dest)
+    root
 }
 
-fn ids(plan: &Value) -> Vec<Value> {
-    plan["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["id"].clone())
-        .collect()
-}
-
-#[test]
-fn prepare_without_folders_is_refused() {
-    let (_app, w) = app();
-    let err = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap_err();
-    assert_eq!(err["code"], "no_source");
-    assert!(err["recovery"].as_array().is_some());
-}
-
-#[test]
-fn full_flow_over_ipc_applies_once_and_opens_in_play() {
-    let tmp = TempDir::new("flow");
-    let (app, w) = app();
-    let (_src, dest) = choose(&app, &tmp);
-
-    // Preparar con todos sin seleccionar para conocer los ID, y después con la selección.
-    let preview = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": false }),
-    )
-    .unwrap();
-    let all = ids(&preview);
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": all[..2], "settings": true }),
-    )
-    .unwrap();
-    assert_eq!(plan["summary"]["create"], 2);
-    assert_eq!(plan["settings"]["status"], "apply");
-    assert!(!dest.join("state.json").exists(), "preparar no escribe");
-
-    // El token del primer plan ya no vale.
-    let err = invoke(&w, "import_apply", json!({ "token": preview["token"] })).unwrap_err();
-    assert_eq!(err["code"], "plan_expired");
-
-    let token = plan["token"].clone();
-    let done = invoke(&w, "import_apply", json!({ "token": token })).unwrap();
-    assert_eq!(done["verified"], true);
-    assert_eq!(done["created"].as_array().unwrap().len(), 2);
-    assert_eq!(done["settingsApplied"], true);
-
-    // Doble envío: no se vuelve a escribir.
-    let before = fs::read(dest.join("state.json")).unwrap();
-    let err = invoke(&w, "import_apply", json!({ "token": token })).unwrap_err();
-    assert_eq!(err["code"], "plan_expired");
-    assert_eq!(fs::read(dest.join("state.json")).unwrap(), before);
-
-    // Jugar abre el destino importado.
-    let opened = invoke(&w, "import_open_in_play", json!({})).unwrap();
-    let lib = &opened["library"];
-    assert_eq!(lib["profiles"].as_array().unwrap().len(), 2);
-    // Sin carpeta de configuración no se recuerda, y se explica.
-    assert!(opened["rememberError"].is_string());
-    let again = invoke(&w, "reload_library", json!({})).unwrap();
-    assert_eq!(again["revision"], lib["revision"]);
-}
-
-#[test]
-fn cancel_and_reset_invalidate_the_token() {
-    let tmp = TempDir::new("cancel");
-    let (app, w) = app();
-    let (src, dest) = choose(&app, &tmp);
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap();
-    invoke(&w, "import_cancel", json!({})).unwrap();
-    let err = invoke(&w, "import_apply", json!({ "token": plan["token"] })).unwrap_err();
-    assert_eq!(err["code"], "plan_expired");
-
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap();
-    invoke(&w, "import_reset", json!({})).unwrap();
-    let err = invoke(&w, "import_apply", json!({ "token": plan["token"] })).unwrap_err();
-    assert_eq!(err["code"], "plan_expired");
-    assert!(!dest.join("state.json").exists());
-    assert!(src.join("Data").join("perfiles.json").exists());
-    // Sin importación guardada, Jugar no recibe nada.
-    assert_eq!(
-        invoke(&w, "import_open_in_play", json!({})).unwrap(),
-        Value::Null
-    );
-}
-
-#[test]
-fn locked_destination_reports_the_checked_state() {
-    let tmp = TempDir::new("locked");
-    let (app, w) = app();
-    let (_src, dest) = choose(&app, &tmp);
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap();
-    fs::write(
-        dest.join("kero-store.lock"),
-        "pid=1 host=otro created_unix_nanos=0",
-    )
-    .unwrap();
-    let err = invoke(&w, "import_apply", json!({ "token": plan["token"] })).unwrap_err();
-    assert_eq!(err["code"], "locked");
-    assert!(err["checkedState"]
-        .as_str()
-        .unwrap()
-        .contains("no se guardó nada"));
-    assert!(!dest.join("state.json").exists());
+/// Lo que hace `choose_library_folder` tras el diálogo: abre la carpeta y la recuerda.
+fn choose(app: &App<MockRuntime>, path: &Path) -> Result<Value, Value> {
+    *app.state::<Library>().0.lock().unwrap() = Some(path.to_path_buf());
+    let view = open_library(path).map_err(|e| serde_json::to_value(e).unwrap())?;
+    let remember_error = remember(&app.state::<Prefs>(), &view);
+    Ok(json!({ "library": view, "rememberError": remember_error }))
 }
 
 #[test]
 fn the_frontend_cannot_send_paths_or_call_removed_commands() {
     let tmp = TempDir::new("paths");
     let (app, w) = app();
-    let (_src, dest) = choose(&app, &tmp);
-    // Argumentos de ruta extra se ignoran: el destino es siempre el elegido con el diálogo.
-    let elsewhere = tmp.join("otra");
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true, "dest": elsewhere, "source": elsewhere }),
-    )
-    .unwrap();
-    assert_eq!(plan["destFolder"], dest.display().to_string());
-    // Los comandos de la vista previa anterior ya no existen.
+    let root = tecni(&tmp, "tecni");
+    choose(&app, &root).unwrap();
+    // Una ruta enviada desde la interfaz se ignora: se lee siempre la elegida.
+    let v = invoke(&w, "reload_library", json!({ "folder": tmp.join("otra") })).unwrap();
+    assert_eq!(v["folder"], root.display().to_string());
+    // Ni la vista previa anterior ni el antiguo asistente de importación existen ya.
     for cmd in [
         "choose_legacy_folder",
         "reload_legacy_preview",
         "apply_import",
+        "import_prepare",
+        "import_apply",
+        "import_choose_source",
+        "import_open_in_play",
     ] {
         assert!(invoke(&w, cmd, json!({})).is_err(), "{cmd}");
     }
@@ -269,13 +145,8 @@ fn only_the_main_window_has_the_permissions() {
     let other = WebviewWindowBuilder::new(&app, "otra", Default::default())
         .build()
         .unwrap();
-    for cmd in ["import_prepare", "import_apply", "reload_library"] {
-        let err = invoke(
-            &other,
-            cmd,
-            json!({ "profileIds": [], "settings": false, "token": "x" }),
-        )
-        .unwrap_err();
+    for cmd in ["reload_library", "profile_create", "play_start"] {
+        let err = invoke(&other, cmd, json!({})).unwrap_err();
         assert!(err.to_string().contains("not allowed"), "{cmd}: {err}");
     }
 }
@@ -284,25 +155,6 @@ fn only_the_main_window_has_the_permissions() {
 
 fn startup(w: &WebviewWindow<MockRuntime>) -> Value {
     invoke(w, "startup_library", json!({})).unwrap()
-}
-
-/// Importa el fixture en `dest` con el asistente y lo abre en Jugar (que lo recuerda).
-fn import_and_open(w: &WebviewWindow<MockRuntime>) -> Value {
-    let plan = invoke(
-        w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap();
-    let all = ids(&plan);
-    let plan = invoke(
-        w,
-        "import_prepare",
-        json!({ "profileIds": all, "settings": true }),
-    )
-    .unwrap();
-    invoke(w, "import_apply", json!({ "token": plan["token"] })).unwrap();
-    invoke(w, "import_open_in_play", json!({})).unwrap()
 }
 
 #[test]
@@ -326,19 +178,20 @@ fn the_chosen_folder_is_opened_again_after_a_restart() {
     let tmp = TempDir::new("restart");
     let prefs = tmp.join("config").join("preferences.json");
     let dest = {
-        let (app, w) = app_with_prefs(Some(prefs.clone()));
-        let (_src, dest) = choose(&app, &tmp);
-        let opened = import_and_open(&w);
+        let (app, _w) = app_with_prefs(Some(prefs.clone()));
+        let dest = tecni(&tmp, "tecni");
+        let opened = choose(&app, &dest).unwrap();
         assert_eq!(opened["rememberError"], Value::Null);
         dest
     };
-    // Solo se guarda la ruta, separada de state.json.
+    // Solo se guarda la ruta, fuera de los datos del WPF.
     let saved: Value = serde_json::from_slice(&fs::read(&prefs).unwrap()).unwrap();
     assert_eq!(
         saved,
         json!({ "schema": 1, "libraryFolder": dest.display().to_string() })
     );
     assert!(!dest.join("preferences.json").exists());
+    assert!(!dest.join("Data").join("preferences.json").exists());
 
     // «Reinicio»: app nueva con las mismas preferencias.
     let (_app, w) = app_with_prefs(Some(prefs.clone()));
@@ -360,9 +213,9 @@ fn changing_the_folder_replaces_the_remembered_one() {
 
     let (app, w) = app_with_prefs(Some(prefs.clone()));
     assert_eq!(startup(&w)["folder"], first.display().to_string());
-    // Elegir otra (aquí, el destino de una importación abierto en Jugar).
-    let (_src, dest) = choose(&app, &tmp);
-    import_and_open(&w);
+    // Elegir otra.
+    let dest = tecni(&tmp, "tecni");
+    choose(&app, &dest).unwrap();
     let loaded = kero_prefs::load(&prefs).unwrap().unwrap();
     assert_eq!(loaded.library_folder, Some(dest.clone()));
     drop((app, w));
@@ -389,16 +242,16 @@ fn a_missing_or_damaged_folder_shows_a_clear_error_and_can_be_retried() {
     let back = invoke(&w, "reload_library", json!({})).unwrap();
     assert_eq!(back["hasData"], false);
 
-    // state.json dañado: error y nada modificado.
+    // perfiles.json dañado: error y nada modificado.
     let bad = tmp.join("danada");
-    fs::create_dir_all(&bad).unwrap();
-    fs::write(bad.join("state.json"), "{ roto").unwrap();
+    fs::create_dir_all(bad.join("Data")).unwrap();
+    fs::write(bad.join("Data").join("perfiles.json"), "{ roto").unwrap();
     kero_prefs::remember_library_folder(&prefs, &bad).unwrap();
     let (_app, w) = app_with_prefs(Some(prefs.clone()));
     let s = startup(&w);
     assert_eq!(s["error"]["code"], "store_corrupt");
     assert_eq!(
-        fs::read_to_string(bad.join("state.json")).unwrap(),
+        fs::read_to_string(bad.join("Data").join("perfiles.json")).unwrap(),
         "{ roto"
     );
 
@@ -426,18 +279,11 @@ fn a_damaged_choice_is_shown_but_not_remembered() {
     fs::create_dir_all(&good).unwrap();
     kero_prefs::remember_library_folder(&prefs, &good).unwrap();
 
-    let (app, w) = app_with_prefs(Some(prefs.clone()));
-    let (_src, dest) = choose(&app, &tmp);
-    let plan = invoke(
-        &w,
-        "import_prepare",
-        json!({ "profileIds": [], "settings": true }),
-    )
-    .unwrap();
-    invoke(&w, "import_apply", json!({ "token": plan["token"] })).unwrap();
-    // El destino se daña antes de abrirlo en Jugar: error y la recordada sigue igual.
-    fs::write(dest.join("state.json"), "{ roto").unwrap();
-    let err = invoke(&w, "import_open_in_play", json!({})).unwrap_err();
+    let (app, _w) = app_with_prefs(Some(prefs.clone()));
+    let dest = tecni(&tmp, "tecni");
+    // La carpeta elegida está dañada: error y la recordada sigue igual.
+    fs::write(dest.join("Data").join("perfiles.json"), "{ roto").unwrap();
+    let err = choose(&app, &dest).unwrap_err();
     assert_eq!(err["code"], "store_corrupt");
     assert_eq!(
         kero_prefs::load(&prefs).unwrap().unwrap().library_folder,
@@ -456,7 +302,14 @@ fn profile(name: &str) -> Value {
     })
 }
 
-fn open_library(app: &App<MockRuntime>, dest: &Path) {
+/// Al editar no se envía el juego: versión y loader no se cambian (como en el WPF).
+fn edit(name: &str) -> Value {
+    let mut v = profile(name);
+    v["game"] = Value::Null;
+    v
+}
+
+fn set_library(app: &App<MockRuntime>, dest: &Path) {
     *app.state::<Library>().0.lock().unwrap() = Some(dest.to_path_buf());
 }
 
@@ -476,32 +329,35 @@ fn profiles_need_an_open_folder() {
 fn create_and_edit_over_ipc_write_only_the_open_folder() {
     let tmp = TempDir::new("profiles");
     let (app, w) = app();
-    let dest = tmp.join("next");
+    let dest = tmp.join("tecni");
     fs::create_dir_all(&dest).unwrap();
-    open_library(&app, &dest);
+    set_library(&app, &dest);
     let elsewhere = tmp.join("otra");
 
+    let rev0 = invoke(&w, "reload_library", json!({})).unwrap()["revision"].clone();
     // Una ruta enviada desde la interfaz se ignora.
     let created = invoke(
         &w,
         "profile_create",
-        json!({ "input": profile("Nuevo"), "baseRevision": 0, "dest": elsewhere }),
+        json!({ "input": profile("Nuevo"), "baseRevision": rev0, "dest": elsewhere }),
     )
     .unwrap();
     assert_eq!(created["written"], true);
-    assert_eq!(created["revision"], 1);
     let id = created["profileId"].as_str().unwrap().to_owned();
+    assert_eq!(id, "Nuevo", "el ID es el nombre, como en el WPF");
     assert_eq!(created["library"]["profiles"][0]["id"], id.as_str());
-    assert!(dest.join("state.json").exists());
+    assert!(dest.join("Data").join("perfiles.json").exists());
+    assert!(dest.join("Instances").join("Nuevo").is_dir());
+    let rev1 = created["revision"].clone();
     assert!(!elsewhere.exists());
 
     // Datos no válidos: errores por campo y nada guardado.
-    let mut bad = profile("");
+    let mut bad = edit("");
     bad["memoryMb"] = json!(1);
     let err = invoke(
         &w,
         "profile_update",
-        json!({ "id": id, "input": bad, "baseRevision": 1 }),
+        json!({ "id": id, "input": bad, "baseRevision": rev1 }),
     )
     .unwrap_err();
     assert_eq!(err["code"], "invalid");
@@ -516,18 +372,21 @@ fn create_and_edit_over_ipc_write_only_the_open_folder() {
     let edited = invoke(
         &w,
         "profile_update",
-        json!({ "id": id, "input": profile("Editado"), "baseRevision": 1 }),
+        json!({ "id": id, "input": edit("Editado"), "baseRevision": rev1 }),
     )
     .unwrap();
-    assert_eq!(edited["revision"], 2);
-    assert_eq!(edited["profileId"], id.as_str());
+    assert_ne!(edited["revision"], rev1);
+    // Renombrar cambia el ID y mueve la carpeta, como el WPF.
+    assert_eq!(edited["profileId"], "Editado");
     assert_eq!(edited["library"]["profiles"][0]["name"], "Editado");
+    assert!(dest.join("Instances").join("Editado").is_dir());
+    assert!(!dest.join("Instances").join("Nuevo").exists());
 
     // Revisión vieja: no se sobrescribe.
     let err = invoke(
         &w,
         "profile_update",
-        json!({ "id": id, "input": profile("Viejo"), "baseRevision": 1 }),
+        json!({ "id": "Editado", "input": edit("Viejo"), "baseRevision": rev1 }),
     )
     .unwrap_err();
     assert_eq!(err["code"], "changed");
@@ -550,25 +409,40 @@ fn play_needs_a_folder_and_starts_idle() {
         invoke(&w, "play_cancel", json!({})).unwrap()["state"],
         "idle"
     );
-    let err = invoke(
-        &w,
-        "play_start",
-        json!({ "profileId": "x", "playerName": "Kero_01" }),
-    )
-    .unwrap_err();
+    let err = invoke(&w, "play_start", json!({ "profileId": "x" })).unwrap_err();
     assert_eq!(err["code"], "profile_not_found");
 }
 
 /// Sin red: los perfiles que no se pueden jugar se rechazan antes de descargar nada.
 #[test]
-fn imported_and_modded_profiles_cannot_be_played() {
+fn modded_profiles_need_a_loader_version() {
     let tmp = TempDir::new("play-rules");
     let (app, w) = app();
-    let (_src, dest) = choose(&app, &tmp);
-    let library = import_and_open(&w);
-    let imported = library["library"]["profiles"][0].clone();
-    assert_eq!(imported["imported"], true);
-    assert_eq!(imported["playBlock"]["code"], "imported");
+    let dest = tecni(&tmp, "tecni");
+    let library = choose(&app, &dest).unwrap();
+    // Los perfiles del WPF son de Next: los Vanilla no tienen bloqueo.
+    let profiles = library["library"]["profiles"].as_array().unwrap();
+    // (Las rutas del fixture son de Windows: en Linux y macOS no son válidas.)
+    let vanilla = profiles.iter().find(|p| p["loader"] == "Vanilla").unwrap();
+    if cfg!(windows) {
+        assert_eq!(vanilla["playBlock"], Value::Null);
+    } else {
+        assert_eq!(vanilla["playBlock"]["code"], "external_folder");
+    }
+    let forge = profiles
+        .iter()
+        .find(|p| p["loader"] == "Forge")
+        .unwrap()
+        .clone();
+    // Con versión del loader se puede jugar; sin ella, no.
+    let has_version = forge["loaderVersion"]
+        .as_str()
+        .map_or(false, |v| !v.is_empty());
+    assert_eq!(
+        forge["playBlock"]["code"] == "loader",
+        !has_version,
+        "{forge}"
+    );
 
     let created = invoke(
         &w,
@@ -585,27 +459,117 @@ fn imported_and_modded_profiles_cannot_be_played() {
         .clone();
     assert_eq!(modded["playBlock"]["code"], "loader");
 
-    for p in [&imported, &modded] {
-        let err = invoke(
-            &w,
-            "play_start",
-            json!({ "profileId": p["id"], "playerName": "Kero_01" }),
-        )
-        .unwrap_err();
+    for p in [&modded] {
+        let err = invoke(&w, "play_start", json!({ "profileId": p["id"] })).unwrap_err();
         assert_eq!(err["code"], "not_playable", "{p}");
         assert!(!err["message"].as_str().unwrap().is_empty());
     }
+    // Nombre offline: se valida en Rust y se guarda en la carpeta abierta.
+    let rev = invoke(&w, "reload_library", json!({})).unwrap()["revision"].clone();
     let err = invoke(
         &w,
-        "play_start",
-        json!({ "profileId": modded["id"], "playerName": "con espacio" }),
+        "account_set_offline_name",
+        json!({ "name": "con espacio", "baseRevision": rev }),
     )
     .unwrap_err();
-    assert_eq!(err["code"], "invalid_player_name");
-    assert!(!dest.join("minecraft").exists(), "nada descargado");
-    assert!(!dest.join("instances").exists());
+    assert_eq!(err["code"], "invalid");
+    assert_eq!(err["fields"][0]["field"], "offlineName");
+    let saved = invoke(
+        &w,
+        "account_set_offline_name",
+        json!({ "name": "Kero_01", "baseRevision": rev }),
+    )
+    .unwrap();
+    assert_eq!(saved["library"]["offlineName"], "Kero_01");
+    // UUID offline del WPF para «Kero_01» (MD5 de "OfflinePlayer:Kero_01", versión 3).
+    let uuid = saved["library"]["offlineUuid"].as_str().unwrap();
+    assert_eq!(uuid.len(), 36);
+    assert_eq!(&uuid[14..15], "3");
+    assert!(!dest.join("Global").exists(), "nada descargado");
+    let config = fs::read_to_string(dest.join("Data").join("config.json")).unwrap();
+    assert!(config.contains("\"UltimoNombreOffline\": \"Kero_01\""));
     assert_eq!(
         invoke(&w, "play_status", json!({})).unwrap()["state"],
         "idle"
     );
+}
+
+/// TecniStudio falso: acepta «a@b.c» / «bien».
+struct FakeAuth;
+
+impl kero_auth::Transport for FakeAuth {
+    fn send(&self, req: &kero_auth::Request) -> Result<kero_auth::Response, kero_auth::AuthError> {
+        if req.url.contains("/auth/v1/token") {
+            let ok = match &req.body {
+                kero_auth::Body::Json(v) => {
+                    v["password"] == "bien" || v.get("refresh_token").is_some()
+                }
+                _ => false,
+            };
+            if !ok {
+                return Ok((400, b"{}".to_vec()));
+            }
+            let body = json!({"access_token": "a", "refresh_token": "r2", "expires_in": 3600,
+                              "user": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}});
+            return Ok((200, body.to_string().into_bytes()));
+        }
+        if req.url.contains("/rest/v1/perfiles") {
+            return Ok((200, br#"[{"username":"TecniKero"}]"#.to_vec()));
+        }
+        Ok((404, b"{}".to_vec()))
+    }
+}
+
+#[test]
+fn tecnistudio_account_login_use_and_logout() {
+    let (_app, w) = app();
+    let v = invoke(&w, "account_status", json!({})).unwrap();
+    assert_eq!(v["active"], "offline");
+    assert_eq!(v["tecnistudio"], Value::Null);
+    assert_eq!(v["tecnistudioAvailable"], true);
+    assert_eq!(v["microsoftAvailable"], cfg!(windows));
+
+    let e = invoke(
+        &w,
+        "account_login_tecnistudio",
+        json!({"email": "a@b.c", "password": "mal"}),
+    )
+    .unwrap_err();
+    assert_eq!(e["code"], "invalid_credentials");
+    let e = invoke(&w, "account_use", json!({"active": "tecnistudio"})).unwrap_err();
+    assert_eq!(e["code"], "invalid_credentials");
+
+    let v = invoke(
+        &w,
+        "account_login_tecnistudio",
+        json!({"email": "a@b.c", "password": "bien"}),
+    )
+    .unwrap();
+    assert_eq!(v["active"], "tecnistudio");
+    assert_eq!(v["tecnistudio"]["name"], "TecniKero");
+    // Nunca se devuelven tokens a la interfaz.
+    assert!(!v.to_string().contains("r2"));
+
+    let v = invoke(&w, "account_use", json!({"active": "offline"})).unwrap();
+    assert_eq!(v["active"], "offline");
+    let v = invoke(&w, "account_logout", json!({"kind": "tecnistudio"})).unwrap();
+    assert_eq!(v["tecnistudio"], Value::Null);
+    assert_eq!(v["active"], "offline");
+}
+
+#[test]
+fn without_a_chosen_folder_the_wpf_folder_is_opened() {
+    let tmp = TempDir::new("default");
+    let wpf = tmp.join(".TecniLauncher");
+    let app = builder(mock_builder())
+        .manage(Prefs(Some(tmp.join("config").join("preferences.json"))))
+        .manage(crate::DefaultFolder(Some(wpf.clone())))
+        .manage(crate::accounts::Accounts::memory(Box::new(FakeAuth), Some("clave-de-prueba")))
+        .build(context())
+        .unwrap();
+    let w = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+    let s = startup(&w);
+    assert_eq!(s["folder"], json!(wpf.display().to_string()));
+    assert!(wpf.is_dir(), "se crea como en el WPF");
+    assert!(!tmp.join("config").exists(), "no se guarda como elegida");
 }

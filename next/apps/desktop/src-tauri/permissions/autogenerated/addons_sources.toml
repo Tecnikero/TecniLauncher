@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-addons-sources"
+description = "Enables the addons_sources command without any pre-configured scope."
+commands.allow = ["addons_sources"]
+
+[[permission]]
+identifier = "deny-addons-sources"
+description = "Denies the addons_sources command without any pre-configured scope."
+commands.deny = ["addons_sources"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-modpacks-search"
+description = "Enables the modpacks_search command without any pre-configured scope."
+commands.allow = ["modpacks_search"]
+
+[[permission]]
+identifier = "deny-modpacks-search"
+description = "Denies the modpacks_search command without any pre-configured scope."
+commands.deny = ["modpacks_search"]

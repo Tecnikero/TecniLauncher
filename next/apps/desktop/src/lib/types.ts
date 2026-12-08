@@ -5,8 +5,6 @@
 export type ErrorCode =
   | "folder_not_found"
   | "not_a_folder"
-  | "legacy_data_missing"
-  | "legacy_no_valid_data"
   | "store_corrupt"
   | "store_newer_schema"
   | "store_unexpected_link"
@@ -39,13 +37,14 @@ export interface LibraryProfile {
   memoryMb: number | null;
   secondsPlayed: number;
   icon: IconView;
+  /** Siempre `true`: los perfiles vienen de `perfiles.json`; versión y loader no se cambian. */
   imported: boolean;
   /** `null` si se puede jugar desde Next; si no, el motivo. */
   playBlock: PlayBlock | null;
 }
 
 export interface PlayBlock {
-  code: "imported" | "external_folder" | "loader";
+  code: "external_folder" | "loader";
   message: string;
 }
 
@@ -55,50 +54,12 @@ export interface LibraryView {
   revision: number;
   /** En orden de pantalla: el último jugado (si se conoce) primero. */
   profiles: LibraryProfile[];
-  /** Último perfil con el que Minecraft arrancó bien. Hoy siempre `null` (esquema 1). */
+  /** Último perfil jugado (`UltimoPerfil` de `config.json`). */
   lastPlayedId: string | null;
-  /** Nombre offline de los ajustes de Next, para proponerlo al jugar. */
+  /** Nombre offline guardado (Ajustes › Cuenta). */
   offlineName: string | null;
-}
-
-export interface LegacyProfile {
-  id: string;
-  name: string;
-  minecraftVersion: string;
-  loader: string;
-  loaderVersion: string | null;
-  gameDir: string;
-  gameDirStatus: PathStatus;
-  memoryMb: number | null;
-  secondsPlayed: number;
-  icon: IconView;
-}
-
-export interface LegacySettings {
-  offlineName: string;
-  language: string;
-  gameWidth: number;
-  gameHeight: number;
-  fullscreen: boolean;
-  showSnapshots: boolean;
-  discordRpc: boolean;
-  preferredSource: string;
-  preferLatestVersion: boolean;
-}
-
-export interface LegacySkipped {
-  position: number;
-  name: string | null;
-  reason: string;
-}
-
-export interface LegacyPreviewView {
-  folder: string;
-  profiles: LegacyProfile[];
-  settings: LegacySettings | null;
-  lastProfile: string | null;
-  warnings: string[];
-  skipped: LegacySkipped[];
+  /** UUID offline de ese nombre (igual que en el WPF), o `null` si el nombre no vale para jugar. */
+  offlineUuid: string | null;
 }
 
 /** Carpeta abierta en Jugar tras elegirla. `rememberError`: por qué no se recordará. */
@@ -121,101 +82,13 @@ export type Load<T> =
   | { kind: "ready"; data: T }
   | { kind: "error"; error: ViewError };
 
-// --- Asistente de importación (`next/crates/kero-wizard`) ---------------------------------------
-
-export type WizardErrorCode =
-  | "no_source"
-  | "no_destination"
-  | "folder_not_found"
-  | "not_a_folder"
-  | "legacy_data_missing"
-  | "legacy_no_valid_data"
-  | "source_changed_during_read"
-  | "unknown_profiles"
-  | "plan_expired"
-  | "plan_stale"
-  | "nothing_to_import"
-  | "busy"
-  | "forbidden_destination"
-  | "store_corrupt"
-  | "store_newer_schema"
-  | "store_unexpected_link"
-  | "locked"
-  | "write_failed"
-  | "write_unverified"
-  | "io";
-
-export interface WizardError {
-  code: WizardErrorCode;
-  message: string;
-  /** Tras un fallo al aplicar: lo comprobado en el destino después del fallo. */
-  checkedState: string | null;
-  /** Pasos de recuperación, en orden. */
-  recovery: string[];
-}
-
-export interface DestView {
-  folder: string;
-  hasData: boolean;
-  revision: number;
-  profileCount: number;
-}
-
-export type PlanProfileStatus = "new" | "already_imported" | "conflict" | "not_selected";
-
-export interface PlanProfile extends LegacyProfile {
-  selected: boolean;
-  status: PlanProfileStatus;
-  willCreate: boolean;
-  reason: string | null;
-}
-
-export interface PlanSettings {
-  status: "not_selected" | "not_available" | "apply" | "already_imported" | "conflict";
-  reason: string | null;
-  values: LegacySettings | null;
-}
-
-export interface PlannedWrite {
-  action: "create" | "replace" | "backup" | "temporary";
-  path: string;
-  detail: string;
-}
-
-export interface PlanView {
-  /** Token opaco de un solo uso. El plan autorizado se queda en Rust. */
-  token: string;
-  sourceFolder: string;
-  destFolder: string;
-  destHasState: boolean;
-  destRevision: number;
-  profiles: PlanProfile[];
-  settings: PlanSettings;
-  warnings: string[];
-  skipped: LegacySkipped[];
-  summary: {
-    create: number;
-    alreadyImported: number;
-    conflicts: number;
-    notSelected: number;
-    skippedEntries: number;
-    warnings: number;
-  };
-  hasChanges: boolean;
-  writes: PlannedWrite[];
-}
-
-export interface ApplyResultView {
-  revision: number;
-  destFolder: string;
-  stateFile: string;
-  backup: string | null;
-  created: { id: string; name: string }[];
-  settingsApplied: boolean;
-  verified: boolean;
-}
-
 // --- Crear y editar perfiles (`next/crates/kero-profiles`) ---------------------------------------
+
+/** Versión de Minecraft del selector (`kero-minecraft::catalog`). */
+export interface GameVersion {
+  id: string;
+  kind: string;
+}
 
 export type LoaderChoice = "vanilla" | "fabric" | "forge" | "neoforge" | "quilt";
 
@@ -230,14 +103,21 @@ export interface GameInput {
 
 export interface ProfileInput {
   name: string;
-  /** Obligatorio al crear. Al editar, `null` = no cambiar (siempre `null` en perfiles importados). */
+  /** Obligatorio al crear. Al editar, `null` = no cambiar (siempre `null`: versión y loader no se cambian). */
   game: GameInput | null;
   /** `null` = la memoria por defecto del launcher. */
   memoryMb: number | null;
   icon: IconInput;
 }
 
-export type ProfileField = "name" | "minecraftVersion" | "loader" | "loaderVersion" | "memoryMb" | "icon";
+export type ProfileField =
+  | "name"
+  | "minecraftVersion"
+  | "loader"
+  | "loaderVersion"
+  | "memoryMb"
+  | "icon"
+  | "offlineName";
 
 export type ProfileErrorCode =
   | "no_folder"
@@ -271,6 +151,21 @@ export interface SaveResult {
   backup: string | null;
   /** La carpeta releída después de guardar. */
   library: LibraryView;
+}
+
+export interface ShareResult {
+  code: string;
+  mods: number;
+  shaders: number;
+  textures: number;
+  skipped: number;
+}
+
+export interface ImportResult {
+  profileId: string;
+  name: string;
+  installed: number;
+  failed: string[];
 }
 
 // --- Jugar ---------------------------------------------------------------------------------------
@@ -327,9 +222,207 @@ export type PlayStatus =
       profileId: string;
       pid: number;
       playerName: string;
+      /** `msa` (Microsoft) o `mojang` (TecniStudio); `null` = offline. */
+      accountType?: string | null;
       downloadedFiles: number;
       javaVersion: string;
+      /** Arranque confirmado: la ventana de Minecraft se abrió. */
+      started: boolean;
+      recordError: string | null;
     }
-  | { state: "exited"; profileId: string; exit: GameExit; logFile: string }
+  | {
+      state: "exited";
+      profileId: string;
+      exit: GameExit;
+      logFile: string;
+      /** `false`: se cerró antes de abrir su ventana (no cuenta). */
+      started: boolean;
+      secondsPlayed: number;
+      recordError: string | null;
+    }
   | { state: "failed"; profileId: string; error: PlayError }
   | { state: "cancelled"; profileId: string };
+
+// --- Cuentas --------------------------------------------------------------------------------------
+
+export type AccountKind = "microsoft" | "tecnistudio";
+export type ActiveAccount = "offline" | AccountKind;
+
+export interface AccountInfo {
+  name: string;
+  uuid: string;
+}
+
+/** Código para escribir en microsoft.com/link (no es secreto). */
+export interface DeviceCode {
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+}
+
+/** Cuentas conectadas (sin tokens). */
+export interface AccountsView {
+  active: ActiveAccount;
+  microsoft: AccountInfo | null;
+  tecnistudio: AccountInfo | null;
+  /** Microsoft solo en Windows por ahora. */
+  microsoftAvailable: boolean;
+  /** Esta compilación incluye la conexión con TecniStudio. */
+  tecnistudioAvailable: boolean;
+}
+
+/** Un cliente de KeroClient (lista oficial). */
+export interface ClientView {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  icon: string;
+  mods: string[];
+  minecraftVersion: string;
+  loader: string;
+  event: boolean;
+  /** "" si no está instalado. */
+  installedVersion: string;
+  ramGb: number;
+}
+
+export interface ClientsView {
+  pvp: ClientView[];
+  events: ClientView[];
+  /** Versión PvP elegida la última vez. */
+  selectedPvp: string | null;
+}
+
+/** Complementos (Modrinth). */
+export type AddonKind = "mod" | "resourcepack" | "shader";
+
+export interface AddonUpdate {
+  file: string;
+  title: string;
+  source: AddonSource;
+  projectId: string;
+  versionId: string;
+  versionName: string;
+}
+export type AddonSource = "modrinth" | "curseforge";
+
+export interface AddonHit {
+  projectId: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  iconUrl: string | null;
+  downloads: number;
+  categories: string[];
+}
+
+export interface AddonVersion {
+  projectId: string;
+  versionId: string;
+  name: string;
+  /** `release`, `beta` o `alpha`. */
+  versionType: string;
+  filename: string;
+  url: string;
+  sha1: string;
+}
+
+export interface AddonInstallReport {
+  installed: string[];
+  /** Dependencias obligatorias sin versión compatible. */
+  missing: string[];
+}
+
+export interface InstalledAddon {
+  file: string;
+  /** Dónde se reconoció el archivo, o `null`. */
+  source: AddonSource | null;
+  enabled: boolean;
+  size: number;
+  projectId: string | null;
+  title: string | null;
+  iconUrl: string | null;
+}
+
+/** Modpacks. */
+export interface Pack {
+  id: string;
+  title: string;
+  description: string;
+  author: string;
+  iconUrl: string | null;
+  downloads: number;
+  url: string;
+}
+
+export interface PackVersion {
+  id: string;
+  name: string;
+  gameVersions: string[];
+  versionType: string;
+}
+
+export interface ManualFile {
+  name: string;
+  url: string | null;
+  folder: string;
+}
+
+export type PackStatus =
+  | { state: "idle" }
+  | { state: "working"; title: string; step: "pack" | "files" | "finishing"; done: number; total: number; cancelling: boolean }
+  | { state: "done"; title: string; profileId: string; profileName: string; manual: ManualFile[] }
+  | { state: "failed"; title: string; error: PlayError }
+  | { state: "cancelled"; title: string };
+
+/** Ajustes › Launcher. */
+export interface Options {
+  showSnapshots: boolean;
+  gameWidth: number;
+  gameHeight: number;
+  fullscreen: boolean;
+  preferredSource: AddonSource;
+  preferLatestVersion: boolean;
+  hideOnPlay: boolean;
+  discordRpc: boolean;
+  debugConsole: boolean;
+  /** `es-ES`, `en-US` o `pt-BR`. */
+  language: string;
+  /** RAM para perfiles nuevos (MB). */
+  defaultMemoryMb: number;
+}
+
+/** Bytes que liberaría «Limpiar caché». */
+export interface CacheSummary {
+  total: number;
+  installers: number;
+  logs: number;
+  temporary: number;
+  items: number;
+}
+
+/** Trozo nuevo del registro del juego (consola de depuración). */
+export interface ConsoleChunk {
+  file: string;
+  text: string;
+  next: number;
+  reset: boolean;
+  running: boolean;
+}
+
+export interface StatsView {
+  available: boolean;
+  enabled: boolean;
+  /** Tras desactivar: `false` si el servidor no confirmó el borrado. */
+  deleted: boolean;
+}
+
+export interface SkinView {
+  account: "offline" | "microsoft" | "tecnistudio";
+  name: string;
+  skinUrl: string | null;
+  capeUrl: string | null;
+  viewerUrl: string | null;
+}

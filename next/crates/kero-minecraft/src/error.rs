@@ -86,7 +86,7 @@ fn recovery_for(code: McErrorCode) -> Vec<String> {
              jugar desde Next en este equipo.",
         ]),
         McErrorCode::UnsupportedVersion => {
-            s(&["Edita el perfil y elige una versión de Minecraft 1.19 o más nueva."])
+            s(&["Edita el perfil y elige otra versión de Minecraft."])
         }
         McErrorCode::VersionNotFound => s(&[
             "Revisa la versión del perfil (por ejemplo 1.21.1). Las versiones se escriben como \

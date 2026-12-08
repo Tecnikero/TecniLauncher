@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { t } from "../lib/i18n";
   // «Crear perfil» y «Editar perfil». La lógica está en `lib/profileForm.ts` y la validación
   // de verdad en Rust (`kero-profiles`). Cancelar no escribe nada.
   import { onMount, tick, untrack } from "svelte";
-  import { createProfile, updateProfile } from "../lib/api";
+  import { createProfile, loaderVersions, minecraftVersions, optionsGet, updateProfile } from "../lib/api";
   import { builtinIcon } from "../lib/icons";
   import {
     BUILTIN_ICONS,
@@ -45,7 +46,8 @@
   const mode: FormMode = start ? modeFor(start) : { kind: "create" };
   let form = $state<FormState>(start ? formFromProfile(start) : emptyForm());
   const memOptions = memoryOptions(start?.memoryMb ?? null);
-  const locked = mode.kind === "edit" && mode.imported;
+  // Como en el WPF, versión y loader de un perfil existente no se cambian.
+  const locked = mode.kind === "edit";
 
   let error = $state<ProfileError | null>(null);
   let saving = $state(false);
@@ -58,6 +60,57 @@
   onMount(() => {
     nameEl?.focus();
     nameEl?.select();
+    if (!locked) void loadMinecraft();
+  });
+
+  // Selectores como en el WPF: versiones de Mojang y, para cada loader, sus versiones para la
+  // versión de Minecraft elegida. Si no hay red, se puede escribir la versión a mano.
+  let mcList = $state<string[] | null>(null);
+  let mcError = $state<string | null>(null);
+  let lvList = $state<string[] | null>(null);
+  let lvLoading = $state(false);
+  let lvError = $state<string | null>(null);
+  let lvRequest = 0;
+
+  async function loadMinecraft() {
+    mcError = null;
+    try {
+      // Ajustes › «Mostrar snapshots».
+      const snapshots = await optionsGet().then((o) => o.showSnapshots).catch(() => false);
+      const list = (await minecraftVersions(snapshots)).map((v) => v.id);
+      mcList = list;
+      if (!form.minecraftVersion && list.length) form.minecraftVersion = list[0];
+    } catch (e) {
+      mcError = (e as { message?: string }).message ?? String(e);
+    }
+  }
+
+  $effect(() => {
+    const loader = form.loader;
+    const mc = form.minecraftVersion.trim();
+    if (locked) return;
+    const id = ++lvRequest;
+    lvList = null;
+    lvError = null;
+    if (loader === "vanilla" || !mc) {
+      lvLoading = false;
+      return;
+    }
+    lvLoading = true;
+    loaderVersions(loader, mc).then(
+      (list) => {
+        if (id !== lvRequest) return;
+        lvList = list;
+        lvLoading = false;
+        // Como el WPF: se elige la más nueva; si la que había sigue en la lista, se conserva.
+        if (!untrack(() => list.includes(form.loaderVersion))) form.loaderVersion = list[0] ?? "";
+      },
+      (e) => {
+        if (id !== lvRequest) return;
+        lvLoading = false;
+        lvError = (e as { message?: string }).message ?? String(e);
+      },
+    );
   });
 
   const save = once(async () => {
@@ -122,7 +175,7 @@
     }
   }
 
-  const title = mode.kind === "create" ? "Crear perfil" : "Editar perfil";
+  const title = mode.kind === "create" ? t("Crear perfil") : t("Editar perfil");
   const initial = $derived((form.name.trim()[0] ?? "?").toUpperCase());
 </script>
 
@@ -141,13 +194,10 @@
       <h2 id="pf-title">{title}</h2>
       <p class="sub" id="pf-sub">
         {#if mode.kind === "create"}
-          Se guarda en los datos de Next de la carpeta abierta. La carpeta del juego se creará al
-          instalarlo.
-        {:else if locked}
-          Los cambios se guardan solo en Next. <b>El launcher anterior, tus mundos y tus mods no se
-          modifican.</b>
+          {t("Se guarda en Data/perfiles.json y se crea su carpeta en Instances/, como en el launcher anterior.")}
         {:else}
-          Los cambios se guardan en los datos de Next de la carpeta abierta.
+          {t("Los cambios se guardan en Data/perfiles.json. Si cambias el nombre, su carpeta se renombra con él.")}
+          <b>{t("Tus mundos y tus mods no se modifican.")}</b>
         {/if}
       </p>
     </header>
@@ -166,7 +216,7 @@
       {/if}
 
       <div class="field">
-        <label for="pf-name">Nombre</label>
+        <label for="pf-name">{t("Nombre")}</label>
         <input
           id="pf-name"
           oninput={() => edited("name")}
@@ -185,40 +235,61 @@
       {#if locked}
         <div class="locked" id="pf-locked">
           <div class="locked-vals">
-            <span class="badge accent">{start?.minecraftVersion || "Sin versión"}</span>
+            <span class="badge accent">{start?.minecraftVersion || t("Sin versión")}</span>
             <span class="badge neutral">
               {start?.loaderVersion ? `${start.loader} ${start.loaderVersion}` : start?.loader}
             </span>
           </div>
           <p class="small dim">
-            Perfil traído del launcher anterior: la versión y el loader no se cambian aquí, porque su
-            carpeta de juego ya tiene mundos y mods de esa versión.
+            {t("Como en el launcher anterior, la versión y el loader no se cambian aquí: su carpeta de juego ya tiene mundos y mods de esa versión.")}
           </p>
         </div>
       {:else}
         <div class="row">
           <div class="field">
-            <label for="pf-mc">Versión de Minecraft</label>
-            <input
-              id="pf-mc"
-          oninput={() => edited("minecraftVersion")}
-              bind:value={form.minecraftVersion}
-              placeholder="por ejemplo 1.21.1"
-              autocomplete="off"
-              spellcheck="false"
-              aria-invalid={byField.minecraftVersion ? "true" : undefined}
-              aria-describedby={byField.minecraftVersion ? "pf-mc-err" : undefined}
-              disabled={saving}
-            />
+            <label for="pf-mc">{t("Versión de Minecraft")}</label>
+            {#if mcList}
+              <select
+                id="pf-mc"
+                onchange={() => edited("minecraftVersion")}
+                bind:value={form.minecraftVersion}
+                aria-invalid={byField.minecraftVersion ? "true" : undefined}
+                aria-describedby={byField.minecraftVersion ? "pf-mc-err" : undefined}
+                disabled={saving}
+              >
+                {#if form.minecraftVersion && !mcList.includes(form.minecraftVersion)}
+                  <option value={form.minecraftVersion}>{form.minecraftVersion}</option>
+                {/if}
+                {#each mcList as v (v)}<option value={v}>{v}</option>{/each}
+              </select>
+            {:else if mcError}
+              <input
+                id="pf-mc"
+                oninput={() => edited("minecraftVersion")}
+                bind:value={form.minecraftVersion}
+                placeholder={t("por ejemplo 1.21.1")}
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={byField.minecraftVersion ? "true" : undefined}
+                aria-describedby="pf-mc-note"
+                disabled={saving}
+              />
+              <p class="small faint" id="pf-mc-note">
+                {t("No se pudo cargar la lista ({error}). Escribe la versión o", { error: mcError })}
+                <button type="button" class="link" onclick={loadMinecraft}>{t("reintenta")}</button>.
+              </p>
+            {:else}
+              <select id="pf-mc" disabled><option>{t("Cargando…")}</option></select>
+            {/if}
             {#if byField.minecraftVersion}
               <p class="ferr" id="pf-mc-err">{byField.minecraftVersion}</p>
             {/if}
           </div>
           <div class="field">
-            <label for="pf-loader">Loader</label>
+            <label for="pf-loader">{t("Loader")}</label>
             <select
               id="pf-loader"
-          onchange={() => edited("loader")}
+              onchange={() => edited("loader")}
               bind:value={form.loader}
               aria-invalid={byField.loader ? "true" : undefined}
               disabled={saving}
@@ -227,31 +298,50 @@
             </select>
             {#if byField.loader}<p class="ferr">{byField.loader}</p>{/if}
           </div>
-          <div class="field">
-            <label for="pf-lv">Versión del loader</label>
-            <input
-              id="pf-lv"
-          oninput={() => edited("loaderVersion")}
-              bind:value={form.loaderVersion}
-              placeholder={form.loader === "vanilla" ? "No aplica" : "Vacío = la última"}
-              autocomplete="off"
-              spellcheck="false"
-              aria-invalid={byField.loaderVersion ? "true" : undefined}
-              aria-describedby={byField.loaderVersion ? "pf-lv-err" : undefined}
-              disabled={saving || form.loader === "vanilla"}
-            />
-            {#if byField.loaderVersion}
-              <p class="ferr" id="pf-lv-err">{byField.loaderVersion}</p>
-            {/if}
-          </div>
+          {#if form.loader !== "vanilla"}
+            <div class="field">
+              <label for="pf-lv">{t("Versión del loader")}</label>
+              {#if lvLoading}
+                <select id="pf-lv" disabled><option>{t("Buscando…")}</option></select>
+              {:else if lvList && lvList.length}
+                <select
+                  id="pf-lv"
+                  onchange={() => edited("loaderVersion")}
+                  bind:value={form.loaderVersion}
+                  aria-invalid={byField.loaderVersion ? "true" : undefined}
+                  aria-describedby={byField.loaderVersion ? "pf-lv-err" : undefined}
+                  disabled={saving}
+                >
+                  {#each lvList as v (v)}<option value={v}>{v}</option>{/each}
+                </select>
+              {:else if lvList}
+                <select id="pf-lv" disabled><option>{t("No disponible para esta versión")}</option></select>
+              {:else}
+                <input
+                  id="pf-lv"
+                  oninput={() => edited("loaderVersion")}
+                  bind:value={form.loaderVersion}
+                  placeholder={t("Vacío = la última")}
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-invalid={byField.loaderVersion ? "true" : undefined}
+                  aria-describedby="pf-lv-note"
+                  disabled={saving}
+                />
+                {#if lvError}
+                  <p class="small faint" id="pf-lv-note">{t("No se pudo cargar la lista ({error}).", { error: lvError })}</p>
+                {/if}
+              {/if}
+              {#if byField.loaderVersion}
+                <p class="ferr" id="pf-lv-err">{byField.loaderVersion}</p>
+              {/if}
+            </div>
+          {/if}
         </div>
-        <p class="small faint hint">
-          La versión se comprueba con Mojang al pulsar Jugar (solo Vanilla, 1.19 o más nueva).
-        </p>
       {/if}
 
       <div class="field">
-        <label for="pf-mem">Memoria</label>
+        <label for="pf-mem">{t("Memoria")}</label>
         <select
           id="pf-mem"
           onchange={() => edited("memoryMb")}
@@ -265,41 +355,41 @@
       </div>
 
       <fieldset class="field icons" disabled={saving} onchange={() => edited("icon")}>
-        <legend>Icono</legend>
-        <div class="icon-grid" role="radiogroup" aria-label="Icono">
+        <legend>{t("Icono")}</legend>
+        <div class="icon-grid" role="radiogroup" aria-label={t("Icono")}>
           {#if mode.kind === "edit" && mode.remoteIcon}
-            <label class="ico" class:on={form.icon === "keep"} title="Conservar el icono actual">
+            <label class="ico" class:on={form.icon === "keep"} title={t("Conservar el icono actual")}>
               <input type="radio" name="pf-icon" value="keep" bind:group={form.icon} />
               <span class="initial">{initial}</span>
-              <span class="visually-hidden">Conservar el icono actual</span>
+              <span class="visually-hidden">{t("Conservar el icono actual")}</span>
             </label>
           {/if}
-          <label class="ico" class:on={form.icon === "default"} title="Inicial del nombre">
+          <label class="ico" class:on={form.icon === "default"} title={t("Inicial del nombre")}>
             <input type="radio" name="pf-icon" value="default" bind:group={form.icon} />
             <span class="initial">{initial}</span>
-            <span class="visually-hidden">Inicial del nombre</span>
+            <span class="visually-hidden">{t("Inicial del nombre")}</span>
           </label>
           {#each BUILTIN_ICONS as i (i)}
-            <label class="ico" class:on={form.icon === i} title="Icono {i}">
+            <label class="ico" class:on={form.icon === i} title={t("Icono {i}", { i })}>
               <input type="radio" name="pf-icon" value={i} bind:group={form.icon} />
               <img src={builtinIcon(i)} alt="" width="34" height="34" />
-              <span class="visually-hidden">Icono {i}</span>
+              <span class="visually-hidden">{t("Icono {i}", { i })}</span>
             </label>
           {/each}
         </div>
         {#if mode.kind === "edit" && mode.remoteIcon}
-          <p class="small faint">El icono remoto actual no se descarga; se conserva si no eliges otro.</p>
+          <p class="small faint">{t("El icono remoto actual no se descarga; se conserva si no eliges otro.")}</p>
         {/if}
         {#if byField.icon}<p class="ferr">{byField.icon}</p>{/if}
       </fieldset>
     </form>
 
     <footer>
-      <span class="info-foot">Cancelar no cambia nada.</span>
-      <button type="button" onclick={cancel} disabled={saving}>Cancelar</button>
+      <span class="info-foot">{t("Cancelar no cambia nada.")}</span>
+      <button type="button" onclick={cancel} disabled={saving}>{t("Cancelar")}</button>
       <button type="submit" form="pf-form" class="primary" disabled={saving}>
         <Icon name={mode.kind === "create" ? "plus" : "check"} />
-        {saving ? "Guardando…" : mode.kind === "create" ? "Crear perfil" : "Guardar cambios"}
+        {saving ? t("Guardando…") : mode.kind === "create" ? t("Crear perfil") : t("Guardar cambios")}
       </button>
     </footer>
   </div>
@@ -403,8 +493,15 @@
     gap: 12px;
   }
 
-  .hint {
-    margin-top: -6px;
+
+  .link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent, inherit);
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
   }
 
   .locked {

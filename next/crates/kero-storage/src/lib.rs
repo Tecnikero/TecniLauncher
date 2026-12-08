@@ -18,8 +18,9 @@ use std::path::PathBuf;
 
 pub use destination::{canonical, validate_destination};
 pub use format::{
-    ImportRecord, ProfileOrigin, SettingsOrigin, StoreFile, StoredGameDir, StoredIcon,
-    StoredLoader, StoredProfile, StoredSettings, ORIGIN_LEGACY_WPF, SCHEMA_VERSION,
+    ImportRecord, LastPlayed, ProfileOrigin, SettingsOrigin, StoreFile, StoredGameDir, StoredIcon,
+    StoredLoader, StoredProfile, StoredSettings, OLDEST_READABLE_SCHEMA, ORIGIN_LEGACY_WPF,
+    SCHEMA_VERSION,
 };
 pub use lock::StoreLock;
 pub use store::{commit, load, CommitOptions, CommitReport, FailPoint, LoadedStore};

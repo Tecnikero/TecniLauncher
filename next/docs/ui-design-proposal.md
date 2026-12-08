@@ -1,5 +1,10 @@
 # KeroLauncher Next · propuesta visual
 
+> **Nota (7-12-2026):** con la decisión D3 revisada, Next usa la carpeta `.TecniLauncher` del WPF
+> en el sitio. El asistente de importación (Fase 2C) y sus maquetas `importar.html` quedan
+> retirados; en Jugar se elige directamente la carpeta `.TecniLauncher`. Ver
+> `storage-and-import.md`.
+
 > **Estado: revisión 4 (4 de diciembre de 2026). Todas las decisiones están aprobadas.** La implementación empieza por la estructura visual y Jugar. La
 > interfaz actual de Next (Fase 2A, `827f2a9`) sigue siendo una herramienta técnica provisional y
 > no se ha modificado.
@@ -272,7 +277,7 @@ Ajustes y acceso a la vista previa de importación; ventana mínima 800 × 520 c
 | Tema | Estado |
 |---|---|
 | Barra de título propia en Windows (D11) | Sin hacer. La app usa la barra nativa en todos los sistemas. |
-| Persistencia del último perfil jugado | Sin hacer. El esquema 1 de `state.json` no guarda el dato; solo existe la regla de orden y selección (`kero-view` y `src/lib/profiles.ts`, con pruebas). Hoy se selecciona el primer perfil. Se guardará solo cuando Minecraft arranque bien. |
+| Persistencia del último perfil jugado | Hecho. `state.json` (esquema 2) guarda `last_played` solo cuando Minecraft arranca de verdad; al abrir Jugar va arriba y seleccionado. Reglas en `play-vanilla.md`. |
 | Validación adicional del escalado (D14) | Parcial. Probado en un equipo Windows a unos 125–150 % reales y a 150 % simulado. Falta comprobar otros equipos, escalados y sistemas. |
 | Detección de `.TecniLauncher` al arrancar (D12) | Sin hacer. El asistente existe (abajo), pero el origen se elige siempre a mano. |
 

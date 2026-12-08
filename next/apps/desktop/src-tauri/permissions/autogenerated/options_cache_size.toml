@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-options-cache-size"
+description = "Enables the options_cache_size command without any pre-configured scope."
+commands.allow = ["options_cache_size"]
+
+[[permission]]
+identifier = "deny-options-cache-size"
+description = "Denies the options_cache_size command without any pre-configured scope."
+commands.deny = ["options_cache_size"]

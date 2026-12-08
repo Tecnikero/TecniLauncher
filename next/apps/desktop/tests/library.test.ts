@@ -11,6 +11,7 @@ const library: LibraryView = {
   profiles: [],
   lastPlayedId: null,
   offlineName: null,
+  offlineUuid: null,
 };
 
 test("primer inicio: sin carpeta recordada se pide elegir", () => {

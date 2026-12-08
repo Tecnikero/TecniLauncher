@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use serde::Serialize;
 
@@ -17,6 +18,12 @@ use crate::launch::LaunchSpec;
 pub const KEPT_LINES: usize = 60;
 /// Archivo con toda la salida de la última partida, dentro de `logs/` de la instancia.
 pub const OUTPUT_LOG: &str = "kero-launch-output.log";
+/// Texto que el cliente de Minecraft escribe en su salida justo después de crear su ventana
+/// (`Backend library: LWJGL version …`), antes de la pantalla de carga. Es la señal de que el
+/// juego se abrió de verdad. Lo escriben todas las versiones que Next lanza (1.19+).
+pub const WINDOW_OPENED_MARK: &str = "Backend library:";
+/// Lo mismo en versiones antiguas (LWJGL 2, ≤ 1.12): se escribe al crear la ventana.
+pub const LEGACY_WINDOW_OPENED_MARK: &str = "LWJGL Version:";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +39,7 @@ pub struct GameProcess {
     child: Child,
     lines: Arc<Mutex<VecDeque<String>>>,
     readers: Vec<JoinHandle<()>>,
+    window_opened: Arc<Mutex<Option<Instant>>>,
 }
 
 impl GameProcess {
@@ -61,22 +69,35 @@ impl GameProcess {
             )
         })?;
         let lines = Arc::new(Mutex::new(VecDeque::with_capacity(KEPT_LINES)));
+        let window_opened = Arc::new(Mutex::new(None));
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            readers.push(reader(out, lines.clone(), log.clone()));
+            readers.push(reader(
+                out,
+                lines.clone(),
+                log.clone(),
+                window_opened.clone(),
+            ));
         }
         if let Some(err) = child.stderr.take() {
-            readers.push(reader(err, lines.clone(), log));
+            readers.push(reader(err, lines.clone(), log, window_opened.clone()));
         }
         Ok(Self {
             child,
             lines,
             readers,
+            window_opened,
         })
     }
 
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Cuándo apareció [`WINDOW_OPENED_MARK`] en la salida (`None` si aún no). Tras
+    /// [`Self::try_exit`] o [`Self::wait`] ya se leyó toda la salida, así que el valor es final.
+    pub fn window_opened_at(&self) -> Option<Instant> {
+        *self.window_opened.lock().unwrap()
     }
 
     /// `Some` si ya terminó.
@@ -112,6 +133,7 @@ fn reader<R: Read + Send + 'static>(
     stream: R,
     lines: Arc<Mutex<VecDeque<String>>>,
     log: Arc<Mutex<Option<fs::File>>>,
+    window_opened: Arc<Mutex<Option<Instant>>>,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut r = BufReader::new(stream);
@@ -123,6 +145,12 @@ fn reader<R: Read + Send + 'static>(
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buf).trim_end().to_owned();
+            if line.contains(WINDOW_OPENED_MARK) || line.contains(LEGACY_WINDOW_OPENED_MARK) {
+                window_opened
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_with(Instant::now);
+            }
             if let Some(f) = log.lock().unwrap().as_mut() {
                 let _ = writeln!(f, "{line}");
             }

@@ -1,6 +1,6 @@
 [package]
 name = "kero-desktop"
-description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles y asistente de importación."
+description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles sobre los datos del launcher WPF."
 version = "0.1.0"
 edition = "2021"
 # Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
@@ -20,12 +20,27 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
 kero-view = { path = "../../../crates/kero-view" }
-kero-wizard = { path = "../../../crates/kero-wizard" }
+kero-core = { path = "../../../crates/kero-core" }
+kero-discord = { path = "../../../crates/kero-discord" }
+kero-analytics = { path = "../../../crates/kero-analytics" }
 kero-prefs = { path = "../../../crates/kero-prefs" }
 kero-profiles = { path = "../../../crates/kero-profiles" }
 kero-storage = { path = "../../../crates/kero-storage" }
+kero-legacy = { path = "../../../crates/kero-legacy" }
 kero-minecraft = { path = "../../../crates/kero-minecraft" }
 kero-play = { path = "../../../crates/kero-play" }
+kero-auth = { path = "../../../crates/kero-auth" }
+kero-client = { path = "../../../crates/kero-client" }
+kero-addons = { path = "../../../crates/kero-addons" }
+kero-modpacks = { path = "../../../crates/kero-modpacks" }
+serde_json = "1"
+# Actualizador: descarga, sha256 y firma ECDSA P-256 (la misma clave que el WPF).
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+base64 = "0.22"
+# Refresh tokens en el almacén de credenciales del sistema.
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 
 [dev-dependencies]
 # Runtime simulado de Tauri para probar los comandos sin ventana ni webview.

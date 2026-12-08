@@ -42,7 +42,7 @@ pub struct VersionJson {
     #[serde(rename = "type")]
     pub kind: String,
     pub main_class: String,
-    /// Formato moderno (1.13+). Las versiones con `minecraftArguments` no se soportan aún.
+    /// Formato moderno (1.13+). Las anteriores usan `minecraftArguments`.
     #[serde(default)]
     pub arguments: Option<Arguments>,
     #[serde(default)]
@@ -158,15 +158,36 @@ pub struct Library {
     pub downloads: Option<LibraryDownloads>,
     #[serde(default)]
     pub rules: Vec<Rule>,
-    /// Solo en versiones antiguas (natives a extraer de un zip). No se soportan aún.
+    /// Versiones antiguas (≤ 1.18): sistema → clasificador del jar de natives a extraer
+    /// (`natives-windows`, `natives-windows-${arch}`…).
     #[serde(default)]
-    pub natives: Option<serde_json::Value>,
+    pub natives: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub extract: Option<Extract>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Extract {
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LibraryDownloads {
     #[serde(default)]
     pub artifact: Option<Download>,
+    #[serde(default)]
+    pub classifiers: Option<BTreeMap<String, Download>>,
+}
+
+impl Library {
+    /// Jar de natives de esta biblioteca para el sistema, si tiene.
+    pub fn native_download(&self, platform: Platform) -> Option<&Download> {
+        let key = self.natives.as_ref()?.get(platform.rule_os())?;
+        let bits = if platform.rule_arch() == "x86" { "32" } else { "64" };
+        let key = key.replace("${arch}", bits);
+        self.downloads.as_ref()?.classifiers.as_ref()?.get(&key)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

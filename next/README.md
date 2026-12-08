@@ -3,34 +3,36 @@
 Núcleo Rust de la próxima versión multiplataforma de KeroLauncher.
 Plan completo: [`docs/architecture/kero-next-foundation.md`](../docs/architecture/kero-next-foundation.md).
 
-El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Nada de esta carpeta lo modifica.
+El launcher WPF (`../TecniLauncher`) sigue siendo la versión en producción. Next **usa sus datos en
+el sitio** (decisión D3 revisada): la carpeta `.TecniLauncher` con `Data/perfiles.json`,
+`Data/config.json`, `Instances/<Nombre>/` y `Global/`, sin importar ni copiar. El WPF se retira
+cuando Next se publique. Detalles: [`docs/storage-and-import.md`](docs/storage-and-import.md).
 
 ## Crates
 
 | Crate | Qué hace |
 |---|---|
 | `kero-core` | Tipos de dominio (perfil, loader, ajustes) y UUID offline. Sin E/S. |
-| `kero-legacy` | Lee **sin escribir** `perfiles.json` y `config.json` del launcher WPF y devuelve una vista previa de la importación. |
-| `kero-storage` | Almacén propio de Next (`state.json`, esquema 1): lectura, validación del destino, bloqueo y guardado seguro. |
-| `kero-import` | Planifica e importa perfiles y ajustes del WPF al almacén de Next. Comando `kero-import`. |
-| `kero-view` | Vistas de solo lectura para la interfaz: biblioteca de Next y vista previa del WPF. |
-| `kero-prefs` | Preferencias locales de la app (solo la carpeta de datos elegida en Jugar), en un archivo propio separado de `state.json`. |
-| `kero-minecraft` | Minecraft Vanilla: metadatos de Mojang, descarga verificada (SHA-1 y tamaño), Java de Mojang dentro de la carpeta de datos, línea de arranque offline y seguimiento del proceso. Ver `docs/play-vanilla.md`. |
-| `kero-play` | Qué perfiles se pueden jugar (solo Vanilla creados en Next) y la sesión de instalación y partida que consulta la app. |
-| `kero-profiles` | Crear y editar perfiles en `state.json`: validación en Rust (campos y nombres repetidos), revisión base, bloqueo, copia y verificación de `kero-storage`. Los perfiles importados solo cambian nombre, memoria e icono, y conservan su origen. |
-| `kero-wizard` | Sesión del asistente de importación: guarda el plan en Rust, token de un solo uso, nueva comprobación antes de aplicar y errores con recuperación. Usa `kero-import` y `kero-storage`. |
+| `kero-legacy` | Lee y escribe `Data/perfiles.json` y `Data/config.json` del WPF con su mismo formato (System.Text.Json), solo con los cambios, temporal y copia `.bak`. Carga esos archivos en el modelo de Next (`store`). |
+| `kero-storage` | Modelo en memoria de perfiles y ajustes, bloqueo de la carpeta y comprobación de rutas. Su `state.json` propio ya no se usa en la app. |
+| `kero-view` | Vista de solo lectura para la interfaz: perfiles de la carpeta `.TecniLauncher`. |
+| `kero-prefs` | Preferencias locales de la app (solo la carpeta `.TecniLauncher` elegida en Jugar), fuera de los datos del launcher. |
+| `kero-minecraft` | Minecraft Vanilla: metadatos de Mojang, descarga verificada (SHA-1 y tamaño) en `Global/`, Java de Mojang, línea de arranque offline y seguimiento del proceso. Ver `docs/play-vanilla.md`. |
+| `kero-play` | Qué perfiles se pueden jugar (Vanilla con carpeta válida) y la sesión de instalación y partida que consulta la app. Guarda último jugado y tiempo de juego en los archivos del WPF. |
+| `kero-profiles` | Crear y editar perfiles en `perfiles.json`: validación en Rust (campos, nombres repetidos y nombres que Windows no admite), revisión base, bloqueo y verificación. Versión y loader no cambian al editar; renombrar mueve la carpeta, como el WPF. |
 
-## App de escritorio (Fase 2C)
+## App de escritorio
 
-`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (Vanilla con cuenta offline), ajustes informativos y el
-asistente de importación, cuyo único comando de escritura guarda en la carpeta de Next elegida. Detalles, seguridad y comandos: [`apps/desktop/README.md`](apps/desktop/README.md).
+`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (Vanilla con cuenta offline), crear y editar
+perfiles y Ajustes › Cuenta, todo sobre la carpeta `.TecniLauncher` elegida. Detalles, seguridad y
+comandos: [`apps/desktop/README.md`](apps/desktop/README.md).
 
 **Interfaz provisional:** es una herramienta técnica para probar el núcleo, no el diseño final. La
 versión final tomará como referencia el KeroLauncher WPF actual y conservará su identidad visual;
 antes de ampliar o rediseñar pantallas se revisará la interfaz actual y se aprobará una propuesta
 visual.
 
-## Vista previa de migración (solo lectura)
+## Inspeccionar los datos del WPF (solo lectura)
 
 ```powershell
 cd next
@@ -48,16 +50,7 @@ No crea, modifica, mueve ni borra archivos, y no lee sesiones ni secretos.
 | 4 | No hay perfiles ni configuración legibles |
 | 5 | Error de lectura del sistema |
 
-## Importación a Next
-
-```powershell
-cargo run -p kero-import --bin kero-import -- --legacy-root <ORIGEN> --dest <DESTINO> [--profile <ID>]... [--all-profiles] [--settings] [--confirm <CÓDIGO>]
-```
-
-Sin `--confirm` solo muestra el plan. Formato, reglas de identidad, conflictos, códigos de salida,
-recuperación y pasos para probar con datos falsos: [`docs/storage-and-import.md`](docs/storage-and-import.md).
-
-Códigos de instancia («Compartir» / «Usar código», otra importación distinta, aún no activada):
+Códigos de instancia («Compartir» / «Usar código», aún no activados):
 investigación del WPF y plan en [`docs/instance-codes.md`](docs/instance-codes.md).
 
 ## Pruebas

@@ -1,64 +1,85 @@
-//! Crear y editar perfiles. Solo carpetas temporales y datos ficticios.
+//! Crear y editar perfiles sobre `Data/perfiles.json` y `Data/config.json` del WPF, en carpetas
+//! temporales. Se parte del fixture `stj_escapes` de `kero-legacy`, generado con
+//! `System.Text.Json` y las mismas opciones que el WPF.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kero_import::{apply, plan, ApplyOptions, CandidateStatus, ProfileSelection, Selection};
-use kero_profiles::{
-    create_profile, update_profile, Field, GameInput, IconInput, LoaderChoice, ProfileErrorCode,
-    ProfileInput, SaveOptions, INSTANCES_DIR,
+use kero_legacy::wpf::to_wpf_bytes;
+use kero_profiles::{delete_profile, 
+    create_profile, set_offline_name, update_profile, Field, GameInput, IconInput, LoaderChoice,
+    ProfileErrorCode, ProfileInput, SaveOptions,
 };
-use kero_storage::{load, FailPoint, StoredIcon, StoredLoader, BACKUP_DIR, LOCK_FILE, STATE_FILE};
+use serde_json::{json, Value};
 
 static N: AtomicU32 = AtomicU32::new(0);
 
-struct TempDir(PathBuf);
+struct Root(PathBuf);
 
-impl TempDir {
+impl Root {
+    /// `.TecniLauncher` temporal con `Data/` copiado del fixture y sus instancias creadas.
     fn new(tag: &str) -> Self {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let p = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().join(format!(
             "kero-profiles-{tag}-{}-{nanos}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
-        fs::create_dir_all(&p).unwrap();
-        Self(kero_storage::canonical(&p).unwrap())
+        let data = root.join("Data");
+        fs::create_dir_all(&data).unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kero-legacy/tests/fixtures/stj_escapes/Data");
+        for f in ["perfiles.json", "config.json"] {
+            let mut v: Value = serde_json::from_slice(&fs::read(fixture.join(f)).unwrap()).unwrap();
+            // Las rutas del fixture son ficticias: se cambian por las temporales.
+            if let Some(list) = v.as_array_mut() {
+                for p in list {
+                    let name = p["Nombre"].as_str().unwrap().to_owned();
+                    // Un nombre que Windows no admite como carpeta usa otra (no se renombra).
+                    let folder = if name.chars().any(|c| "<>:\"/\\|?*".contains(c)) {
+                        "Especial".to_owned()
+                    } else {
+                        name
+                    };
+                    let dir = root.join("Instances").join(folder);
+                    fs::create_dir_all(dir.join("saves")).unwrap();
+                    p["RutaCarpeta"] = json!(dir.to_str().unwrap());
+                }
+            }
+            fs::write(data.join(f), to_wpf_bytes(&v)).unwrap();
+        }
+        Self(root)
     }
-    fn join(&self, s: &str) -> PathBuf {
-        self.0.join(s)
+    fn data(&self, f: &str) -> PathBuf {
+        self.0.join("Data").join(f)
+    }
+    fn json(&self, f: &str) -> Value {
+        serde_json::from_slice(&fs::read(self.data(f)).unwrap()).unwrap()
+    }
+    fn put(&self, f: &str, v: &Value) {
+        fs::write(self.data(f), to_wpf_bytes(v)).unwrap();
+    }
+    fn revision(&self) -> u64 {
+        kero_view::library_view(&self.0).unwrap().revision
+    }
+    /// Nombre del perfil `i` del fixture.
+    fn name(&self, i: usize) -> String {
+        self.json("perfiles.json")[i]["Nombre"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 }
 
-impl Drop for TempDir {
+impl Drop for Root {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-/// Todos los archivos bajo `dir` con su contenido.
-fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut out = BTreeMap::new();
-    fn walk(d: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for e in fs::read_dir(d).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                walk(&p, out);
-            } else {
-                out.insert(p.clone(), fs::read(&p).unwrap());
-            }
-        }
-    }
-    if dir.exists() {
-        walk(dir, &mut out);
-    }
-    out
 }
 
 fn input(name: &str) -> ProfileInput {
@@ -66,466 +87,272 @@ fn input(name: &str) -> ProfileInput {
         name: name.into(),
         game: Some(GameInput {
             minecraft_version: "1.21.1".into(),
-            loader: LoaderChoice::Fabric,
-            loader_version: Some("0.16.5".into()),
-        }),
-        memory_mb: Some(4096),
-        icon: IconInput::Builtin { index: 3 },
-    }
-}
-
-fn next_dir(tmp: &TempDir) -> PathBuf {
-    let d = tmp.join("next");
-    fs::create_dir_all(&d).unwrap();
-    d
-}
-
-fn revision(dest: &Path) -> u64 {
-    load(dest).unwrap().state.revision
-}
-
-#[test]
-fn create_saves_only_state_json_and_keeps_the_new_profile_selected() {
-    let tmp = TempDir::new("create");
-    let dest = next_dir(&tmp);
-
-    let r = create_profile(&dest, 0, &input("  Mi perfil  "), &SaveOptions::default()).unwrap();
-    assert!(r.written);
-    assert_eq!(r.revision, 1);
-    assert!(r.backup.is_none(), "no había estado anterior que copiar");
-
-    // UUID v4, no derivado del nombre.
-    let id = &r.profile_id;
-    assert_eq!(id.len(), 36);
-    assert_eq!(&id[14..15], "4");
-
-    let p = &r.library.profiles[0];
-    assert_eq!(p.id, *id);
-    assert_eq!(p.name, "Mi perfil", "se recorta el nombre");
-    assert_eq!(p.loader, "Fabric");
-    assert_eq!(p.loader_version.as_deref(), Some("0.16.5"));
-    assert_eq!(p.memory_mb, Some(4096));
-    assert!(!p.imported);
-    assert_eq!(p.game_dir_status.group, "pending");
-
-    // La carpeta de juego es propia de Next, va por ID y no se crea todavía.
-    let stored = load(&dest).unwrap().state.profiles[0].clone();
-    assert!(!stored.game_dir.external);
-    assert_eq!(stored.game_dir_path(), dest.join(INSTANCES_DIR).join(id));
-    assert!(!dest.join(INSTANCES_DIR).exists());
-    let files: Vec<_> = fs::read_dir(&dest)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(files, vec![STATE_FILE.to_string()]);
-
-    // Un segundo guardado deja copia del anterior.
-    let r2 = create_profile(&dest, 1, &input("Otro"), &SaveOptions::default()).unwrap();
-    assert_eq!(r2.revision, 2);
-    assert!(Path::new(r2.backup.as_deref().unwrap()).exists());
-    assert_eq!(r2.library.profiles.len(), 2);
-    assert_ne!(r2.profile_id, r.profile_id);
-}
-
-#[test]
-fn edit_changes_only_the_edited_fields() {
-    let tmp = TempDir::new("edit");
-    let dest = next_dir(&tmp);
-    let id = create_profile(&dest, 0, &input("Base"), &SaveOptions::default())
-        .unwrap()
-        .profile_id;
-    let before = load(&dest).unwrap().state.profiles[0].clone();
-
-    let edit = ProfileInput {
-        name: "Renombrado".into(),
-        game: Some(GameInput {
-            minecraft_version: "1.20.4".into(),
             loader: LoaderChoice::Vanilla,
             loader_version: None,
         }),
         memory_mb: Some(6144),
-        icon: IconInput::Builtin { index: 7 },
-    };
-    let r = update_profile(&dest, 1, &id, &edit, &SaveOptions::default()).unwrap();
-    assert!(r.written);
-    assert_eq!(r.profile_id, id);
-    let after = load(&dest).unwrap().state.profiles[0].clone();
-    assert_eq!(after.name, "Renombrado");
-    assert_eq!(after.minecraft_version, "1.20.4");
-    assert_eq!(after.loader, StoredLoader::Vanilla);
-    assert_eq!(after.loader_version, None);
-    assert_eq!(after.memory_mb, Some(6144));
-    assert_eq!(after.icon, StoredIcon::Builtin(7));
-    // Lo demás, igual: ID, carpeta (renombrar no mueve nada), tiempo y origen.
-    assert_eq!(after.id, before.id);
-    assert_eq!(after.game_dir, before.game_dir);
-    assert_eq!(after.seconds_played, before.seconds_played);
-    assert_eq!(after.origin, None);
+        icon: IconInput::Builtin { index: 4 },
+    }
+}
 
-    // «Conservar icono» y sin cambios: no escribe ni hace copia.
-    let same = ProfileInput {
-        icon: IconInput::Keep,
+/// Entrada para editar `name` sin tocar juego ni icono.
+fn edit(name: &str, memory_mb: u32) -> ProfileInput {
+    ProfileInput {
+        name: name.into(),
         game: None,
-        ..edit
-    };
-    let bytes = fs::read(dest.join(STATE_FILE)).unwrap();
-    let backups = snapshot(&dest.join(BACKUP_DIR)).len();
-    let r = update_profile(&dest, 2, &id, &same, &SaveOptions::default()).unwrap();
-    assert!(!r.written);
-    assert_eq!(r.revision, 2);
-    assert_eq!(r.profile_id, id);
-    assert_eq!(fs::read(dest.join(STATE_FILE)).unwrap(), bytes);
-    assert_eq!(snapshot(&dest.join(BACKUP_DIR)).len(), backups);
-}
-
-#[test]
-fn invalid_data_is_rejected_field_by_field_and_nothing_is_written() {
-    let tmp = TempDir::new("invalid");
-    let dest = next_dir(&tmp);
-    create_profile(&dest, 0, &input("Existente"), &SaveOptions::default()).unwrap();
-    let bytes = fs::read(dest.join(STATE_FILE)).unwrap();
-
-    let cases: Vec<(ProfileInput, Field)> = vec![
-        (
-            ProfileInput {
-                name: "   ".into(),
-                ..input("x")
-            },
-            Field::Name,
-        ),
-        (
-            ProfileInput {
-                name: "a".repeat(49),
-                ..input("x")
-            },
-            Field::Name,
-        ),
-        (
-            ProfileInput {
-                name: "mal/nombre".into(),
-                ..input("x")
-            },
-            Field::Name,
-        ),
-        (
-            ProfileInput {
-                name: "con\ttab".into(),
-                ..input("x")
-            },
-            Field::Name,
-        ),
-        (
-            ProfileInput {
-                name: "..".into(),
-                ..input("x")
-            },
-            Field::Name,
-        ),
-        (
-            ProfileInput {
-                game: None,
-                ..input("Sin versión")
-            },
-            Field::MinecraftVersion,
-        ),
-        (
-            ProfileInput {
-                game: Some(GameInput {
-                    minecraft_version: "1.21 beta".into(),
-                    loader: LoaderChoice::Vanilla,
-                    loader_version: None,
-                }),
-                ..input("Versión mala")
-            },
-            Field::MinecraftVersion,
-        ),
-        (
-            ProfileInput {
-                game: Some(GameInput {
-                    minecraft_version: "  ".into(),
-                    loader: LoaderChoice::Fabric,
-                    loader_version: None,
-                }),
-                ..input("Versión vacía")
-            },
-            Field::MinecraftVersion,
-        ),
-        (
-            ProfileInput {
-                game: Some(GameInput {
-                    minecraft_version: "1.21.1".into(),
-                    loader: LoaderChoice::Vanilla,
-                    loader_version: Some("0.16".into()),
-                }),
-                ..input("Vanilla con loader")
-            },
-            Field::LoaderVersion,
-        ),
-        (
-            ProfileInput {
-                game: Some(GameInput {
-                    minecraft_version: "1.21.1".into(),
-                    loader: LoaderChoice::Forge,
-                    loader_version: Some("52;rm".into()),
-                }),
-                ..input("Loader malo")
-            },
-            Field::LoaderVersion,
-        ),
-        (
-            ProfileInput {
-                memory_mb: Some(100),
-                ..input("Poca")
-            },
-            Field::MemoryMb,
-        ),
-        (
-            ProfileInput {
-                memory_mb: Some(1 << 20),
-                ..input("Mucha")
-            },
-            Field::MemoryMb,
-        ),
-        (
-            ProfileInput {
-                icon: IconInput::Builtin { index: 11 },
-                ..input("Icono")
-            },
-            Field::Icon,
-        ),
-        (
-            ProfileInput {
-                icon: IconInput::Builtin { index: 0 },
-                ..input("Icono 0")
-            },
-            Field::Icon,
-        ),
-    ];
-    for (bad, field) in cases {
-        let e = create_profile(&dest, 1, &bad, &SaveOptions::default()).unwrap_err();
-        assert_eq!(e.code, ProfileErrorCode::Invalid, "{bad:?}");
-        assert!(e.fields.iter().any(|f| f.field == field), "{bad:?}: {e:?}");
+        memory_mb: Some(memory_mb),
+        icon: IconInput::Keep,
     }
-    assert_eq!(fs::read(dest.join(STATE_FILE)).unwrap(), bytes);
-    assert_eq!(revision(&dest), 1);
+}
+
+fn opts() -> SaveOptions {
+    SaveOptions::default()
 }
 
 #[test]
-fn names_are_unique_without_case() {
-    let tmp = TempDir::new("names");
-    let dest = next_dir(&tmp);
-    let a = create_profile(&dest, 0, &input("Survival"), &SaveOptions::default())
-        .unwrap()
-        .profile_id;
-    create_profile(&dest, 1, &input("Creativo"), &SaveOptions::default()).unwrap();
+fn creating_adds_a_wpf_profile_and_its_folder() {
+    let r = Root::new("create");
+    let before = r.json("perfiles.json");
+    let before_bytes = fs::read(r.data("perfiles.json")).unwrap();
+    let n = before.as_array().unwrap().len();
+    let res = create_profile(&r.0, r.revision(), &input("Mundo nuevo"), &opts()).unwrap();
+    assert!(res.written);
+    assert_eq!(res.profile_id, "Mundo nuevo");
+    assert!(res.library.profiles.iter().any(|p| p.id == "Mundo nuevo"));
 
-    let e = create_profile(&dest, 2, &input("SURVIVAL"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::NameInUse);
-    assert_eq!(e.fields[0].field, Field::Name);
-
-    let e = update_profile(&dest, 2, &a, &input("creativo"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::NameInUse);
-
-    // Cambiar solo las mayúsculas del propio nombre sí se puede.
-    let r = update_profile(&dest, 2, &a, &input("SURVIVAL"), &SaveOptions::default()).unwrap();
-    assert!(r.written);
-    assert_eq!(revision(&dest), 3);
-}
-
-#[test]
-fn a_changed_store_is_never_overwritten() {
-    let tmp = TempDir::new("stale");
-    let dest = next_dir(&tmp);
-    let id = create_profile(&dest, 0, &input("Uno"), &SaveOptions::default())
-        .unwrap()
-        .profile_id;
-    // Otra ventana guarda mientras el formulario estaba abierto (revisión 1 → 2).
-    create_profile(&dest, 1, &input("Dos"), &SaveOptions::default()).unwrap();
-    let bytes = fs::read(dest.join(STATE_FILE)).unwrap();
-
-    let e = update_profile(&dest, 1, &id, &input("Cambio"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::Changed);
-    assert!(!e.recovery.is_empty());
-    let e = create_profile(&dest, 1, &input("Tres"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::Changed);
-    assert_eq!(fs::read(dest.join(STATE_FILE)).unwrap(), bytes);
-
-    let e =
-        update_profile(&dest, 2, "no-existe", &input("X"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::NotFound);
-}
-
-#[test]
-fn locked_or_forbidden_folders_are_refused() {
-    let tmp = TempDir::new("locked");
-    let dest = next_dir(&tmp);
-    create_profile(&dest, 0, &input("Uno"), &SaveOptions::default()).unwrap();
-    fs::write(dest.join(LOCK_FILE), "pid=1 host=otro created_unix_nanos=0").unwrap();
-    let e = create_profile(&dest, 1, &input("Dos"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::Locked);
-    assert!(!e.recovery.is_empty());
-    assert_eq!(revision(&dest), 1);
-    fs::remove_file(dest.join(LOCK_FILE)).unwrap();
-
-    // Una carpeta de datos dentro de la carpeta de juego de uno de sus perfiles.
-    let game = tmp.join("juego");
-    let inner = game.join("next");
-    fs::create_dir_all(&inner).unwrap();
-    let state = serde_json::json!({
-        "schema_version": 1, "revision": 1, "settings": null, "imports": [],
-        "profiles": [{
-            "id": "11111111-1111-4111-8111-111111111111", "name": "Raro",
-            "minecraft_version": "1.21.1", "loader": "vanilla", "loader_version": null,
-            "game_dir": { "path": game.display().to_string(), "external": true },
-            "memory_mb": null, "performance_mode": false, "seconds_played": 0,
-            "icon": "default", "origin": null
-        }]
-    });
-    fs::write(
-        inner.join(STATE_FILE),
-        serde_json::to_vec_pretty(&state).unwrap(),
-    )
-    .unwrap();
-    let e = create_profile(&inner, 1, &input("Dos"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::ForbiddenDestination);
-
-    // Una carpeta que no existe no se crea.
-    let gone = tmp.join("no-existe");
-    let e = create_profile(&gone, 0, &input("X"), &SaveOptions::default()).unwrap_err();
-    assert_eq!(e.code, ProfileErrorCode::ForbiddenDestination);
-    assert!(!gone.exists());
-}
-
-#[test]
-fn a_failed_save_never_reports_success_and_keeps_state_json() {
-    let tmp = TempDir::new("fail");
-    let dest = next_dir(&tmp);
-    let id = create_profile(&dest, 0, &input("Uno"), &SaveOptions::default())
-        .unwrap()
-        .profile_id;
-    let bytes = fs::read(dest.join(STATE_FILE)).unwrap();
-    for at in [FailPoint::AfterTempWrite, FailPoint::AfterBackup] {
-        let opts = SaveOptions { fail_at: Some(at) };
-        let e = create_profile(&dest, 1, &input("Dos"), &opts).unwrap_err();
-        assert_eq!(e.code, ProfileErrorCode::WriteFailed, "{at:?}");
-        assert!(!e.recovery.is_empty());
-        let e = update_profile(&dest, 1, &id, &input("Cambio"), &opts).unwrap_err();
-        assert_eq!(e.code, ProfileErrorCode::WriteFailed, "{at:?}");
-        assert_eq!(fs::read(dest.join(STATE_FILE)).unwrap(), bytes);
-        assert!(!dest.join(LOCK_FILE).exists(), "el bloqueo se suelta");
+    let list = r.json("perfiles.json");
+    assert_eq!(list.as_array().unwrap().len(), n + 1);
+    let p = &list[n];
+    let keys: Vec<&str> = p.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "Nombre",
+            "Version",
+            "TipoLoader",
+            "RutaCarpeta",
+            "SegundosJugados",
+            "ModoRendimientoActivado",
+            "MemoriaRam",
+            "VersionLoaderExacta",
+            "IconoPath",
+            "TiempoJugadoFormateado",
+            "DetallesVisuales"
+        ],
+        "mismos campos y orden que el WPF"
+    );
+    assert_eq!(p["TipoLoader"], json!("Vanilla"));
+    assert_eq!(p["Version"], json!("1.21.1"));
+    assert_eq!(p["MemoriaRam"], json!(6144));
+    assert_eq!(p["SegundosJugados"], json!(0));
+    assert_eq!(p["IconoPath"], json!("/Resources/Icons/icon4.png"));
+    assert_eq!(p["VersionLoaderExacta"], json!(""));
+    assert_eq!(p["TiempoJugadoFormateado"], json!("0h 0m"));
+    assert_eq!(p["DetallesVisuales"], json!("Vanilla  \u{2022}  6 GB RAM"));
+    let dir = r.0.join("Instances").join("Mundo nuevo");
+    assert_eq!(p["RutaCarpeta"], json!(dir.to_str().unwrap()));
+    assert!(dir.is_dir(), "la carpeta se crea, como en el WPF");
+    // El archivo anterior queda como .bak y los otros perfiles no cambian.
+    assert_eq!(fs::read(r.data("perfiles.json.bak")).unwrap(), before_bytes);
+    for i in 0..n {
+        assert_eq!(list[i], before[i]);
     }
-    // Y después se puede guardar normalmente.
-    assert!(create_profile(&dest, 1, &input("Dos"), &SaveOptions::default()).is_ok());
-}
-
-/// Origen WPF ficticio con una carpeta de juego que tiene un mundo y un mod.
-fn legacy_with_game(tmp: &TempDir) -> (PathBuf, PathBuf) {
-    let game = tmp.join("instancias").join("Survival");
-    fs::create_dir_all(game.join("saves").join("Mundo")).unwrap();
-    fs::create_dir_all(game.join("mods")).unwrap();
-    fs::write(
-        game.join("saves").join("Mundo").join("level.dat"),
-        b"mundo ficticio",
-    )
-    .unwrap();
-    fs::write(game.join("mods").join("mod.jar"), b"mod ficticio").unwrap();
-    let legacy = tmp.join("legacy");
-    fs::create_dir_all(legacy.join("Data")).unwrap();
-    let perfiles = serde_json::json!([{
-        "Nombre": "Survival", "Version": "1.20.1", "TipoLoader": "Forge",
-        "RutaCarpeta": game.display().to_string(), "SegundosJugados": 3600,
-        "ModoRendimientoActivado": true, "MemoriaRam": 3000,
-        "VersionLoaderExacta": "47.2.0", "IconoPath": "/Resources/Icons/icon5.png"
-    }]);
-    fs::write(
-        legacy.join("Data").join("perfiles.json"),
-        serde_json::to_vec_pretty(&perfiles).unwrap(),
-    )
-    .unwrap();
-    (legacy, game)
-}
-
-fn import_all(legacy: &Path, dest: &Path) -> kero_import::ImportPlan {
-    plan(
-        legacy,
-        dest,
-        &Selection {
-            profiles: ProfileSelection::All,
-            settings: false,
-        },
-    )
-    .unwrap()
 }
 
 #[test]
-fn imported_profiles_can_be_edited_only_in_next() {
-    let tmp = TempDir::new("imported");
-    let (legacy, game) = legacy_with_game(&tmp);
-    let dest = next_dir(&tmp);
-    apply(&import_all(&legacy, &dest), &ApplyOptions::default()).unwrap();
-    let imported = load(&dest).unwrap().state.profiles[0].clone();
-    assert!(imported.origin.is_some());
+fn an_existing_instance_folder_is_never_reused() {
+    let r = Root::new("existing-dir");
+    fs::create_dir_all(r.0.join("Instances").join("Huérfana")).unwrap();
+    let before = fs::read(r.data("perfiles.json")).unwrap();
+    let e = create_profile(&r.0, r.revision(), &input("Huérfana"), &opts()).unwrap_err();
+    assert_eq!(e.code, ProfileErrorCode::NameInUse);
+    assert_eq!(fs::read(r.data("perfiles.json")).unwrap(), before);
+}
 
-    let legacy_before = snapshot(&legacy);
-    let game_before = snapshot(&game);
+#[test]
+fn editing_changes_only_what_changed_and_keeps_the_rest() {
+    let r = Root::new("edit");
+    let name = r.name(1);
+    // Un campo que Next no conoce se conserva.
+    let mut v = r.json("perfiles.json");
+    v[1]["CampoFuturo"] = json!([1, 2]);
+    r.put("perfiles.json", &v);
 
-    // Cambiar versión o loader no se permite en un importado.
-    let e = update_profile(
-        &dest,
-        1,
-        &imported.id,
-        &input("Otro"),
-        &SaveOptions::default(),
-    )
-    .unwrap_err();
+    let res = update_profile(&r.0, r.revision(), &name, &edit(&name, 8192), &opts()).unwrap();
+    assert!(res.written);
+    assert_eq!(res.profile_id, name);
+    let after = r.json("perfiles.json");
+    assert_eq!(after[1]["MemoriaRam"], json!(8192));
+    assert!(after[1]["DetallesVisuales"]
+        .as_str()
+        .unwrap()
+        .ends_with("  8 GB RAM"));
+    assert_eq!(after[1]["CampoFuturo"], json!([1, 2]));
+    for k in [
+        "IconoPath",
+        "SegundosJugados",
+        "Version",
+        "TipoLoader",
+        "RutaCarpeta",
+    ] {
+        assert_eq!(after[1][k], v[1][k], "{k}");
+    }
+    assert_eq!(after[0], v[0], "el otro perfil no cambia");
+
+    // Sin cambios: no se escribe nada.
+    let bytes = fs::read(r.data("perfiles.json")).unwrap();
+    let res = update_profile(&r.0, r.revision(), &name, &edit(&name, 8192), &opts()).unwrap();
+    assert!(!res.written);
+    assert_eq!(fs::read(r.data("perfiles.json")).unwrap(), bytes);
+
+    // Versión y loader no se cambian en un perfil existente.
+    let mut g = input(&name);
+    g.game.as_mut().unwrap().minecraft_version = "1.2.5".into();
+    let e = update_profile(&r.0, r.revision(), &name, &g, &opts()).unwrap_err();
     assert_eq!(e.code, ProfileErrorCode::GameLocked);
+    assert_eq!(fs::read(r.data("perfiles.json")).unwrap(), bytes);
+}
 
-    // Conservar la memoria importada (3000 MB) aunque no sea múltiplo de 512, e icono.
-    let keep = ProfileInput {
-        name: "Survival en Next".into(),
-        game: None,
-        memory_mb: Some(3000),
-        icon: IconInput::Keep,
-    };
-    let r = update_profile(&dest, 1, &imported.id, &keep, &SaveOptions::default()).unwrap();
-    assert!(r.written);
-    let p = &r.library.profiles[0];
-    assert!(p.imported);
-    assert_eq!(p.name, "Survival en Next");
+#[test]
+fn renaming_moves_the_folder_like_the_wpf_and_never_merges() {
+    let r = Root::new("rename");
+    let name = r.name(1);
+    let old_dir = r.0.join("Instances").join(&name);
+    fs::write(old_dir.join("saves").join("mundo.dat"), b"datos").unwrap();
+    let mut c = r.json("config.json");
+    c["UltimoPerfil"] = json!(name);
+    r.put("config.json", &c);
 
-    let edited = ProfileInput {
-        memory_mb: Some(8192),
-        icon: IconInput::Builtin { index: 9 },
-        ..keep
-    };
-    update_profile(&dest, 2, &imported.id, &edited, &SaveOptions::default()).unwrap();
+    // Ya hay una carpeta con el nombre nuevo: error y nada cambia.
+    fs::create_dir_all(r.0.join("Instances").join("Ocupado")).unwrap();
+    let before = fs::read(r.data("perfiles.json")).unwrap();
+    assert!(update_profile(&r.0, r.revision(), &name, &edit("Ocupado", 4096), &opts()).is_err());
+    assert_eq!(fs::read(r.data("perfiles.json")).unwrap(), before);
+    assert!(old_dir.join("saves").join("mundo.dat").exists());
 
-    let after = load(&dest).unwrap().state.profiles[0].clone();
+    let res = update_profile(
+        &r.0,
+        r.revision(),
+        &name,
+        &edit("Supervivencia", 4096),
+        &opts(),
+    )
+    .unwrap();
+    assert_eq!(res.profile_id, "Supervivencia");
+    let new_dir = r.0.join("Instances").join("Supervivencia");
+    assert!(!old_dir.exists());
     assert_eq!(
-        after.origin, imported.origin,
-        "se conserva la identidad del WPF"
+        fs::read(new_dir.join("saves").join("mundo.dat")).unwrap(),
+        b"datos"
     );
+    let p = &r.json("perfiles.json")[1];
+    assert_eq!(p["Nombre"], json!("Supervivencia"));
+    assert_eq!(p["RutaCarpeta"], json!(new_dir.to_str().unwrap()));
     assert_eq!(
-        after.game_dir, imported.game_dir,
-        "sigue apuntando a la misma carpeta"
+        r.json("config.json")["UltimoPerfil"],
+        json!("Supervivencia")
     );
-    assert_eq!(after.minecraft_version, "1.20.1");
-    assert_eq!(after.loader, StoredLoader::Forge);
-    assert_eq!(after.seconds_played, 3600);
-    assert!(after.performance_mode);
-    assert_eq!(after.memory_mb, Some(8192));
-    assert_eq!(after.icon, StoredIcon::Builtin(9));
+}
 
-    // El WPF y la carpeta de juego (mundo y mod) no cambian.
-    assert_eq!(snapshot(&legacy), legacy_before);
-    assert_eq!(snapshot(&game), game_before);
+#[test]
+fn invalid_input_is_rejected_and_nothing_is_written() {
+    let r = Root::new("invalid");
+    let before = fs::read(r.data("perfiles.json")).unwrap();
+    let rev = r.revision();
+    let long = "x".repeat(49);
+    for name in ["", "a/b", "CON", "termina.", long.as_str()] {
+        let e = create_profile(&r.0, rev, &input(name), &opts()).unwrap_err();
+        assert_eq!(e.code, ProfileErrorCode::Invalid, "{name:?}");
+        assert_eq!(e.fields[0].field, Field::Name, "{name:?}");
+    }
+    let mut i = input("Bien");
+    i.memory_mb = Some(100);
+    let e = create_profile(&r.0, rev, &i, &opts()).unwrap_err();
+    assert_eq!(e.fields[0].field, Field::MemoryMb);
+    // Nombre repetido, sin distinguir mayúsculas.
+    let taken = r.name(1).to_uppercase();
+    let e = create_profile(&r.0, rev, &input(&taken), &opts()).unwrap_err();
+    assert_eq!(e.code, ProfileErrorCode::NameInUse);
+    assert_eq!(fs::read(r.data("perfiles.json")).unwrap(), before);
+}
 
-    // Volver a ejecutar el asistente: «ya importado» y no escribe nada.
-    let again = import_all(&legacy, &dest);
-    assert_eq!(again.candidates[0].status, CandidateStatus::AlreadyImported);
-    assert!(!again.has_changes());
-    let r = apply(&again, &ApplyOptions::default()).unwrap();
-    assert!(!r.written);
-    let still = load(&dest).unwrap().state.profiles[0].clone();
-    assert_eq!(still, after, "las ediciones de Next se conservan");
+#[test]
+fn changed_files_are_never_overwritten() {
+    let r = Root::new("changed");
+    let rev = r.revision();
+    // Otro programa cambia perfiles.json después de que el usuario abrió el formulario.
+    let mut v = r.json("perfiles.json");
+    v[0]["MemoriaRam"] = json!(2048);
+    r.put("perfiles.json", &v);
+    let e = create_profile(&r.0, rev, &input("Otro"), &opts()).unwrap_err();
+    assert_eq!(e.code, ProfileErrorCode::Changed);
+    assert_eq!(r.json("perfiles.json"), v);
+}
+
+#[test]
+fn a_damaged_profiles_file_is_left_alone() {
+    let r = Root::new("damaged");
+    fs::write(r.data("perfiles.json"), b"[ {\"Nombre\": ").unwrap();
+    assert!(kero_view::library_view(&r.0).is_err());
+    let e = create_profile(&r.0, 0, &input("Otro"), &opts()).unwrap_err();
+    assert_eq!(e.code, ProfileErrorCode::StoreCorrupt);
+    assert_eq!(
+        fs::read(r.data("perfiles.json")).unwrap(),
+        b"[ {\"Nombre\": "
+    );
+}
+
+#[test]
+fn the_offline_name_goes_to_config_json() {
+    let r = Root::new("offline");
+    let before = r.json("config.json");
+    let e = set_offline_name(&r.0, r.revision(), "no válido", &opts()).unwrap_err();
+    assert_eq!(e.fields[0].field, Field::OfflineName);
+    let res = set_offline_name(&r.0, r.revision(), " Otro_99 ", &opts()).unwrap();
+    assert!(res.written);
+    assert_eq!(
+        r.json("config.json")["UltimoNombreOffline"],
+        json!("Otro_99")
+    );
+    // El resto de ajustes y su orden se conservan.
+    let after = r.json("config.json");
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&after), keys(&before));
+    for k in keys(&before) {
+        if k != "UltimoNombreOffline" {
+            assert_eq!(after[&k], before[&k], "{k}");
+        }
+    }
+    // Igual que antes: no se escribe.
+    assert!(
+        !set_offline_name(&r.0, r.revision(), "Otro_99", &opts())
+            .unwrap()
+            .written
+    );
+}
+
+#[test]
+fn an_empty_tecnilauncher_folder_starts_empty_and_is_created_on_save() {
+    let r = Root::new("empty");
+    fs::remove_dir_all(r.0.join("Data")).unwrap();
+    let v = kero_view::library_view(&r.0).unwrap();
+    assert!(!v.has_data && v.profiles.is_empty());
+    let res = create_profile(&r.0, v.revision, &input("Primero"), &opts()).unwrap();
+    assert!(res.written);
+    assert_eq!(r.json("perfiles.json").as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn deleting_removes_the_profile_and_only_its_instances_folder() {
+    let r = Root::new("delete");
+    let n = r.json("perfiles.json").as_array().unwrap().len();
+    create_profile(&r.0, r.revision(), &input("Para borrar"), &opts()).unwrap();
+    let dir = r.0.join("Instances").join("Para borrar");
+    assert!(dir.is_dir());
+    fs::write(dir.join("x.txt"), b"x").unwrap();
+    let res = delete_profile(&r.0, r.revision(), "Para borrar", &opts()).unwrap();
+    assert!(res.written && res.profile_id.is_empty());
+    assert!(!dir.exists());
+    assert_eq!(r.json("perfiles.json").as_array().unwrap().len(), n);
+    assert!(delete_profile(&r.0, r.revision(), "Para borrar", &opts()).is_err());
 }

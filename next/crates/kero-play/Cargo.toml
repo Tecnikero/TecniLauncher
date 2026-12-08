@@ -10,10 +10,12 @@ publish.workspace = true
 [dependencies]
 kero-core.workspace = true
 kero-storage.workspace = true
+kero-legacy.workspace = true
 kero-minecraft.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
 kero-profiles.workspace = true
+kero-view.workspace = true
 kero-minecraft = { workspace = true, features = ["testing"] }

@@ -1,9 +1,10 @@
 //! Instalación verificada de una versión Vanilla y del Java de Mojang que pide.
 //!
-//! Todo se guarda bajo `<datos de Next>/minecraft/` (nunca en la carpeta del launcher WPF):
+//! Todo se guarda bajo una raíz de Minecraft: en la app, `Global/` de `.TecniLauncher` (la misma
+//! carpeta compartida que usaba el launcher WPF con CmlLib, ver [`Layout::at`]):
 //!
 //! ```text
-//! minecraft/
+//! <raíz>/
 //!   versions/<id>/<id>.json, <id>.jar
 //!   libraries/…
 //!   assets/indexes/<índice>.json, assets/objects/xx/<hash>, assets/log_configs/…
@@ -16,6 +17,9 @@
 //!   descarga. Si no, se descarga a `<archivo>.kero-part`, se comprueba y solo entonces se
 //!   renombra: nunca queda un archivo a medias con su nombre final.
 //! - Si los metadatos ya están en disco, repetir no hace ninguna petición de red.
+//! - Un `Global/` del WPF se aprovecha tal cual: `versions`, `libraries` y `assets` tienen el
+//!   formato de Mojang y pasan la comprobación sin descargar. Java no: CmlLib lo guarda en
+//!   `runtime/<sistema>/<componente>/`, así que Next instala el suyo al lado sin tocar aquel.
 //! - Cancelar es seguro en cualquier momento de la instalación.
 
 use std::collections::BTreeSet;
@@ -49,10 +53,14 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// `data_folder` es la carpeta de datos de Next (absoluta).
+    /// `data_folder` es una carpeta de datos con la raíz en `minecraft/` (absoluta).
     pub fn new(data_folder: &Path) -> Self {
+        Self::at(&data_folder.join("minecraft"))
+    }
+    /// Raíz de Minecraft exacta (absoluta), p. ej. `%APPDATA%\.TecniLauncher\Global`.
+    pub fn at(root: &Path) -> Self {
         Self {
-            root: data_folder.join("minecraft"),
+            root: root.to_path_buf(),
         }
     }
     pub fn root(&self) -> &Path {
@@ -168,10 +176,10 @@ fn is_sha1(s: &str) -> bool {
 }
 
 /// Bloqueo de la carpeta `minecraft/` mientras se instala.
-struct InstallLock(PathBuf);
+pub(crate) struct InstallLock(PathBuf);
 
 impl InstallLock {
-    fn acquire(layout: &Layout) -> Result<Self, McError> {
+    pub(crate) fn acquire(layout: &Layout) -> Result<Self, McError> {
         fs::create_dir_all(layout.root())
             .map_err(|e| McError::io("No se pudo crear la carpeta minecraft", &e))?;
         let path = layout.root().join(LOCK_FILE);
@@ -238,7 +246,7 @@ fn corrupt(url: &str) -> McError {
     )
 }
 
-fn hex_sha1(bytes: &[u8]) -> String {
+pub(crate) fn hex_sha1(bytes: &[u8]) -> String {
     let mut h = Sha1::new();
     h.update(bytes);
     hex(&h.finalize())
@@ -249,7 +257,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// SHA-1 de un archivo, o `None` si no se puede leer.
-fn file_sha1(path: &Path) -> Option<String> {
+pub(crate) fn file_sha1(path: &Path) -> Option<String> {
     let mut f = fs::File::open(path).ok()?;
     let mut h = Sha1::new();
     io::copy(&mut f, &mut h).ok()?;
@@ -267,7 +275,7 @@ fn file_ok(path: &Path, size: u64, sha1: &str) -> bool {
 }
 
 /// Escribe `bytes` en `dest` pasando por un temporal.
-fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), McError> {
+pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), McError> {
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
     }
@@ -291,7 +299,7 @@ fn part_path(dest: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
@@ -302,17 +310,13 @@ pub fn check_supported(v: &VersionJson) -> Result<(), McError> {
         McError::new(
             McErrorCode::UnsupportedVersion,
             format!(
-                "Next todavía no sabe instalar Minecraft {} ({why}). Por ahora solo versiones \
-                 1.19 o más nuevas.",
+                "Next todavía no sabe instalar Minecraft {} ({why}).",
                 v.id
             ),
         )
     };
-    if v.arguments.is_none() || v.minecraft_arguments.is_some() {
-        return Err(unsupported("formato de arranque antiguo"));
-    }
-    if v.libraries.iter().any(|l| l.natives.is_some()) {
-        return Err(unsupported("bibliotecas nativas antiguas"));
+    if v.arguments.is_none() && v.minecraft_arguments.is_none() {
+        return Err(unsupported("no tiene argumentos de arranque"));
     }
     if v.java_version.is_none() {
         return Err(unsupported("no indica qué Java necesita"));
@@ -380,6 +384,7 @@ pub fn install(
 
     // 4. Lista completa de archivos.
     let mut entries = Vec::new();
+    let mut natives: Vec<(PathBuf, Vec<String>)> = Vec::new();
     let client = &version.downloads.client;
     entries.push(entry(
         &client.url,
@@ -406,6 +411,21 @@ pub fn install(
                 safe_join(&layout.libraries(), rel)?,
                 false,
             )?);
+        }
+        // Versiones antiguas: jar de natives que se extrae después.
+        if let Some(n) = lib.native_download(platform) {
+            let rel = n.path.as_deref().ok_or_else(|| {
+                McError::new(
+                    McErrorCode::Rejected,
+                    format!("Los natives de {} no tienen ruta.", lib.name),
+                )
+            })?;
+            let dest = safe_join(&layout.libraries(), rel)?;
+            natives.push((
+                dest.clone(),
+                lib.extract.clone().unwrap_or_default().exclude,
+            ));
+            entries.push(entry(&n.url, &n.sha1, n.size, dest, false)?);
         }
     }
     if let Some(log) = version.logging.as_ref().and_then(|l| l.client.as_ref()) {
@@ -535,6 +555,9 @@ pub fn install(
     }
     fs::create_dir_all(layout.natives(&version.id))
         .map_err(|e| McError::io("No se pudo crear la carpeta de natives", &e))?;
+    for (jar, exclude) in &natives {
+        extract_natives(jar, &exclude[..], &layout.natives(&version.id))?;
+    }
 
     let java_path = safe_join(&runtime_dir, platform.java_relative_path())?;
     if !java_path.is_file() {
@@ -706,6 +729,42 @@ fn load_version(layout: &Layout, id: &str, net: &Net<'_>) -> Result<VersionJson,
     check_supported(&v)?;
     write_atomic(&path, &bytes)?;
     Ok(v)
+}
+
+/// Extrae un jar de natives (versiones antiguas) a `dest`, como el launcher oficial: todo salvo
+/// las rutas excluidas (`META-INF/`). Solo rutas relativas seguras; no sobrescribe lo que ya está
+/// igual.
+pub(crate) fn extract_natives(jar: &Path, exclude: &[String], dest: &Path) -> Result<(), McError> {
+    let bad = || {
+        McError::new(
+            McErrorCode::DownloadCorrupt,
+            format!("No se pudieron extraer los natives de {}.", jar.display()),
+        )
+    };
+    let file = fs::File::open(jar).map_err(|e| McError::io("No se pudo abrir un jar de natives", &e))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| bad())?;
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).map_err(|_| bad())?;
+        if f.is_dir() {
+            continue;
+        }
+        let name = f.name().replace('\\', "/");
+        if exclude.iter().any(|x| name.starts_with(x.as_str())) {
+            continue;
+        }
+        let Some(rel) = f.enclosed_name().map(Path::to_path_buf) else {
+            return Err(bad());
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        let out = safe_join(dest, &rel)?;
+        if out.metadata().map_or(false, |m| m.len() == f.size()) {
+            continue;
+        }
+        let mut bytes = Vec::with_capacity(f.size() as usize);
+        std::io::Read::read_to_end(&mut f, &mut bytes).map_err(|_| bad())?;
+        write_atomic(&out, &bytes)?;
+    }
+    Ok(())
 }
 
 fn no_java(component: &str, platform: Platform) -> McError {

@@ -1,0 +1,20 @@
+[package]
+name = "kero-client"
+description = "KeroClient en KeroLauncher Next: lista oficial, quién ve cada cliente e instalación verificada del paquete de mods."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kero-minecraft.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+kero-minecraft = { workspace = true, features = ["testing"] }
+sha2 = "0.10"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }

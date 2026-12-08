@@ -1,24 +1,44 @@
 // Única puerta de la interfaz al núcleo.
-// Jugar: `play_start` descarga Minecraft y Java de Mojang dentro de la carpeta de datos y abre el
-// juego (cuenta offline); el avance se consulta con `play_status`.
+// La carpeta de Jugar es `.TecniLauncher` (los datos del launcher WPF, usados en el sitio).
+// Jugar: `play_start` descarga Minecraft y Java de Mojang en `Global/` y abre el juego (cuenta
+// offline, Microsoft o TecniStudio); el avance se consulta con `play_status`.
 // La interfaz nunca envía rutas: las carpetas se eligen con el diálogo nativo desde Rust.
-// Escrituras: `import_apply` (aplica el plan guardado en Rust para un token) y
-// `profile_create` / `profile_update`, que solo escriben `state.json` de la carpeta abierta en Jugar.
+// Escrituras: `profile_create` / `profile_update` / `account_set_offline_name` y Jugar, sobre
+// `Data/perfiles.json` y `Data/config.json` de la carpeta abierta.
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  ApplyResultView,
-  DestView,
-  LegacyPreviewView,
+  AddonUpdate,
+  ImportResult,
+  ShareResult,
+  AccountKind,
+  AccountsView,
+  AddonHit,
+  AddonInstallReport,
+  AddonVersion,
+  AddonKind,
+  AddonSource,
+  InstalledAddon,
+  CacheSummary,
+  ConsoleChunk,
+  SkinView,
+  StatsView,
+  Options,
+  Pack,
+  PackStatus,
+  PackVersion,
+  ClientsView,
+  DeviceCode,
+  ActiveAccount,
+  GameVersion,
+  LoaderChoice,
   LibraryChoice,
   LibraryView,
-  PlanView,
   PlayStatus,
   ProfileInput,
   SaveResult,
   StartupLibrary,
   ViewError,
 } from "./types";
-import { toWizardError, type ImportApi } from "./importFlow";
 import { toProfileError } from "./profileForm";
 import { toPlayError } from "./play";
 
@@ -34,14 +54,6 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
     return await invoke<T>(cmd, args);
   } catch (e) {
     throw toViewError(e);
-  }
-}
-
-async function wizardCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  try {
-    return await invoke<T>(cmd, args);
-  } catch (e) {
-    throw toWizardError(e);
   }
 }
 
@@ -63,9 +75,15 @@ async function profileCall<T>(cmd: string, args: Record<string, unknown>): Promi
 /** Crea un perfil en la carpeta abierta. `baseRevision`: la revisión que se ve en Jugar. */
 export const createProfile = (input: ProfileInput, baseRevision: number) =>
   profileCall<SaveResult>("profile_create", { input, baseRevision });
-/** Edita un perfil de la carpeta abierta (solo en los datos de Next). */
+/** Guarda el nombre offline en los ajustes de la carpeta abierta (Ajustes › Cuenta). */
+export const setOfflineName = (name: string, baseRevision: number) =>
+  profileCall<SaveResult>("account_set_offline_name", { name, baseRevision });
+/** Edita un perfil de la carpeta abierta. Renombrar mueve su carpeta, como el WPF. */
 export const updateProfile = (id: string, input: ProfileInput, baseRevision: number) =>
   profileCall<SaveResult>("profile_update", { id, input, baseRevision });
+/** Borra un perfil (y su carpeta si está en Instances), como el WPF. */
+export const deleteProfile = (id: string, baseRevision: number) =>
+  profileCall<SaveResult>("profile_delete", { id, baseRevision });
 
 async function playCall<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -75,23 +93,131 @@ async function playCall<T>(cmd: string, args?: Record<string, unknown>): Promise
   }
 }
 
-/** Prepara y abre el perfil con el nombre offline. Sigue en segundo plano: ver `playStatus`. */
-export const playStart = (profileId: string, playerName: string) =>
-  playCall<PlayStatus>("play_start", { profileId, playerName });
+/** Prepara y abre el perfil con el nombre offline guardado. Sigue en segundo plano: ver `playStatus`. */
+export const playStart = (profileId: string) => playCall<PlayStatus>("play_start", { profileId });
 /** Cancela la descarga en curso (no cierra un juego abierto). */
 export const playCancel = () => playCall<PlayStatus>("play_cancel");
 export const playStatus = () => playCall<PlayStatus>("play_status");
 
-/** Comandos del asistente de importación. */
-export const importApi: ImportApi = {
-  reset: () => wizardCall<void>("import_reset"),
-  cancel: () => wizardCall<void>("import_cancel"),
-  chooseSource: () => wizardCall<LegacyPreviewView | null>("import_choose_source"),
-  chooseDest: () => wizardCall<DestView | null>("import_choose_dest"),
-  prepare: (profileIds, settings) =>
-    wizardCall<PlanView>("import_prepare", { profileIds, settings }),
-  apply: (token) => wizardCall<ApplyResultView>("import_apply", { token }),
-  openInPlay: () => call<LibraryChoice | null>("import_open_in_play"),
-};
+/** Versiones de Minecraft para el selector (Mojang). */
+export const minecraftVersions = (snapshots: boolean) =>
+  playCall<GameVersion[]>("catalog_minecraft_versions", { snapshots });
+/** Versiones de un loader para una versión de Minecraft, la más nueva primero. */
+export const loaderVersions = (loader: Exclude<LoaderChoice, "vanilla">, minecraft: string) =>
+  playCall<string[]>("catalog_loader_versions", { loader, minecraft });
 
-export { toViewError, toWizardError };
+/** Abre la carpeta de juego del perfil en el explorador. */
+export const openProfileFolder = (profileId: string) =>
+  playCall<null>("open_profile_folder", { profileId });
+
+/** Cuentas Microsoft (solo Windows) y TecniStudio. Rust nunca devuelve tokens. */
+export const accountStatus = () => call<AccountsView>("account_status");
+export const accountUse = (active: ActiveAccount) => call<AccountsView>("account_use", { active });
+export const accountLogout = (kind: AccountKind) => call<AccountsView>("account_logout", { kind });
+export const accountLoginTecnistudio = (email: string, password: string) =>
+  call<AccountsView>("account_login_tecnistudio", { email, password });
+/** Microsoft: pide un código y abre microsoft.com/link en el navegador. */
+export const accountMicrosoftStart = () => call<DeviceCode>("account_microsoft_start");
+/** Espera a que el usuario termine en el navegador. */
+export const accountMicrosoftWait = () => call<AccountsView>("account_microsoft_wait");
+export const accountMicrosoftCancel = () => call<null>("account_microsoft_cancel");
+
+export { toViewError };
+
+/** KeroClient: lista oficial que ve la cuenta en uso. `refresh`: volver a descargarla. */
+export const clientList = (refresh: boolean) => playCall<ClientsView>("client_list", { refresh });
+/** Guarda la RAM (GB) de un cliente. */
+export const clientSetRam = (clientId: string, gb: number) =>
+  playCall<null>("client_set_ram", { clientId, gb });
+/** Recuerda la versión PvP elegida (`Data/tecniclient_pvp.txt`, como el WPF). */
+export const clientSetPvp = (clientId: string) => playCall<null>("client_set_pvp", { clientId });
+/** Instala o actualiza el cliente si hace falta y lo abre. El avance: `playStatus` (id `keroclient:<id>`). */
+export const clientPlay = (clientId: string) => playCall<PlayStatus>("client_play", { clientId });
+
+/** Complementos (Modrinth) del perfil `profileId`. */
+export const addonsSearch = (
+  profileId: string,
+  source: AddonSource,
+  kind: AddonKind,
+  query: string,
+  category: string | null,
+  offset: number,
+) => playCall<AddonHit[]>("addons_search", { profileId, source, kind, query, category, offset });
+export const addonsInstall = (
+  profileId: string,
+  source: AddonSource,
+  kind: AddonKind,
+  projectId: string,
+  versionId: string | null = null,
+) => playCall<AddonInstallReport>("addons_install", { profileId, source, kind, projectId, versionId });
+/** Versiones compatibles con el perfil (la más nueva primero), para «⋯». */
+export const addonsVersions = (profileId: string, source: AddonSource, kind: AddonKind, projectId: string) =>
+  playCall<AddonVersion[]>("addons_versions", { profileId, source, kind, projectId });
+/** Archivos instalados con una versión más nueva (como «Buscar actualizaciones» del WPF). */
+export const addonsUpdates = (profileId: string, kind: AddonKind) =>
+  playCall<AddonUpdate[]>("addons_updates", { profileId, kind });
+export const addonsApplyUpdates = (profileId: string, kind: AddonKind, updates: AddonUpdate[]) =>
+  playCall<{ updated: number; failed: string[] }>("addons_apply_updates", { profileId, kind, updates });
+export interface UpdateInfo {
+  current: string;
+  version: string;
+  critical: boolean;
+  notes: string[];
+}
+/** Versión nueva de Next (o `null`). */
+export const updateCheck = () => call<UpdateInfo | null>("update_check");
+/** Baja el instalador, comprueba hash y firma, lo abre y cierra Next. */
+export const updateInstall = () => playCall<null>("update_install");
+/** ¿Toca mostrar la bienvenida o preguntar por las estadísticas? */
+export const onboardingGet = () => call<{ showWelcome: boolean; askConsent: boolean }>("onboarding_get");
+export const onboardingDone = (welcome: boolean, consent: boolean) => call<null>("onboarding_done", { welcome, consent });
+/** Fuentes disponibles en esta compilación (CurseForge necesita su clave al compilar). */
+export const addonsSources = () => call<{ curseforge: boolean }>("addons_sources");
+export const addonsInstalled = (profileId: string, kind: AddonKind, identify: boolean) =>
+  playCall<InstalledAddon[]>("addons_installed", { profileId, kind, identify });
+export const addonsSetEnabled = (profileId: string, kind: AddonKind, file: string, enabled: boolean) =>
+  playCall<null>("addons_set_enabled", { profileId, kind, file, enabled });
+export const addonsRemove = (profileId: string, kind: AddonKind, file: string) =>
+  playCall<null>("addons_remove", { profileId, kind, file });
+
+/** Modpacks (Modrinth o CurseForge). */
+export const modpacksSearch = (source: AddonSource, query: string, offset: number) =>
+  playCall<Pack[]>("modpacks_search", { source, query, offset });
+export const modpacksVersions = (source: AddonSource, packId: string) =>
+  playCall<PackVersion[]>("modpacks_versions", { source, packId });
+/** Empieza a instalar en segundo plano: ver `modpacksStatus`. */
+export const modpacksInstall = (
+  source: AddonSource,
+  packId: string,
+  versionId: string,
+  title: string,
+  iconUrl: string | null,
+) => playCall<PackStatus>("modpacks_install", { source, packId, versionId, title, iconUrl });
+export const modpacksStatus = () => playCall<PackStatus>("modpacks_status");
+export const modpacksCancel = () => playCall<PackStatus>("modpacks_cancel");
+
+/** Ajustes › Launcher (se guardan en `Data/config.json`, como el WPF). */
+export const optionsGet = () => playCall<Options>("options_get");
+export const optionsSet = (options: Options) => playCall<Options>("options_set", { options });
+export const optionsCacheSize = () => playCall<CacheSummary>("options_cache_size");
+export const optionsClearCache = () => playCall<number>("options_clear_cache");
+/** Al abrirse el juego: oculta o minimiza la ventana; Rust la vuelve a mostrar al terminar. */
+export const windowGameStarted = () => playCall<null>("window_game_started");
+/** Consola de depuración: texto nuevo del registro del juego desde `offset`. */
+export const consoleRead = (file: string, offset: number) =>
+  playCall<ConsoleChunk>("console_read", { file, offset });
+
+/** Estadísticas voluntarias (desactivadas por defecto). */
+export const statsStatus = () => playCall<StatsView>("stats_status");
+export const statsSet = (enabled: boolean) => playCall<StatsView>("stats_set", { enabled });
+/** Skin de la cuenta activa (o la pública del nombre offline). */
+export const skinInfo = (offlineName: string | null) => playCall<SkinView>("skin_info", { offlineName });
+/** Abre en el navegador uno de los enlaces fijos de la app. */
+export const openLink = (link: "skinTecnistudio" | "skinMinecraft" | "privacy" | "discord" | "github") =>
+  playCall<null>("open_link", { link });
+
+/** Sube el perfil a TecniStudio y devuelve su código de 6 dígitos (como el WPF). */
+export const shareCreate = (profileId: string, mods: boolean, shaders: boolean, textures: boolean) =>
+  playCall<ShareResult>("share_create", { profileId, mods, shaders, textures });
+/** Crea un perfil desde un código de 6 dígitos. */
+export const shareImport = (code: string) => playCall<ImportResult>("share_import", { code });
