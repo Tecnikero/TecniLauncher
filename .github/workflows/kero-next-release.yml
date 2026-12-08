@@ -1,0 +1,114 @@
+# Instaladores de KeroLauncher Next para Windows, Linux y macOS.
+#
+# Se lanza a mano (Actions › «KeroLauncher Next · instaladores» › Run workflow) o al subir un tag
+# `next-v*` (por ejemplo `next-v0.1.0`). Crea un Release en BORRADOR con los instaladores; nada se
+# publica hasta que lo publiques tú en GitHub.
+#
+# Claves (Settings › Secrets and variables › Actions), las mismas que pide scripts/build.ps1:
+#   KERO_CURSEFORGE_API_KEY  -> CurseForge en Complementos y Modpacks
+#   KERO_SUPABASE_ANON_KEY   -> cuentas TecniStudio y códigos de perfil
+# Si faltan, se compila igual pero esas funciones salen desactivadas.
+#
+# macOS: sin certificado de Apple, la app no va firmada (clic derecho › Abrir la primera vez).
+# El `-setup.exe` de Windows hay que firmarlo aparte (clave del WPF) para `next.json`; aquí se
+# muestra su sha256 en el resumen del job.
+name: KeroLauncher Next · instaladores
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag del release (por ejemplo next-v0.1.0)"
+        required: true
+  push:
+    tags:
+      - "next-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kero-next-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: instalador (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+          - name: Linux
+            os: ubuntu-22.04
+            args: ""
+          - name: macOS (Intel y Apple Silicon)
+            os: macos-latest
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      KERO_CURSEFORGE_API_KEY: ${{ secrets.KERO_CURSEFORGE_API_KEY }}
+      KERO_SUPABASE_ANON_KEY: ${{ secrets.KERO_SUPABASE_ANON_KEY }}
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next/apps/desktop/package-lock.json
+
+      - name: Instalar Rust estable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+
+      # Requisitos de Tauri 2 en Linux (https://tauri.app/start/prerequisites/).
+      - name: Dependencias del sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: npm ci
+        working-directory: next/apps/desktop
+        run: npm ci
+
+      - name: Compilar y subir al release (borrador)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: next/apps/desktop
+          tagName: ${{ env.TAG }}
+          releaseName: "KeroLauncher Next ${{ env.TAG }}"
+          releaseBody: |
+            Beta de KeroLauncher Next.
+            - Windows: `-setup.exe` (recomendado) o `.msi`.
+            - Linux: `.AppImage`, `.deb` o `.rpm`.
+            - macOS: `.dmg` (sin firmar: clic derecho › Abrir la primera vez).
+          releaseDraft: true
+          prerelease: true
+          args: ${{ matrix.args }}
+
+      - name: sha256 del instalador de Windows (para next.json)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "### sha256 para next.json" >> "$GITHUB_STEP_SUMMARY"
+          for f in next/apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe; do
+            echo "- \`$(basename "$f")\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "Firma el mismo .exe con la clave del WPF antes de subir next.json." >> "$GITHUB_STEP_SUMMARY"
