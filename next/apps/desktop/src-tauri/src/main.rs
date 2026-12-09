@@ -27,6 +27,8 @@ mod clients;
 mod modpacks;
 mod options;
 mod personal;
+mod friends;
+mod sysmem;
 mod share;
 mod update;
 mod stats;
@@ -591,6 +593,8 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             addons::addons_apply_updates,
             profile_delete,
             share::share_create,
+            friends::friends_call,
+            sysmem::system_memory_mb,
             share::share_import,
             addons::addons_set_enabled,
             addons::addons_remove,

@@ -42,6 +42,8 @@ fn main() {
             "addons_apply_updates",
             "profile_delete",
             "share_create",
+            "friends_call",
+            "system_memory_mb",
             "share_import",
             "addons_set_enabled",
             "addons_remove",

@@ -73,16 +73,23 @@ export function formFromProfile(p: LibraryProfile): FormState {
   };
 }
 
-const MEMORY_STEPS_MB = [1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384];
+/** Pasos de 0,5 GB desde 1 GB hasta la RAM del equipo (16 GB si no se sabe). */
+export function memorySteps(totalMb: number | null): number[] {
+  const top = Math.max(1024, Math.floor((totalMb ?? 16384) / 512) * 512);
+  const out: number[] = [];
+  for (let mb = 1024; mb <= top; mb += 512) out.push(mb);
+  return out;
+}
 
-function memoryLabel(mb: number): string {
-  if (mb % 1024 === 0) return `${mb / 1024} GB`;
+export function memoryLabel(mb: number): string {
+  if (mb % 512 === 0) return `${(mb / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 })} GB`;
   return `${(mb / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 })} GB (${mb} MB)`;
 }
 
 /** Opciones de memoria. Si el perfil tiene un valor que no está en la lista, se añade tal cual. */
-export function memoryOptions(current: number | null): { value: string; label: string }[] {
-  const steps = [...MEMORY_STEPS_MB];
+export function memoryOptions(current: number | null, totalMb: number | null = null): { value: string; label: string }[] {
+  const base = memorySteps(totalMb);
+  const steps = [...base];
   if (current !== null && !steps.includes(current)) {
     steps.push(current);
     steps.sort((a, b) => a - b);
@@ -91,7 +98,7 @@ export function memoryOptions(current: number | null): { value: string; label: s
     { value: "", label: t("Predeterminada (Ajustes)") },
     ...steps.map((mb) => ({
       value: String(mb),
-      label: mb === current && !MEMORY_STEPS_MB.includes(mb) ? `${memoryLabel(mb)} · actual` : memoryLabel(mb),
+      label: mb === current && !base.includes(mb) ? `${memoryLabel(mb)} · actual` : memoryLabel(mb),
     })),
   ];
 }

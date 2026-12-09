@@ -39,6 +39,8 @@
     "allow-addons-apply-updates",
     "allow-profile-delete",
     "allow-share-create",
+    "allow-friends-call",
+    "allow-system-memory-mb",
     "allow-share-import",
     "allow-addons-set-enabled",
     "allow-addons-remove",

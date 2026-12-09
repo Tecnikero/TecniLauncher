@@ -426,3 +426,38 @@ export interface SkinView {
   capeUrl: string | null;
   viewerUrl: string | null;
 }
+
+/** Amigos v1 (función `social` de TecniStudio). */
+export type SocialKind = "tecnistudio" | "microsoft";
+export interface SocialUser {
+  id: string;
+  name: string;
+  kind: SocialKind;
+}
+export interface SocialFriend extends SocialUser {
+  online: boolean;
+  /** ISO, redondeada a 5 min; `null` si la oculta. */
+  lastSeen: string | null;
+}
+export interface SocialRequest extends SocialUser {
+  requestId: string;
+}
+export interface ChatMessage {
+  id: number;
+  mine: boolean;
+  /** Texto plano: se muestra tal cual, nunca como HTML. */
+  body: string;
+  at: string;
+}
+export type ReportReason = "spam" | "acoso" | "inapropiado" | "otro";
+export interface SocialOverview {
+  me: SocialUser & {
+    allowRequests: "everyone" | "nobody";
+    presenceVisible: "friends" | "nobody";
+    lastSeenVisible: "friends" | "nobody";
+  };
+  friends: SocialFriend[];
+  incoming: SocialRequest[];
+  outgoing: SocialRequest[];
+  blocked: SocialUser[];
+}

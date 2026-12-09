@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { loadSysmem, sysmem } from "../lib/sysmem.svelte";
+  import { memoryLabel, memorySteps } from "../lib/profileForm";
+  loadSysmem();
   import { LANGS, t } from "../lib/i18n";
   import Icon from "../components/Icon.svelte";
   import OfflineName from "../components/OfflineName.svelte";
@@ -268,12 +271,15 @@
             <div class="row">
               <div class="txt">
                 <div class="t">{t("RAM predeterminada")}</div>
-                <div class="d">{t("Memoria de los perfiles nuevos, los importados con código y los modpacks.")}</div>
+                <div class="d">{t("Memoria de los perfiles nuevos, los importados con código y los modpacks.")}{#if sysmem.totalMb} {t("Tu equipo tiene {n}.").replace("{n}", memoryLabel(sysmem.totalMb))}{/if}</div>
               </div>
               <select value={String(options.defaultMemoryMb)} onchange={(e) => save({ defaultMemoryMb: Number(e.currentTarget.value) })}>
-                {#each [1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384] as mb (mb)}
-                  <option value={String(mb)}>{mb / 1024} GB</option>
+                {#each memorySteps(sysmem.totalMb) as mb (mb)}
+                  <option value={String(mb)}>{memoryLabel(mb)}</option>
                 {/each}
+                {#if !memorySteps(sysmem.totalMb).includes(options.defaultMemoryMb)}
+                  <option value={String(options.defaultMemoryMb)}>{memoryLabel(options.defaultMemoryMb)}</option>
+                {/if}
               </select>
             </div>
             <label class="row">
@@ -417,6 +423,17 @@
               <button class="link" onclick={() => openLink("privacy")}>{t("Política de privacidad ↗")}</button>
             </div>
           </div>
+          <details class="row pol">
+            <summary class="t">{t("Amigos y tus datos")}</summary>
+            <ul class="d">
+              <li>{t("Al abrir Next con cuenta Microsoft o TecniStudio apareces en Amigos con tu nombre: otros pueden encontrarte solo escribiendo tu nombre exacto.")}</li>
+              <li>{t("Se guarda: tu nombre y UUID de Minecraft (cuenta Microsoft, comprobados con Mojang) o tu usuario TecniStudio, si estás en línea, tu última conexión redondeada a 5 minutos, tus solicitudes, amigos y bloqueos.")}</li>
+              <li>{t("Tu token de Minecraft nunca se guarda: solo un resumen cifrado durante 1 hora para no preguntar a Mojang cada vez.")}</li>
+              <li>{t("Solo tus amigos ven si estás en línea y tu última conexión, y puedes ocultarlo en Amigos → Privacidad. Nadie ve tu correo, IP, mods, servidores ni perfiles.")}</li>
+              <li>{t("Chat: solo texto y solo con tus amigos. Los mensajes se guardan 30 días y luego se borran solos. Si reportas a alguien, se guarda una copia de sus últimos mensajes contigo para revisarlo.")}</li>
+              <li>{t("Estos datos solo se usan para Amigos. No se venden ni se usan para publicidad. Para borrarlos, elimina tu cuenta TecniStudio o pídelo en Discord.")}</li>
+            </ul>
+          </details>
         </div>
       </section>
 
@@ -616,5 +633,15 @@
   .mono {
     font-family: ui-monospace, Consolas, monospace;
     overflow-wrap: anywhere;
+  }
+  .pol summary {
+    cursor: pointer;
+  }
+  .pol ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 </style>

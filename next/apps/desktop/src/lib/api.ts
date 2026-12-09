@@ -7,6 +7,10 @@
 // `Data/perfiles.json` y `Data/config.json` de la carpeta abierta.
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  SocialOverview,
+  ChatMessage,
+  ReportReason,
+  SocialUser,
   AddonUpdate,
   ImportResult,
   ShareResult,
@@ -221,3 +225,22 @@ export const shareCreate = (profileId: string, mods: boolean, shaders: boolean, 
   playCall<ShareResult>("share_create", { profileId, mods, shaders, textures });
 /** Crea un perfil desde un código de 6 dígitos. */
 export const shareImport = (code: string) => playCall<ImportResult>("share_import", { code });
+
+// --- Amigos (cuenta activa Microsoft o TecniStudio; los tokens no salen de Rust) ---
+const friends = <T>(action: string, args?: Record<string, unknown>) =>
+  playCall<T>("friends_call", { action, args: args ?? null });
+export const friendsOverview = () => friends<SocialOverview>("overview");
+export const friendsFind = (name: string) => friends<SocialUser[]>("find", { name });
+export const friendsSend = (target: string) => friends<{ result: "sent" | "friends" }>("send", { target });
+export const friendsRespond = (request: string, accept: boolean) => friends("respond", { request, accept });
+export const friendsCancel = (request: string) => friends("cancel", { request });
+export const friendsRemove = (target: string) => friends("remove", { target });
+export const friendsBlock = (target: string) => friends("block", { target });
+export const friendsUnblock = (target: string) => friends("unblock", { target });
+export const friendsHeartbeat = (online = true) => friends("heartbeat", { online });
+export const friendsSettings = (s: Partial<Pick<SocialOverview["me"], "allowRequests" | "presenceVisible" | "lastSeenVisible">>) =>
+  friends("settings", s);
+export const chatSend = (target: string, body: string) => friends<ChatMessage>("chat_send", { target, body });
+export const chatList = (target: string, after = 0) => friends<ChatMessage[]>("chat_list", { target, after });
+export const chatUnread = () => friends<Record<string, number>>("chat_unread");
+export const friendsReport = (target: string, reason: ReportReason) => friends("report", { target, reason });

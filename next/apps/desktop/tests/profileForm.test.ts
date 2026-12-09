@@ -9,6 +9,7 @@ import {
   isDirty,
   loaderFromLabel,
   memoryOptions,
+  memorySteps,
   modeFor,
   once,
   toInput,
@@ -103,6 +104,14 @@ test("memoria: «por defecto» primero y el valor actual raro se añade a la lis
   const opt = odd.find((o) => o.value === "3000");
   assert.ok(opt && opt.label.includes("actual"));
   assert.equal(memoryOptions(4096).filter((o) => o.value === "4096").length, 1);
+});
+
+test("memoria: pasos de 0,5 GB desde 1 GB hasta la RAM del equipo", () => {
+  assert.deepEqual(memorySteps(3500), [1024, 1536, 2048, 2560, 3072]);
+  assert.equal(memorySteps(null).at(-1), 16384);
+  assert.equal(memorySteps(256)[0], 1024);
+  assert.ok(memoryOptions(null, 8192).some((o) => o.value === "1536" && o.label === "1,5 GB"));
+  assert.ok(!memoryOptions(null, 8192).some((o) => o.value === "8704"));
 });
 
 test("loader desde la etiqueta del núcleo", () => {

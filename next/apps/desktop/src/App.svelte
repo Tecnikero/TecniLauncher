@@ -9,11 +9,13 @@
   import KeroClient from "./views/KeroClient.svelte";
   import Play from "./views/Play.svelte";
   import Settings from "./views/Settings.svelte";
+  import Friends from "./views/Friends.svelte";
+  import { friendsHeartbeat } from "./lib/api";
 
   const current = $derived(activeAccount(accounts.view));
   void loadAccounts();
 
-  type Section = "play" | "client" | "addons" | "modpacks" | "settings";
+  type Section = "play" | "client" | "addons" | "modpacks" | "friends" | "settings";
 
   /** Ajustes › «Consola de depuración»: muestra la consola en Jugar. */
   let consoleOn = $state(false);
@@ -38,6 +40,16 @@
   /** Perfil a abrir en Complementos (botón «Mods» de Jugar). */
   let addonsProfile = $state<string | null>(null);
   const inSettings = $derived(section === "settings");
+
+  // Amigos: «en línea» mientras el launcher está abierto con cuenta Microsoft o TecniStudio.
+  $effect(() => {
+    const a = accounts.view?.active;
+    if (a !== "microsoft" && a !== "tecnistudio") return;
+    const beat = () => void friendsHeartbeat().catch(() => {});
+    beat();
+    const id = setInterval(beat, 60_000);
+    return () => clearInterval(id);
+  });
   let play = $state<ReturnType<typeof Play> | null>(null);
 
   // Actualización de Next: se mira al abrir; el botón solo sale si hay versión nueva.
@@ -129,6 +141,14 @@
       >
         <span class="ico"><Icon name="bolt" /></span><span class="lbl">{t("KeroClient")}</span>
       </button>
+      <button
+        class="item friends"
+        aria-current={section === "friends" ? "page" : undefined}
+        title={t("Amigos")}
+        onclick={() => (section = "friends")}
+      >
+        <span class="ico"><Icon name="friends" /></span><span class="lbl">{t("Amigos")}</span>
+      </button>
       <hr />
       <button
         class="item settings"
@@ -180,6 +200,9 @@
         visible={section === "modpacks"}
         onInstalled={() => void reloadLibrary().then((v) => v && play?.replaceLibrary(v))}
       />
+    </div>
+    <div class="view" hidden={section !== "friends"}>
+      <Friends visible={section === "friends"} />
     </div>
     <div class="view" hidden={section !== "settings"}>
       <Settings

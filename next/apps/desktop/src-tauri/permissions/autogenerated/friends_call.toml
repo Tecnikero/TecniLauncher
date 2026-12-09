@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-friends-call"
+description = "Enables the friends_call command without any pre-configured scope."
+commands.allow = ["friends_call"]
+
+[[permission]]
+identifier = "deny-friends-call"
+description = "Denies the friends_call command without any pre-configured scope."
+commands.deny = ["friends_call"]

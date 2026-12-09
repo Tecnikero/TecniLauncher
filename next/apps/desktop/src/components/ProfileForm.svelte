@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadSysmem, sysmem } from "../lib/sysmem.svelte";
   import { t } from "../lib/i18n";
   // «Crear perfil» y «Editar perfil». La lógica está en `lib/profileForm.ts` y la validación
   // de verdad en Rust (`kero-profiles`). Cancelar no escribe nada.
@@ -45,7 +46,8 @@
   const start = untrack(() => profile);
   const mode: FormMode = start ? modeFor(start) : { kind: "create" };
   let form = $state<FormState>(start ? formFromProfile(start) : emptyForm());
-  const memOptions = memoryOptions(start?.memoryMb ?? null);
+  loadSysmem();
+  const memOptions = $derived(memoryOptions(start?.memoryMb ?? null, sysmem.totalMb));
   // Como en el WPF, versión y loader de un perfil existente no se cambian.
   const locked = mode.kind === "edit";
 

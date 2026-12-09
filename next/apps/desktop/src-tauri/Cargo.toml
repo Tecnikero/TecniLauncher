@@ -1,7 +1,7 @@
 [package]
 name = "kero-desktop"
 description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles sobre los datos del launcher WPF."
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 # Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
 rust-version = "1.92"

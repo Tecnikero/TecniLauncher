@@ -379,6 +379,23 @@ impl Accounts {
         let Some(k) = self.active().kind() else {
             return Ok(None);
         };
+        let session = self.session_for(k)?;
+        Ok(Some(OnlineAccount {
+            name: session.name.clone(),
+            uuid: session.uuid.clone(),
+            access_token: session.access_token.clone(),
+            user_type: session.user_type().to_owned(),
+            xuid: session.xuid.clone(),
+        }))
+    }
+
+    /// Cuenta en línea activa (para Amigos), sin pasar por la de jugar.
+    pub fn active_online(&self) -> Option<AccountKind> {
+        self.active().kind()
+    }
+
+    /// Sesión válida de una cuenta; renueva el token si hace falta (red).
+    pub fn session_for(&self, k: AccountKind) -> Result<Session, AuthError> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -415,13 +432,7 @@ impl Accounts {
                 fresh
             }
         };
-        Ok(Some(OnlineAccount {
-            name: session.name.clone(),
-            uuid: session.uuid.clone(),
-            access_token: session.access_token.clone(),
-            user_type: session.user_type().to_owned(),
-            xuid: session.xuid.clone(),
-        }))
+        Ok(session)
     }
 }
 

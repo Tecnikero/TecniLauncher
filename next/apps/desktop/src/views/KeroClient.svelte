@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { loadSysmem, sysmem } from "../lib/sysmem.svelte";
+  loadSysmem();
   import { t } from "../lib/i18n";
   // KeroClient: clientes oficiales con todo ya decidido (versión, loader y mods). Como el WPF:
   // pestañas PvP y Eventos, RAM por cliente y un botón que instala, actualiza o juega.
@@ -187,8 +189,8 @@
           <input
             type="range"
             min="1"
-            max="16"
-            step="1"
+            max={Math.min(16, Math.max(1, Math.floor((sysmem.totalMb ?? 16384) / 512) / 2))}
+            step="0.5"
             value={c.ramGb}
             disabled={busy && mine}
             onchange={(e) => setRam(c, Number((e.target as HTMLInputElement).value))}

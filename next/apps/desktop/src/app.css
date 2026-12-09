@@ -309,6 +309,7 @@ p {
 .page-icon.mods { --c: var(--col-mods); }
 .page-icon.modpacks { --c: var(--col-modpacks); }
 .page-icon.client { --c: var(--col-client); }
+.page-icon.friends { --c: #22c55e; }
 .page-icon.console { --c: #22c55e; }
 
 .page-title {

@@ -150,3 +150,20 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 ## Fuera por ahora
 
 - Noticias del WPF: el usuario aún no sabe dónde ponerlas.
+
+## Amigos v1 (2026-12-09)
+
+- Hecho en Next: sección **Amigos** (buscar por nombre exacto, solicitudes, lista con en línea / última vez, eliminar, bloquear, privacidad) y latido cada 60 s con la cuenta activa.
+- Identidad: cuenta TecniStudio (token de Supabase) o cuenta **Microsoft** (token de Minecraft; la función `social` le pregunta a Mojang el UUID real; nunca se confía en un UUID del cliente).
+- Servidor **aplicado en Supabase (2026-12-09)** y probado con jugadores falsos en una transacción revertida:
+  - `next/supabase/migrations/20261209000000_amigos_v1.sql`: solo tablas `social_*` y funciones `amigos_*` nuevas; RLS sin políticas y funciones solo para `service_role`.
+  - `next/supabase/functions/social/index.ts`: Edge Function `social`, desplegar con `verify_jwt = false` (hace su propia autenticación).
+- Sin verificar: la app real con dos cuentas reales (Microsoft y TecniStudio).
+
+## Chat v1 (2026-12-09)
+
+- Solo texto, solo entre amigos, máx. 500 caracteres, 20 mensajes por minuto. Se borran a los 30 días (limpieza en cada envío).
+- Bloquear corta el chat. Reportar guarda una copia de los últimos 30 mensajes del reportado (`social_reports`); hay que revisarlos a mano en Supabase.
+- Next muestra los mensajes como texto plano (sin `{@html}`), refresca cada 4 s con el chat abierto y avisa de no leídos.
+- Aplicado en Supabase (`next/supabase/migrations/20261209010000_chat_v1.sql`, función `social` v2) y probado con jugadores falsos en una transacción revertida.
+- Sin verificar: chat real entre dos cuentas en la app. Pendiente: actualizar la política de la web con el chat y los reportes.
