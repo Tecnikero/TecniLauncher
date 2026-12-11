@@ -269,8 +269,4 @@ export const worldJoin = (invite: string) => world<WorldJoin>("world_join", { in
 export const worldJoinView = () => world<WorldJoinState>("world_join_view");
 export const worldJoinStop = () => world<void>("world_join_stop");
 export const worldPlay = (profileId: string) => playCall<PlayStatus>("world_play", { profileId });
-/** ¿Es una invitación a un mundo? (`kero-world:1;id;secreto;versión;loader;direcciones`) */
-export function parseWorldInvite(text: string): { version: string; loader: string } | null {
-  const m = /^kero-world:1;[^;]+;[^;]+;([A-Za-z0-9._-]{1,32});([A-Za-z0-9._-]{1,32});[^;]+$/.exec(text.trim());
-  return m ? { version: m[1], loader: m[2] } : null;
-}
+export { parseWorldInvite } from "./invite";

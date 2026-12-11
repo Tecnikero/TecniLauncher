@@ -45,7 +45,7 @@
     try {
       const j = await worldJoinView();
       joined = j.active;
-      if (j.closed) toast.info(j.closed);
+      if (j.closed) toast.info(t(j.closed));
     } catch {
       // Siguiente ciclo.
     }
@@ -68,7 +68,7 @@
     try {
       await f();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : toPlayError(e).message);
+      toast.error(t(e instanceof Error ? e.message : toPlayError(e).message));
     } finally {
       busy = false;
       working = null;

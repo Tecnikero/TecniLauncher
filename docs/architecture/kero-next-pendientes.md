@@ -201,3 +201,12 @@ Detalle en `kero-next-mundos-p2p.md`. Hecho en local, sin publicar.
   `offline`). Al unirse, si tu cuenta es de otra clase, Next avisa antes de abrir Minecraft.
   Next 0.1.2 acepta invitaciones de 0.1.1; Next 0.1.1 **no** acepta las de 0.1.2 (los dos deben
   actualizar). Sin probar: dos cuentas TecniStudio juntas, y anfitrión offline.
+
+## Relay de respaldo (0.1.3, 2026-12-11)
+
+- Mundos con amigos usa los **relays públicos de n0** si no hay conexión directa: ya no hace falta
+  UPnP ni tocar el router. Probado: túnel completo solo por el relay real (`use1-1`) con la prueba
+  `por_el_relay_de_n0` (`cargo test -- --ignored por_el_relay`).
+- Arreglado: el chat no reconocía las invitaciones de 0.1.2 (con cuenta) y las mostraba como texto.
+- Pendiente: probar con un amigo en otra red (CGNAT/datos móviles); actualizar la política de
+  privacidad de la web (n0 ve las IP cuando se usa el relay); relay propio para producción.

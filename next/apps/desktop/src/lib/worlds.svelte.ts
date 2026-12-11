@@ -48,7 +48,7 @@ export async function inviteToWorld(f: SocialFriend) {
     worlds.invited = { ...worlds.invited, [f.id]: true };
     toast.ok(t("Invitación enviada a {n}.", { n: f.name }));
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e));
+    toast.error(t(e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)));
   } finally {
     worlds.inviting = null;
   }

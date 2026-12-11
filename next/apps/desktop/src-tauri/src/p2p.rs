@@ -1,7 +1,8 @@
 //! Mundos de amigos P2P v1 (MVP). Ver `docs/architecture/kero-next-mundos-p2p.md`.
 //!
-//! - Túnel QUIC cifrado de iroh, **sin relay** (`RelayMode::Disabled`) y sin el servicio de
-//!   direcciones de n0: solo direcciones directas (LAN, IP pública, UPnP/PCP/NAT-PMP).
+//! - Túnel QUIC cifrado de iroh. Primero directo (LAN, IP pública, UPnP/PCP/NAT-PMP, hole
+//!   punching); si no se puede, por los **relays públicos de n0** (solo ven tráfico cifrado).
+//!   Sin el servicio de direcciones de n0 (pkarr/DNS): el relay del anfitrión va en la invitación.
 //! - El anfitrión solo reenvía a `127.0.0.1:<puerto LAN de Minecraft>`. Ningún otro puerto.
 //! - Cada invitado se presenta con el secreto de la invitación; iroh autentica la clave pública
 //!   de ambos extremos (TLS con clave cruda), y el invitado comprueba que habla con el anfitrión
@@ -15,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::endpoint::{presets, Connection, RelayMode};
-use iroh::{Endpoint, EndpointAddr, EndpointId, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -25,6 +26,12 @@ const PREFIX: &str = "kero-world:1;";
 const MAX_GUESTS: usize = 8;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Espera máxima a que el endpoint tenga su relay listo.
+const RELAY_TIMEOUT: Duration = Duration::from_secs(6);
+/// Relays públicos de n0. Las pruebas normales no salen a internet.
+const USE_RELAY: bool = !cfg!(test);
+/// Dominio de los relays de n0; en la invitación solo va la primera parte (`euc1-1`).
+const N0_RELAY_DOMAIN: &str = ".relay.n0.iroh.link.";
 /// Cerrado por el anfitrión (expulsión).
 const CODE_KICKED: u32 = 4;
 /// Rechazado (secreto malo, lleno, bloqueado).
@@ -47,6 +54,34 @@ pub struct Invite {
     pub addrs: Vec<SocketAddr>,
     /// Cuenta del anfitrión: `microsoft`, `tecnistudio` u `offline` (vacío en invitaciones viejas).
     pub account: String,
+    /// Relay de n0 del anfitrión (`euc1-1`); vacío si no tiene.
+    pub relay: String,
+}
+
+/// Nombre del servidor con punto final (`euc1-1.relay.n0.iroh.link.`).
+fn host_dot(url: &RelayUrl) -> Option<String> {
+    let h = url.host_str()?;
+    Some(if h.ends_with('.') { h.to_string() } else { format!("{h}.") })
+}
+
+/// Código corto del relay (`euc1-1`) si es uno de los de n0.
+fn relay_code(url: &RelayUrl) -> Option<String> {
+    let host = host_dot(url)?;
+    let code = host.strip_suffix(N0_RELAY_DOMAIN)?;
+    relay_url(code).map(|_| code.to_string())
+}
+
+/// URL del relay a partir del código; solo se aceptan los relays oficiales de n0.
+fn relay_url(code: &str) -> Option<RelayUrl> {
+    if !clean(code) {
+        return None;
+    }
+    let want = format!("{code}{N0_RELAY_DOMAIN}");
+    RelayMode::Default
+        .relay_map()
+        .urls::<Vec<RelayUrl>>()
+        .into_iter()
+        .find(|u| host_dot(u).as_deref() == Some(want.as_str()))
 }
 
 /// Nombre de la cuenta en uso para la invitación.
@@ -72,13 +107,14 @@ impl Invite {
         use base64::Engine;
         let addrs: Vec<String> = self.addrs.iter().map(|a| a.to_string()).collect();
         format!(
-            "{PREFIX}{};{};{};{};{};{}",
+            "{PREFIX}{};{};{};{};{};{};{}",
             self.host,
             b64().encode(self.secret),
             self.version,
             self.loader,
             addrs.join(","),
-            self.account
+            self.account,
+            self.relay
         )
     }
 
@@ -87,13 +123,14 @@ impl Invite {
         let bad = || err("La invitación no es válida.");
         let rest = text.trim().strip_prefix(PREFIX).ok_or_else(bad)?;
         let parts: Vec<&str> = rest.split(';').collect();
-        // 0.1.1 no mandaba la cuenta.
-        let (id, secret, version, loader, addrs, account) = match parts[..] {
-            [i, s, v, l, a] => (i, s, v, l, a, ""),
-            [i, s, v, l, a, c] => (i, s, v, l, a, c),
+        // 0.1.1 no mandaba la cuenta; 0.1.2, el relay.
+        let (id, secret, version, loader, addrs, account, relay) = match parts[..] {
+            [i, s, v, l, a] => (i, s, v, l, a, "", ""),
+            [i, s, v, l, a, c] => (i, s, v, l, a, c, ""),
+            [i, s, v, l, a, c, r] => (i, s, v, l, a, c, r),
             _ => return Err(bad()),
         };
-        if !account.is_empty() && !clean(account) {
+        if (!account.is_empty() && !clean(account)) || (!relay.is_empty() && relay_url(relay).is_none()) {
             return Err(bad());
         }
         let host: EndpointId = id.parse().map_err(|_| bad())?;
@@ -111,10 +148,18 @@ impl Invite {
             .take(16)
             .map(|a| a.parse().map_err(|_| bad()))
             .collect::<Result<_, _>>()?;
-        if addrs.is_empty() {
+        if addrs.is_empty() && relay.is_empty() {
             return Err(bad());
         }
-        Ok(Self { host, secret, version: version.into(), loader: loader.into(), addrs, account: account.into() })
+        Ok(Self {
+            host,
+            secret,
+            version: version.into(),
+            loader: loader.into(),
+            addrs,
+            account: account.into(),
+            relay: relay.into(),
+        })
     }
 }
 
@@ -178,11 +223,29 @@ async fn pipe(tcp: TcpStream, mut send: iroh::endpoint::SendStream, mut recv: ir
 }
 
 async fn endpoint(host: bool) -> Result<Endpoint, String> {
-    let mut b = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled);
+    // Minimal: sin el servicio de direcciones de n0. Relays: los de n0 (respaldo).
+    let mode = if USE_RELAY { RelayMode::Default } else { RelayMode::Disabled };
+    let mut b = Endpoint::builder(presets::Minimal).relay_mode(mode);
     if host {
         b = b.alpns(vec![ALPN.to_vec()]);
     }
     b.bind().await.map_err(|e| err(format!("No se pudo abrir la conexión P2P: {e}")))
+}
+
+/// Espera a tener relay (si se usan) y devuelve su código.
+async fn home_relay(ep: &Endpoint) -> String {
+    if !USE_RELAY {
+        return String::new();
+    }
+    let _ = tokio::time::timeout(RELAY_TIMEOUT, ep.online()).await;
+    ep.addr()
+        .addrs
+        .iter()
+        .find_map(|a| match a {
+            TransportAddr::Relay(u) => relay_code(u),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn direct_addrs(ep: &Endpoint) -> Vec<SocketAddr> {
@@ -265,8 +328,8 @@ pub struct Host {
 impl Host {
     pub async fn start(port: u16, version: &str, loader: &str, account: &str) -> Result<Self, String> {
         let ep = endpoint(true).await?;
-        // Da tiempo a que el router conceda el puerto (UPnP/PCP/NAT-PMP) si lo permite.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // Da tiempo a que el router conceda el puerto (UPnP/PCP/NAT-PMP) y a tener relay.
+        let (relay, ()) = tokio::join!(home_relay(&ep), tokio::time::sleep(Duration::from_millis(1500)));
         let mut secret = [0u8; 16];
         getrandom(&mut secret)?;
         let invite = Invite {
@@ -276,10 +339,11 @@ impl Host {
             loader: if clean(loader) { loader.into() } else { "vanilla".into() },
             addrs: direct_addrs(&ep),
             account: account.into(),
+            relay,
         };
         let mut invite = invite;
         fit_in_chat(&mut invite);
-        if invite.addrs.is_empty() {
+        if invite.addrs.is_empty() && invite.relay.is_empty() {
             return Err(err("No hay ninguna red disponible para compartir el mundo."));
         }
         let host = Self {
@@ -436,7 +500,11 @@ pub struct Join {
 impl Join {
     pub async fn start(invite: &Invite, my_name: &str) -> Result<Self, String> {
         let ep = endpoint(false).await?;
-        let addr = EndpointAddr::from_parts(invite.host, invite.addrs.iter().map(|a| TransportAddr::Ip(*a)));
+        let relay = relay_url(&invite.relay).filter(|_| USE_RELAY).map(TransportAddr::Relay);
+        let addr = EndpointAddr::from_parts(
+            invite.host,
+            invite.addrs.iter().map(|a| TransportAddr::Ip(*a)).chain(relay),
+        );
         let conn = tokio::time::timeout(CONNECT_TIMEOUT, ep.connect(addr, ALPN))
             .await
             .map_err(|_| err(NO_ROUTE))?
@@ -516,7 +584,7 @@ impl Join {
     }
 }
 
-pub const NO_ROUTE: &str = "No se pudo conectar con tu amigo. Su red o la tuya no permite conexión directa (activa UPnP en el router o prueba otra red).";
+pub const NO_ROUTE: &str = "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.";
 
 // --- Comandos de la app -------------------------------------------------------------------------------
 
@@ -756,13 +824,28 @@ mod tests {
             loader: "fabric".into(),
             addrs: vec!["192.168.1.5:1234".parse().unwrap(), "[::1]:99".parse().unwrap()],
             account: "microsoft".into(),
+            relay: "euc1-1".into(),
         };
         let text = inv.encode();
-        // Invitación de 0.1.1 (sin cuenta): sigue valiendo.
-        let old = text.trim_end_matches(";microsoft");
-        assert_eq!(Invite::decode(old).unwrap().account, "");
+        assert!(text.ends_with(";microsoft;euc1-1"));
+        // 0.1.2 (sin relay) y 0.1.1 (sin cuenta): siguen valiendo.
+        let v012 = text.trim_end_matches(";euc1-1");
+        assert_eq!(Invite::decode(v012).unwrap().relay, "");
+        let v011 = v012.trim_end_matches(";microsoft");
+        assert_eq!(Invite::decode(v011).unwrap().account, "");
         assert!(Invite::decode(&format!("{text};extra")).is_err());
         assert!(Invite::decode(&text.replace(";microsoft", ";<x>")).is_err());
+        // Solo relays de n0: uno inventado no vale.
+        assert!(Invite::decode(&text.replace(";euc1-1", ";evil")).is_err());
+        assert!(Invite::decode(&text.replace(";euc1-1", ";euc1-1.evil.com")).is_err());
+        for code in ["use1-1", "usw1-1", "euc1-1", "aps1-1"] {
+            let url = relay_url(code).unwrap_or_else(|| panic!("relay de n0: {code}"));
+            assert_eq!(relay_code(&url).as_deref(), Some(code));
+        }
+        // Sin direcciones directas pero con relay: vale.
+        let only_relay = text.replace("192.168.1.5:1234,[::1]:99", "");
+        assert!(Invite::decode(&only_relay).unwrap().addrs.is_empty());
+        assert!(Invite::decode(&only_relay.replace(";euc1-1", ";")).is_err());
         assert!(text.len() < 400, "cabe en un mensaje del chat: {}", text.len());
         assert_eq!(Invite::decode(&text).unwrap(), inv);
         assert!(Invite::decode("hola").is_err());
@@ -857,5 +940,62 @@ mod tests {
         assert!(b.view().is_none());
         b.stop().await;
         a.stop().await;
+    }
+
+    /// Con los relays reales de n0 (sale a internet): el invitado entra **solo** por el relay,
+    /// sin direcciones directas. `cargo test -- --ignored por_el_relay`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "usa internet y los relays de n0"]
+    async fn por_el_relay_de_n0() {
+        let port = fake_minecraft().await;
+        let alpn = vec![ALPN.to_vec()];
+        let host_ep = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Default)
+            .alpns(alpn)
+            .bind()
+            .await
+            .unwrap();
+        tokio::time::timeout(RELAY_TIMEOUT, host_ep.online()).await.expect("relay del anfitrión");
+        let relay = host_ep
+            .addr()
+            .addrs
+            .iter()
+            .find_map(|a| match a {
+                TransportAddr::Relay(u) => relay_code(u),
+                _ => None,
+            })
+            .expect("relay de n0");
+        let secret = [9u8; 16];
+        let ep = host_ep.clone();
+        tokio::spawn(async move {
+            while let Some(inc) = ep.accept().await {
+                if let Ok(conn) = inc.await {
+                    let g = Arc::default();
+                    let b = Arc::default();
+                    tokio::spawn(serve_guest(conn, g, b, secret, port));
+                }
+            }
+        });
+        let guest = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Default).bind().await.unwrap();
+        let addr = EndpointAddr::from_parts(host_ep.id(), [TransportAddr::Relay(relay_url(&relay).unwrap())]);
+        let conn = tokio::time::timeout(CONNECT_TIMEOUT, guest.connect(addr, ALPN))
+            .await
+            .expect("a tiempo")
+            .expect("conecta por el relay");
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        let mut hello = secret.to_vec();
+        hello.extend([4, b'R', b'e', b'l', b'y']);
+        send.write_all(&hello).await.unwrap();
+        let mut ok = [0u8; 1];
+        recv.read_exact(&mut ok).await.unwrap();
+        assert_eq!(ok[0], 1, "el anfitrión lo dejó entrar");
+        let (mut s, mut r) = conn.open_bi().await.unwrap();
+        s.write_all(b"por el relay").await.unwrap();
+        let mut out = vec![0u8; 12];
+        r.read_exact(&mut out).await.unwrap();
+        assert_eq!(&out, b"POR EL RELAY");
+        println!("relay usado: {relay}");
+        guest.close().await;
+        host_ep.close().await;
     }
 }

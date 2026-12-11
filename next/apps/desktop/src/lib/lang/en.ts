@@ -517,5 +517,15 @@ const en: Record<string, string> = {
   "Nadie ha entrado todavía.": "Nobody has joined yet.",
   "sin cuenta (offline)": "no account (offline)",
   "Tu amigo juega con cuenta {a} y tú con {b}. Minecraft no te dejará entrar: cambia a una cuenta {a} en Ajustes › Cuenta.": "Your friend plays with a {a} account and you with {b}. Minecraft won't let you in: switch to a {a} account in Settings › Account.",
+  "Mundos con amigos: la invitación (con las direcciones IP de tu PC) va por el chat. La conexión es directa entre los dos PCs; si no se puede, pasa cifrada por un servidor de n0 (los creadores de iroh), que ve vuestras IP pero no el juego.": "Worlds with friends: the invite (with your PC's IP addresses) goes through the chat. The connection is direct between both PCs; if that's not possible, it goes encrypted through a server run by n0 (the makers of iroh), which sees your IPs but not the game.",
+  "La invitación no es válida.": "The invite isn't valid.",
+  "No hay ninguna red disponible para compartir el mundo.": "No network available to share the world.",
+  "No se pudo generar la invitación.": "Couldn't create the invite.",
+  "El anfitrión no coincide con la invitación.": "The host doesn't match the invite.",
+  "El anfitrión no te dejó entrar: la invitación caducó, el mundo está lleno o te expulsaron.": "The host didn't let you in: the invite expired, the world is full or you were kicked.",
+  "El anfitrión te expulsó del mundo.": "The host kicked you from the world.",
+  "El anfitrión cerró el mundo.": "The host closed the world.",
+  "Se perdió la conexión con el anfitrión.": "Lost the connection to the host.",
+  "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.": "Couldn't connect to your friend. Check that their world is still open and that you both have internet.",
 };
 export default en;

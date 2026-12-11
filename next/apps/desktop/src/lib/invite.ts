@@ -1,0 +1,15 @@
+// Texto de las invitaciones a mundos (sin Tauri: se prueba con node).
+
+const FIELD = "[A-Za-z0-9._-]{1,32}";
+// kero-world:1;id;secreto;versión;loader;direcciones[;cuenta[;relay]]
+// 0.1.1: sin cuenta. 0.1.2: sin relay. Con relay, las direcciones pueden ir vacías.
+const INVITE = new RegExp(`^kero-world:1;[^;]+;[^;]+;(${FIELD});(${FIELD});([^;]*)(?:;(${FIELD})(?:;(${FIELD})?)?)?$`);
+
+/** ¿Es una invitación a un mundo? Devuelve versión, loader y cuenta del anfitrión. */
+export function parseWorldInvite(text: string): { version: string; loader: string; account: string } | null {
+  const m = INVITE.exec(text.trim());
+  if (!m) return null;
+  const [, version, loader, addrs, account = "", relay = ""] = m;
+  if (!addrs && !relay) return null;
+  return { version, loader, account };
+}

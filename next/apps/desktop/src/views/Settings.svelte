@@ -429,7 +429,7 @@
               <li>{t("Tu token de Minecraft nunca se guarda: solo un resumen cifrado durante 1 hora para no preguntar a Mojang cada vez.")}</li>
               <li>{t("Solo tus amigos ven si estás en línea y tu última conexión, y puedes ocultarlo en Amigos → Privacidad. Nadie ve tu correo, IP, mods, servidores ni perfiles.")}</li>
               <li>{t("Chat: solo texto y solo con tus amigos. Los mensajes se guardan 30 días y luego se borran solos. Si reportas a alguien, se guarda una copia de sus últimos mensajes contigo para revisarlo.")}</li>
-              <li>{t("Mundos con amigos: al invitar a alguien, la invitación (con las direcciones IP de tu PC) va por el chat y la conexión es directa entre los dos PCs, sin servidores de TecniStudio.")}</li>
+              <li>{t("Mundos con amigos: la invitación (con las direcciones IP de tu PC) va por el chat. La conexión es directa entre los dos PCs; si no se puede, pasa cifrada por un servidor de n0 (los creadores de iroh), que ve vuestras IP pero no el juego.")}</li>
               <li>{t("Estos datos solo se usan para Amigos. No se venden ni se usan para publicidad. Para borrarlos, elimina tu cuenta TecniStudio o pídelo en Discord.")}</li>
             </ul>
           </details>

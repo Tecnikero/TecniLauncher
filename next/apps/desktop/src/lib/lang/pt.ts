@@ -517,5 +517,15 @@ const pt: Record<string, string> = {
   "Nadie ha entrado todavía.": "Ninguém entrou ainda.",
   "sin cuenta (offline)": "sem conta (offline)",
   "Tu amigo juega con cuenta {a} y tú con {b}. Minecraft no te dejará entrar: cambia a una cuenta {a} en Ajustes › Cuenta.": "Seu amigo joga com conta {a} e você com {b}. O Minecraft não vai deixar você entrar: troque para uma conta {a} em Ajustes › Conta.",
+  "Mundos con amigos: la invitación (con las direcciones IP de tu PC) va por el chat. La conexión es directa entre los dos PCs; si no se puede, pasa cifrada por un servidor de n0 (los creadores de iroh), que ve vuestras IP pero no el juego.": "Mundos com amigos: o convite (com os endereços IP do seu PC) vai pelo chat. A conexão é direta entre os dois PCs; se não for possível, passa criptografada por um servidor da n0 (criadores do iroh), que vê os IPs de vocês, mas não o jogo.",
+  "La invitación no es válida.": "O convite não é válido.",
+  "No hay ninguna red disponible para compartir el mundo.": "Nenhuma rede disponível para compartilhar o mundo.",
+  "No se pudo generar la invitación.": "Não foi possível criar o convite.",
+  "El anfitrión no coincide con la invitación.": "O anfitrião não corresponde ao convite.",
+  "El anfitrión no te dejó entrar: la invitación caducó, el mundo está lleno o te expulsaron.": "O anfitrião não deixou você entrar: o convite expirou, o mundo está cheio ou você foi expulso.",
+  "El anfitrión te expulsó del mundo.": "O anfitrião expulsou você do mundo.",
+  "El anfitrión cerró el mundo.": "O anfitrião fechou o mundo.",
+  "Se perdió la conexión con el anfitrión.": "A conexão com o anfitrião caiu.",
+  "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.": "Não foi possível conectar ao seu amigo. Verifique se o mundo dele continua aberto e se os dois têm internet.",
 };
 export default pt;

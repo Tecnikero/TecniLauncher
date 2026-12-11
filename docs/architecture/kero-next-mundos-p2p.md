@@ -19,9 +19,14 @@ alojamiento y sin gastos. El tráfico de Minecraft va directo entre los dos PCs 
 Motivo: iroh da un túnel cifrado y autenticado por clave con el menor código, y deja la puerta
 abierta a un relay propio en el futuro cambiando solo `RelayMode`.
 
-### Decisiones sobre servicios externos (presupuesto 0 y sin relays sin revisar)
+### Decisiones sobre servicios externos
 
-- `RelayMode::Disabled`: **no** se usan los relays públicos de n0 (`*.relay.n0.iroh.link`).
+- Desde **0.1.3** (2026-12-11, decisión del dueño): `RelayMode::Default`, los **relays públicos de
+  n0** (`use1-1`, `usw1-1`, `euc1-1`, `aps1-1` `.relay.n0.iroh.link`) como respaldo, para que no
+  haga falta tocar el router. Revisado: n0 dice que son gratis, con límite de velocidad, sin
+  garantías y pensados para desarrollo y pruebas, no para producción
+  (https://docs.iroh.computer/concepts/relays). Sirven para la beta; el paso siguiente es un
+  `iroh-relay` propio (§7). Hasta 0.1.2: `RelayMode::Disabled`.
 - Preset `Minimal`: **no** se usa el servicio de direcciones DNS/pkarr de n0 (`iroh.link`).
 - Portmapper **activado** (UPnP/PCP/NAT-PMP del router de casa): no es un servicio externo.
 - La invitación se entrega por el **chat de Amigos** (Supabase, ya en producción). No hace falta
@@ -42,7 +47,10 @@ Minecraft (LAN 127.0.0.1:P) ◄── TCP ── Next (iroh) ══ QUIC/TLS ═
 3. Al compartir se crea un endpoint iroh (clave nueva por sesión) y un **secreto de 16 bytes**.
 4. El anfitrión pulsa «🌍 Invitar al mundo» junto al amigo (solo sale con un mundo abierto; el
    primer clic empieza a compartir): se envía por el chat la invitación
-   `kero-world:1;<clave pública>;<secreto>;<versión>;<loader>;<direcciones>`.
+   `kero-world:1;<clave pública>;<secreto>;<versión>;<loader>;<direcciones>;<cuenta>;<relay>`.
+   `cuenta` (desde 0.1.2): `microsoft`/`tecnistudio`/`offline`. `relay` (desde 0.1.3): código del
+   relay de n0 del anfitrión (`euc1-1`); solo se aceptan los 4 de n0. Con relay, las direcciones
+   pueden ir vacías. Next acepta invitaciones de versiones anteriores.
 5. El invitado pulsa «Unirse» en el mensaje. Next conecta por QUIC a las direcciones directas.
 6. Next abre `127.0.0.1:L` y ofrece «Jugar y entrar» con un perfil de la misma versión: abre
    Minecraft con `--quickPlayMultiplayer 127.0.0.1:L` (1.20+) y `--server/--port` (anteriores).
@@ -69,7 +77,7 @@ Código: `next/apps/desktop/src-tauri/src/p2p.rs`, `src/components/WorldShare.sv
 |---|---|
 | Autenticar ambos extremos | TLS de iroh con clave cruda: el invitado comprueba que la clave remota es la de la invitación; el anfitrión conoce la clave de cada invitado. |
 | Solo amigos elegidos | La invitación solo se manda por chat a los amigos que el anfitrión marca (el chat solo existe entre amigos). Sin el secreto no se entra. El secreto cambia en cada sesión. |
-| Cifrado | QUIC/TLS 1.3 de extremo a extremo. Sin intermediarios (no hay relay). |
+| Cifrado | QUIC/TLS 1.3 de extremo a extremo. Si pasa por el relay de n0, el relay solo ve paquetes cifrados (y las IP de los dos). |
 | Expulsar | «Expulsar» cierra la conexión y bloquea esa clave hasta que se deje de compartir. |
 | No exponer otros puertos | El anfitrión solo conecta a `127.0.0.1:<puerto LAN detectado>`. El invitado no elige destino. El proxy del invitado solo escucha en `127.0.0.1`. |
 | Autenticación de Minecraft | Intacta: el túnel no toca el protocolo. El servidor LAN valida al jugador con Mojang como siempre. |
@@ -85,10 +93,10 @@ Riesgos conocidos:
 
 ## 6. Limitaciones del MVP
 
-- **Sin relay**: si ninguno de los dos es alcanzable directamente, no conecta. Funciona en: misma
-  red, anfitrión con IP pública, o router con UPnP/PCP/NAT-PMP. Suele **fallar con CGNAT**
-  (datos móviles y algunas fibras) y con NAT simétrico. El mensaje de error lo explica.
-- Sin hole punching coordinado: iroh lo coordina por el relay; sin relay no ocurre.
+- Hasta 0.1.2 no había relay y fallaba con CGNAT/NAT simétrico. Desde 0.1.3 iroh intenta directo
+  (LAN, IP pública, UPnP, hole punching coordinado por el relay) y, si no puede, pasa por el relay
+  de n0. Con relay la latencia sube (el relay más cercano a Chile suele ser `use1-1`, EE. UU.).
+- Relays de n0 sin garantías: si están caídos o limitados, solo funciona lo directo.
 - El anfitrión tiene que volver a Next para pulsar Compartir (si «Ocultar al jugar» está activo,
   abrir Next desde la bandeja/barra).
 - Solo partidas lanzadas desde Next (se lee su registro). KeroClient no comparte (perfiles fijos).
@@ -124,10 +132,9 @@ Riesgos conocidos:
 
 ## 7. Futuro: relay de respaldo
 
-Cambiar `RelayMode::Disabled` por `RelayMode::Custom(<mapa>)` en `p2p::endpoint`. Opciones:
-1. `iroh-relay` propio (MIT/Apache) en un VPS: coste mensual → requiere aprobación.
-2. Relays públicos de n0: revisar antes condiciones, límites y uso aceptable.
-El relay solo ve tráfico cifrado. Las invitaciones deberían incluir entonces la URL del relay.
+Hecho en 0.1.3: relays públicos de n0. Siguiente paso: `iroh-relay` propio (MIT/Apache) en un
+VPS (~5 USD/mes) o en un plan gratis (p. ej. Oracle Cloud Always Free), con aprobación. Cambio:
+`RelayMode::Custom(<mapa>)` en `p2p::endpoint` y aceptar sus códigos en `relay_url`.
 
 ## 8. Dependencias nuevas (app de escritorio)
 
