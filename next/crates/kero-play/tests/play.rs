@@ -163,6 +163,7 @@ fn game_crash(spec: &LaunchSpec) -> Result<GameProcess, McError> {
 
 fn config(u: &kero_minecraft::testing::Universe, spawn: kero_play::Spawner) -> PlayConfig {
     PlayConfig {
+        join: None,
         fetcher: u.mojang.clone(),
         platform: platform(),
         spawn,
@@ -455,6 +456,38 @@ fn time_is_not_saved_if_the_profile_disappears() {
 }
 
 #[test]
+fn close_minecraft_from_the_launcher() {
+    let tmp = TempDir::new("stop");
+    let dir = &tmp.0;
+    let a = new_profile(dir, "Perfil A", LoaderChoice::Vanilla);
+    set_name(dir, "Kero_01");
+    let u = universe(platform(), |_| {});
+    let s = PlaySession::default();
+    // Sin partida, «Cerrar» no hace nada.
+    assert!(matches!(s.stop(), PlayStatus::Idle));
+    s.start(dir, &a, None, config(&u, game_ok)).unwrap();
+    let t = Instant::now();
+    while !matches!(s.status(), PlayStatus::Running { started: true, .. }) {
+        assert!(t.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(matches!(s.stop(), PlayStatus::Running { .. }));
+    match wait_end(&s) {
+        PlayStatus::Exited { started, stopped, exit, .. } => {
+            assert!(started && stopped && !exit.success);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Cuenta como partida jugada, como si se cerrara desde el juego.
+    assert_eq!(last_played(dir).as_deref(), Some(a.as_str()));
+    // La siguiente partida empieza limpia.
+    match play(&s, dir, &a, &u, game_quick) {
+        PlayStatus::Exited { stopped, .. } => assert!(!stopped),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn install_once_and_repeat_without_downloads() {
     let tmp = TempDir::new("ok");
     let dir = &tmp.0;
@@ -549,4 +582,14 @@ fn network_errors_and_cancelling_end_cleanly() {
     }
     assert_eq!(PlaySession::default().cancel(), PlayStatus::Idle);
     assert_eq!(last_played(dir), None);
+}
+
+#[test]
+fn join_args_for_new_and_old_versions() {
+    let a = kero_play::join_args("127.0.0.1:51234").unwrap();
+    assert_eq!(a, ["--quickPlayMultiplayer", "127.0.0.1:51234", "--server", "127.0.0.1", "--port", "51234"]);
+    assert!(kero_play::join_args("127.0.0.1").is_none());
+    assert!(kero_play::join_args("127.0.0.1:0").is_none());
+    assert!(kero_play::join_args("x y:25565").is_none());
+    assert!(kero_play::join_args("--evil:25565").is_none());
 }

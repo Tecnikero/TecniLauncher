@@ -156,6 +156,17 @@ pub struct AccountsView {
     pub tecnistudio_available: bool,
 }
 
+impl AccountsView {
+    /// Nombre de la cuenta en uso (Microsoft o TecniStudio); `None` si es offline.
+    pub fn active_name(&self) -> Option<String> {
+        match self.active {
+            Active::Microsoft => self.microsoft.as_ref().map(|a| a.name.clone()),
+            Active::Tecnistudio => self.tecnistudio.as_ref().map(|a| a.name.clone()),
+            Active::Offline => None,
+        }
+    }
+}
+
 fn key(k: AccountKind) -> &'static str {
     match k {
         AccountKind::Microsoft => "microsoft",

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   // Amigos v1: con la cuenta activa (Microsoft o TecniStudio). Buscar por nombre exacto,
   // solicitudes, lista con en línea / última vez, bloqueo y privacidad. Se refresca cada 60 s
   // mientras la sección está abierta.
@@ -16,13 +17,16 @@
     friendsUnblock,
     chatList,
     chatSend,
-    chatUnread,
     friendsReport,
   } from "../lib/api";
   import { toPlayError } from "../lib/play";
   import { accounts } from "../lib/accounts.svelte";
   import type { ChatMessage, ReportReason, SocialFriend, SocialOverview, SocialUser } from "../lib/types";
   import Icon from "../components/Icon.svelte";
+  import WorldShare from "../components/WorldShare.svelte";
+  import { parseWorldInvite } from "../lib/api";
+  import { social, markSeen, unreadOf } from "../lib/social.svelte";
+  import { worlds, inviteToWorld } from "../lib/worlds.svelte";
 
   let { visible }: { visible: boolean } = $props();
 
@@ -36,10 +40,35 @@
   let busy = $state<string | null>(null);
   let confirm = $state<string | null>(null);
   let timer: ReturnType<typeof setInterval> | null = null;
+  let joinRequest = $state<string | null>(null);
+
+  // Avisos del launcher: «Unirse» y «Responder» traen aquí la invitación o el chat.
+  $effect(() => {
+    if (social.join) {
+      joinRequest = social.join;
+      social.join = null;
+      closeChat();
+    }
+  });
+  $effect(() => {
+    const id = social.openChat;
+    const f = id && data?.friends.find((x) => x.id === id);
+    if (f) {
+      social.openChat = null;
+      openChat(f);
+    }
+  });
+  $effect(() => {
+    social.chatOpen = visible ? (chatWith?.id ?? null) : null;
+  });
 
   // Chat: solo texto, solo con amigos. Los mensajes se muestran con {m.body}, que Svelte escapa:
   // nunca se interpreta HTML ni se abre nada.
-  let unread = $state<Record<string, number>>({});
+  // No leídos: los vigila el launcher entero (lib/social.svelte.ts); aquí solo se muestran.
+  const count = (id: string) => unreadOf(id);
+  const totalUnread = $derived(
+    (data?.friends ?? []).reduce((a, f) => a + count(f.id), 0),
+  );
   let chatWith = $state<SocialFriend | null>(null);
   let messages = $state<ChatMessage[]>([]);
   let draft = $state("");
@@ -59,7 +88,7 @@
       if (first) messages = got;
       else if (got.length) messages = [...messages, ...got.filter((m) => !messages.some((x) => x.id === m.id))];
       if (got.length) queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
-      unread = { ...unread, [f.id]: 0 };
+      markSeen(f.id);
     } catch (e) {
       chatNote = toPlayError(e).message;
     }
@@ -67,11 +96,14 @@
 
   function openChat(f: SocialFriend) {
     chatWith = f;
+    markSeen(f.id);
     messages = [];
     draft = "";
     chatNote = null;
     reporting = false;
     void pull(true);
+    // Lleva el chat arriba para que se vea entero, con la caja de escribir.
+    setTimeout(() => scroller?.closest(".chat")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
     if (chatTimer) clearInterval(chatTimer);
     chatTimer = setInterval(() => void pull(), 4000);
   }
@@ -106,7 +138,7 @@
     if (!f) return;
     try {
       await friendsReport(f.id, reason);
-      chatNote = t("Reporte enviado. Gracias por avisar.");
+      toast.ok(t("Reporte enviado. Gracias por avisar."));
     } catch (e) {
       chatNote = toPlayError(e).message;
     } finally {
@@ -127,7 +159,6 @@
     try {
       data = await friendsOverview();
       error = null;
-      unread = await chatUnread().catch(() => unread);
       if (chatWith && !data.friends.some((f) => f.id === chatWith?.id)) closeChat();
     } catch (e) {
       error = toPlayError(e).message;
@@ -163,10 +194,10 @@
     note = null;
     try {
       await f();
-      if (ok) note = ok;
+      if (ok) toast.ok(ok);
       await load();
     } catch (e) {
-      note = toPlayError(e).message;
+      toast.error(toPlayError(e).message);
     } finally {
       busy = null;
       confirm = null;
@@ -191,7 +222,7 @@
   async function send(u: SocialUser) {
     await act("send" + u.id, async () => {
       const r = await friendsSend(u.id);
-      note = r.result === "friends" ? t("¡Ahora son amigos!") : t("Solicitud enviada.");
+      toast.ok(r.result === "friends" ? t("¡Ahora son amigos!") : t("Solicitud enviada."));
       found = null;
       query = "";
     });
@@ -275,9 +306,11 @@
     {/if}
     {#if note}<p class="note" role="status">{note}</p>{/if}
 
+    <WorldShare {visible} bind:joinRequest />
+
     <div class="utabs" role="tablist">
       <button role="tab" aria-selected={tab === "friends"} onclick={() => (tab = "friends")}>
-        {t("Amigos")} ({data.friends.length}){#if Object.values(unread).some((n) => n > 0)} <span class="dot">{Object.values(unread).reduce((a, b) => a + b, 0)}</span>{/if}
+        {t("Amigos")} ({data.friends.length}){#if totalUnread > 0} <span class="dot">{totalUnread}</span>{/if}
       </button>
       <button role="tab" aria-selected={tab === "requests"} onclick={() => (tab = "requests")}>
         {t("Solicitudes")}{#if data.incoming.length} <span class="dot">{data.incoming.length}</span>{/if}
@@ -309,7 +342,18 @@
         <div class="msgs" bind:this={scroller}>
           {#each messages as m (m.id)}
             <div class="msg" class:mine={m.mine}>
-              <div class="bubble">{m.body}</div>
+              {#if parseWorldInvite(m.body)}
+                {@const w = parseWorldInvite(m.body)!}
+                <div class="bubble invite">
+                  <b>🌍 {m.mine ? t("Invitaste a tu mundo") : t("Te invita a su mundo")}</b>
+                  <span>Minecraft {w.version} · {w.loader}</span>
+                  {#if !m.mine}
+                    <button class="primary" onclick={() => { joinRequest = m.body; closeChat(); }}>{t("Unirse")}</button>
+                  {/if}
+                </div>
+              {:else}
+                <div class="bubble">{m.body}</div>
+              {/if}
               <div class="at">{time(m.at)}</div>
             </div>
           {:else}
@@ -318,7 +362,7 @@
         </div>
         {#if chatNote}<p class="note" role="status">{chatNote}</p>{/if}
         <form class="find" onsubmit={sendMsg}>
-          <input bind:value={draft} maxlength="500" placeholder={t("Escribe un mensaje")} aria-label={t("Escribe un mensaje")} />
+          <input type="text" bind:value={draft} maxlength="500" placeholder={t("Escribe un mensaje")} aria-label={t("Escribe un mensaje")} />
           <button class="primary" disabled={sending || !draft.trim()}>{t("Enviar")}</button>
         </form>
       </div>
@@ -328,6 +372,17 @@
           <div class="row">
                         <span class="av" style="--h: {hue(f.name)}">{f.name[0]}</span><span class="name">{f.name}</span><span class="badge neutral">{kindLabel(f.kind)}</span>
             {#if f.online}<span class="badge success">{t("En línea")}</span>{:else}<span class="d">{lastSeen(f.lastSeen)}</span>{/if}
+            {#if worlds.lan}
+              <button
+                class="invite-btn"
+                class:done={worlds.invited[f.id]}
+                disabled={worlds.invited[f.id] || worlds.inviting !== null}
+                title={worlds.lan.port ? t("Invitar a tu mundo") : t("Primero abre tu mundo en LAN")}
+                onclick={() => (worlds.lan?.port ? void inviteToWorld(f) : toast.info(t("Primero abre tu mundo en LAN: Esc → «Abrir en LAN».")))}
+              >
+                {#if worlds.invited[f.id]}✓ {t("Invitado")}{:else if worlds.inviting === f.id}{t("Invitando…")}{:else}🌍 {t("Invitar al mundo")}{/if}
+              </button>
+            {/if}
             <span class="sp"></span>
             {#if confirm === "rm" + f.id}
               <button class="danger" disabled={busy !== null} onclick={() => void act("rm" + f.id, () => friendsRemove(f.id))}>{t("Sí, eliminar")}</button>
@@ -335,7 +390,7 @@
               <button class="ghost" onclick={() => (confirm = null)}>{t("Cancelar")}</button>
             {:else}
               <button class="primary" onclick={() => openChat(f)}>
-                {t("Chat")}{#if unread[f.id]} <span class="dot">{unread[f.id]}</span>{/if}
+                {t("Chat")}{#if count(f.id)} <span class="dot">{count(f.id)}</span>{/if}
               </button>
               <button class="ghost" onclick={() => (confirm = "rm" + f.id)}>{t("Eliminar")}</button>
             {/if}
@@ -528,7 +583,8 @@
     gap: 10px;
   }
   .msgs {
-    height: 400px;
+    /* Cabecera + mensajes + caja de texto caben en la ventana. */
+    height: clamp(220px, calc(100vh - 300px), 560px);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -569,5 +625,28 @@
   .chat .find input {
     min-height: 44px;
     flex: 1;
+  }
+  .invite-btn {
+    padding: 4px 12px;
+    min-height: 0;
+    height: 30px;
+    border-radius: 15px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #22c55e;
+    background: color-mix(in srgb, #22c55e 14%, transparent);
+    border: 1px solid color-mix(in srgb, #22c55e 40%, transparent);
+  }
+  .invite-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, #22c55e 24%, transparent);
+  }
+  .invite-btn.done {
+    opacity: 0.7;
+  }
+  .bubble.invite {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
   }
 </style>

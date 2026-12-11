@@ -196,10 +196,9 @@
       <h2 id="pf-title">{title}</h2>
       <p class="sub" id="pf-sub">
         {#if mode.kind === "create"}
-          {t("Se guarda en Data/perfiles.json y se crea su carpeta en Instances/, como en el launcher anterior.")}
+          {t("Elige versión, loader y RAM.")}
         {:else}
-          {t("Los cambios se guardan en Data/perfiles.json. Si cambias el nombre, su carpeta se renombra con él.")}
-          <b>{t("Tus mundos y tus mods no se modifican.")}</b>
+          {t("Tus mundos y tus mods no se modifican.")}
         {/if}
       </p>
     </header>
@@ -243,7 +242,7 @@
             </span>
           </div>
           <p class="small dim">
-            {t("Como en el launcher anterior, la versión y el loader no se cambian aquí: su carpeta de juego ya tiene mundos y mods de esa versión.")}
+            {t("La versión y el loader no se pueden cambiar.")}
           </p>
         </div>
       {:else}
@@ -380,7 +379,7 @@
           {/each}
         </div>
         {#if mode.kind === "edit" && mode.remoteIcon}
-          <p class="small faint">{t("El icono remoto actual no se descarga; se conserva si no eliges otro.")}</p>
+          <p class="small faint">{t("Se conserva el icono actual si no eliges otro.")}</p>
         {/if}
         {#if byField.icon}<p class="ferr">{byField.icon}</p>{/if}
       </fieldset>

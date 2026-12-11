@@ -100,6 +100,11 @@ impl GameProcess {
         *self.window_opened.lock().unwrap()
     }
 
+    /// Cierra el juego a la fuerza (botón «Cerrar Minecraft» de Next).
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+    }
+
     /// `Some` si ya terminó.
     pub fn try_exit(&mut self) -> Option<GameExit> {
         match self.child.try_wait() {

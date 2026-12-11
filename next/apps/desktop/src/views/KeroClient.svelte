@@ -6,7 +6,7 @@
   // pestañas PvP y Eventos, RAM por cliente y un botón que instala, actualiza o juega.
   // El estado de la partida es el mismo que el de Jugar (`play_status`).
   import { onDestroy } from "svelte";
-  import { clientList, clientPlay, clientSetPvp, clientSetRam, playCancel, playStatus, windowGameStarted } from "../lib/api";
+  import { clientList, clientPlay, clientSetPvp, clientSetRam, playCancel, playStatus, playStop, windowGameStarted } from "../lib/api";
   import { errorView, gameOpened, isBusy, progressFraction, statusView, toPlayError, type StatusView } from "../lib/play";
   import type { ClientView, ClientsView, PlayStatus } from "../lib/types";
   import { accounts } from "../lib/accounts.svelte";
@@ -84,6 +84,18 @@
     }
     if (!c.installedVersion) return t("Instalar");
     return c.installedVersion !== c.version ? t("Actualizar") : t("Jugar");
+  }
+
+  // «Cerrar» Minecraft: un clic pide confirmar y el segundo cierra.
+  let confirmStop = $state(false);
+  async function stopGame() {
+    if (!confirmStop) {
+      confirmStop = true;
+      setTimeout(() => (confirmStop = false), 4000);
+      return;
+    }
+    confirmStop = false;
+    status = await playStop().catch(() => status);
   }
 
   async function play(c: ClientView) {
@@ -171,14 +183,20 @@
               {/if}
             </div>
           </div>
-          <button
-            class="tinted play"
-            style="--c: var(--col-client)"
-            onclick={() => play(c)}
-            disabled={busy}
-          >
-            {buttonText(c)}
-          </button>
+          {#if mine && status.state === "running"}
+            <button class="tinted play" style="--c: var(--danger)" onclick={stopGame}>
+              {confirmStop ? t("¿CERRAR?") : t("Cerrar")}
+            </button>
+          {:else}
+            <button
+              class="tinted play"
+              style="--c: var(--col-client)"
+              onclick={() => play(c)}
+              disabled={busy}
+            >
+              {buttonText(c)}
+            </button>
+          {/if}
         </div>
         {#if c.description}<p class="desc">{c.description}</p>{/if}
         {#if c.mods.length}

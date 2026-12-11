@@ -28,6 +28,8 @@ mod modpacks;
 mod options;
 mod personal;
 mod friends;
+mod notify;
+mod p2p;
 mod sysmem;
 mod share;
 mod update;
@@ -314,6 +316,7 @@ fn play_config() -> Result<PlayConfig, McError> {
         fetcher: std::sync::Arc::new(HttpFetcher::new()),
         platform,
         spawn: kero_minecraft::GameProcess::spawn,
+        join: None,
     })
 }
 
@@ -325,6 +328,15 @@ fn play_config() -> Result<PlayConfig, McError> {
 async fn play_start<R: Runtime>(
     app: tauri::AppHandle<R>,
     profile_id: String,
+) -> Result<PlayStatus, McError> {
+    start_play(app, profile_id, None).await
+}
+
+/// Jugar y entrar directo a `join` (`host:puerto`), p. ej. el mundo de un amigo por P2P.
+pub(crate) async fn start_play<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    profile_id: String,
+    join: Option<String>,
 ) -> Result<PlayStatus, McError> {
     let folder = app
         .state::<Library>()
@@ -355,7 +367,7 @@ async fn play_start<R: Runtime>(
             })?;
     app.state::<Play>()
         .0
-        .start(&folder, &profile_id, account, play_config()?)
+        .start(&folder, &profile_id, account, PlayConfig { join, ..play_config()? })
 }
 
 /// Abre en el explorador la carpeta de juego del perfil (`RutaCarpeta`). La crea si falta.
@@ -393,10 +405,16 @@ fn open_profile_folder(library: State<'_, Library>, profile_id: String) -> Resul
         .map_err(|e| McError::io("No se pudo abrir la carpeta", &e))
 }
 
-/// Cancela la descarga en curso. Con el juego abierto no hace nada: se cierra desde el juego.
+/// Cancela la descarga en curso. Con el juego abierto no hace nada (ver `play_stop`).
 #[tauri::command]
 fn play_cancel(play: State<'_, Play>) -> PlayStatus {
     play.0.cancel()
+}
+
+/// Cierra Minecraft desde Next (botón «Cerrar»).
+#[tauri::command]
+fn play_stop(play: State<'_, Play>) -> PlayStatus {
+    play.0.stop()
 }
 
 #[tauri::command]
@@ -565,6 +583,7 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             profile_update,
             play_start,
             play_cancel,
+            play_stop,
             play_status,
             account_set_offline_name,
             catalog_minecraft_versions,
@@ -594,6 +613,16 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             profile_delete,
             share::share_create,
             friends::friends_call,
+            p2p::world_lan,
+            p2p::world_host_start,
+            p2p::world_host_view,
+            p2p::world_host_kick,
+            p2p::world_host_stop,
+            p2p::world_join,
+            p2p::world_join_view,
+            p2p::world_join_stop,
+            p2p::world_play,
+            notify::notify_os,
             sysmem::system_memory_mb,
             share::share_import,
             addons::addons_set_enabled,
@@ -627,10 +656,12 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 fn main() {
     builder(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let prefs = Prefs::in_config_dir(app);
             app.manage(prefs);
             app.manage(DefaultFolder(default_library_folder()));
+            app.manage(p2p::Worlds::default());
             app.manage(Accounts::system(app.path().app_config_dir().ok()));
             app.manage(stats::Stats::system(app));
             options::start_background(app.handle().clone());

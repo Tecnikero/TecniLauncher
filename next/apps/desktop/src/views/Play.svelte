@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   import { t } from "../lib/i18n";
   import { onMount, tick } from "svelte";
   import {
@@ -51,7 +52,7 @@
       const r = await deleteProfile(p.id, data.revision);
       selectedId = initialSelection(r.library, null);
       view = { kind: "ready", data: r.library };
-      saved = r.profileId ? r.profileId : t("Perfil «{v1}» borrado.", { v1: p.name });
+      toast.ok(t("Perfil «{v1}» borrado.", { v1: p.name }));
     } catch (e) {
       actionError = (e as { message?: string })?.message ?? String(e);
     }
@@ -121,7 +122,7 @@
         view = { kind: "ready", data: next };
       }
       if (!im.result.failed.length) {
-        saved = t("Perfil «{v1}» creado desde el código.", { v1: im.result.name });
+        toast.ok(t("Perfil «{v1}» creado.", { v1: im.result.name }));
         importer = null;
       }
     } catch (e) {
@@ -137,7 +138,6 @@
   /** Formulario abierto: `profile: null` = crear. */
   let form = $state<{ profile: LibraryProfile | null; revision: number } | null>(null);
   /** Resultado del último guardado, para anunciarlo. */
-  let saved = $state<string | null>(null);
 
   let searchEl = $state<HTMLInputElement | null>(null);
   let pageEl = $state<HTMLElement | null>(null);
@@ -171,7 +171,6 @@
 
   async function run(action: () => Promise<LibraryView | null>, _isChoose: boolean) {
     const previous = view;
-    saved = null;
     view = { kind: "loading" };
     try {
       const result = await action();
@@ -209,7 +208,6 @@
 
   function openForm(profile: LibraryProfile | null) {
     if (!data) return;
-    saved = null;
     form = { profile, revision: data.revision };
   }
 
@@ -226,17 +224,13 @@
     selectedId = initialSelection(result.library, result.profileId);
     view = { kind: "ready", data: result.library };
     const wasCreate = form?.profile === null;
-    saved = !result.written
-      ? t("No había cambios que guardar.")
-      : wasCreate
-        ? t("Perfil «{v1}» creado.", { v1: edited?.name ?? "" })
-        : t("Cambios de «{v1}» guardados.", { v1: edited?.name ?? "" });
+    if (!result.written) toast.info(t("No había cambios que guardar."));
+    else toast.ok(wasCreate ? t("Perfil «{v1}» creado.", { v1: edited?.name ?? "" }) : t("Cambios guardados."));
     await closeForm();
   }
 
   // Seleccionar solo cambia el detalle: no reordena la lista ni toca «último jugado».
   async function select(id: string, focus: boolean) {
-    if (id !== selectedId) saved = null;
     selectedId = id;
     if (focus) {
       await tick();
@@ -302,10 +296,6 @@
       <p class="dim">{t("Elige un perfil para ver sus datos.")}</p>
     </div>
   </header>
-
-  {#if data && saved}
-    <p class="saved-note small" role="status">{saved}</p>
-  {/if}
 
   {#if view.kind === "idle"}
     <StatePanel kind="empty" title={t("No se encontró la carpeta del launcher")}>
@@ -596,10 +586,6 @@
     color: var(--warning);
   }
 
-  .saved-note {
-    margin: -6px 0 0;
-    color: var(--success);
-  }
 
   .panel-actions {
     margin-top: 14px;

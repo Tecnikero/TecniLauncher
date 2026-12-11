@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   import { t } from "../lib/i18n";
   // Complementos (fase A: Modrinth). Elige perfil y tipo (mods, texturas, shaders); la pestaña
   // Buscar instala con dependencias en la carpeta del perfil y Instalados activa, desactiva o borra.
@@ -53,7 +54,7 @@
       updates = await addonsUpdates(profileId, kind);
       if (!updates.length) {
         updates = null;
-        note = t("Todo está al día.");
+        toast.ok(t("Todo está al día."));
       }
     } catch (e) {
       error = toPlayError(e).message;
@@ -68,9 +69,8 @@
     try {
       const r = await addonsApplyUpdates(profileId, kind, updates);
       updates = null;
-      note = r.failed.length
-        ? t("{n} actualizados; fallaron: {list}", { n: r.updated, list: r.failed.join(", ") })
-        : t("{n} actualizados.", { n: r.updated });
+      if (r.failed.length) toast.error(t("{n} actualizados; fallaron: {list}", { n: r.updated, list: r.failed.join(", ") }));
+      else toast.ok(t("{n} actualizados.", { n: r.updated }));
       await loadInstalled(true);
     } catch (e) {
       error = toPlayError(e).message;
@@ -263,14 +263,12 @@
     try {
       const from = chosen ?? installFrom(h, preferred);
       const r = await addonsInstall(profileId, from.source, kind, from.projectId, chosen?.versionId ?? null);
-      note =
-        r.installed.length === 0
-          ? `${h.title} ya estaba instalado.`
-          : t("Instalado: {v1}.", { v1: r.installed.join(", ") });
-      if (r.missing.length) note += ` Sin versión compatible: ${r.missing.join(", ")}.`;
+      if (r.installed.length === 0) toast.info(t("{v1} ya estaba instalado.", { v1: h.title }));
+      else toast.ok(t("Instalado: {v1}.", { v1: r.installed.join(", ") }));
+      if (r.missing.length) toast.error(t("Sin versión compatible: {v1}.", { v1: r.missing.join(", ") }));
       await loadInstalled(true);
     } catch (e) {
-      error = `${h.title}: ${toPlayError(e).message}`;
+      toast.error(`${h.title}: ${toPlayError(e).message}`);
     } finally {
       busyWith(h.key, false);
     }

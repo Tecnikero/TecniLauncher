@@ -167,3 +167,37 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 - Next muestra los mensajes como texto plano (sin `{@html}`), refresca cada 4 s con el chat abierto y avisa de no leídos.
 - Aplicado en Supabase (`next/supabase/migrations/20261209010000_chat_v1.sql`, función `social` v2) y probado con jugadores falsos en una transacción revertida.
 - Sin verificar: chat real entre dos cuentas en la app. Pendiente: actualizar la política de la web con el chat y los reportes.
+
+## Mundos con amigos P2P y avisos (2026-12-11)
+
+Detalle en `kero-next-mundos-p2p.md`. Hecho en local, sin publicar.
+
+- **Pendiente: probar con 2 PCs** (misma red, casas distintas, CGNAT, Minecraft real en varias
+  versiones y loaders, Mac/Linux). Hasta entonces es «Beta».
+- **Pendiente: mod «Kero Companion»** (Fabric/NeoForge, primero en KeroClient): avisos dentro de
+  Minecraft y una pantalla «Invitar amigos» en el menú de pausa que abre el LAN y manda la
+  invitación por Next (127.0.0.1). Vanilla puro no carga mods: en perfiles Vanilla se sigue
+  usando el botón 🌍 de Amigos. El overlay tipo Discord queda descartado.
+- Hecho: botón **🌍 Invitar al mundo** junto a cada amigo, solo con un mundo abierto (Next lee
+  «Starting integrated minecraft server» del registro). Sin LAN, el botón explica cómo abrirlo.
+- Pendiente: ver un aviso de invitación/mensaje real (requiere que un amigo escriba).
+- Pendiente: menos llamadas al servidor (que `heartbeat` devuelva los no leídos, o Realtime).
+  Requiere desplegar en Supabase.
+- Pendiente: política de la web: las invitaciones llevan las IP del anfitrión.
+
+## Limpieza y botón Cerrar (2026-12-11)
+
+- Botón **CERRAR** en Jugar y KeroClient con Minecraft abierto (2 clics: «¿CERRAR?»). Cierra el
+  proceso a la fuerza: se pierde lo no guardado. Probado con un juego falso; **sin probar con
+  Minecraft real**. Si «Ocultar al jugar» está activo, hay que abrir Next desde la bandeja.
+- Alertas cortas abajo a la derecha (guardado, perfil creado, invitación enviada, errores).
+- Mensajes largos acortados. Los textos de privacidad y estadísticas se dejan completos.
+- Release: `lto`, `codegen-units = 1` y `strip` (instalador más pequeño; el CI tarda más).
+- Prueba real (2026-12-11, Minecraft 26.3 Fabric): el túnel conecta y el invitado llega al
+  servidor LAN del anfitrión (`Connecting to 127.0.0.1, 58189`). Falla el login: anfitrión con
+  cuenta Microsoft e invitado con cuenta TecniStudio → «Invalid session». El LAN de Minecraft
+  siempre comprueba la cuenta con Mojang. Hace falta la misma clase de cuenta en los dos.
+- 0.1.2: la invitación lleva la cuenta del anfitrión (6.º campo: `microsoft`/`tecnistudio`/
+  `offline`). Al unirse, si tu cuenta es de otra clase, Next avisa antes de abrir Minecraft.
+  Next 0.1.2 acepta invitaciones de 0.1.1; Next 0.1.1 **no** acepta las de 0.1.2 (los dos deben
+  actualizar). Sin probar: dos cuentas TecniStudio juntas, y anfitrión offline.

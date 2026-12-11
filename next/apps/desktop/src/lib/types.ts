@@ -239,6 +239,8 @@ export type PlayStatus =
       started: boolean;
       secondsPlayed: number;
       recordError: string | null;
+      /** Lo cerró el jugador con «Cerrar» desde Next. */
+      stopped: boolean;
     }
   | { state: "failed"; profileId: string; error: PlayError }
   | { state: "cancelled"; profileId: string };
@@ -460,4 +462,35 @@ export interface SocialOverview {
   incoming: SocialRequest[];
   outgoing: SocialRequest[];
   blocked: SocialUser[];
+}
+
+/** Mundos de amigos P2P (túnel iroh). */
+export interface WorldLan {
+  /** `null`: dentro de un mundo, pero aún no abierto en LAN. */
+  port: number | null;
+  version: string;
+  loader: string;
+  profile: string;
+}
+export interface WorldHost {
+  port: number;
+  /** Texto de la invitación (`kero-world:1;…`): vale solo mientras el mundo está abierto. */
+  invite: string;
+  addrs: string[];
+  guests: { id: string; name: string }[];
+}
+export interface WorldJoin {
+  /** `127.0.0.1:<puerto>` para Minecraft. */
+  address: string;
+  version: string;
+  loader: string;
+  path: string;
+  /** Cuenta del anfitrión: microsoft | tecnistudio | offline; vacío si no se sabe. */
+  hostAccount: string;
+  /** Tu cuenta en uso ahora. */
+  myAccount: string;
+}
+export interface WorldJoinState {
+  active: WorldJoin | null;
+  closed: string | null;
 }

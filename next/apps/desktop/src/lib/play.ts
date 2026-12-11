@@ -62,9 +62,9 @@ export function progressFraction(p: InstallProgress | null): number | null {
 }
 
 export function progressText(p: InstallProgress | null): string {
-  if (!p || p.stage === "metadata") return t("Consultando a Mojang los datos de la versión y de Java…");
+  if (!p || p.stage === "metadata") return t("Buscando la versión…");
   if (p.stage === "checking") {
-    return t("Comprobando archivos ya descargados: {v1} de {v2}", { v1: p.filesDone, v2: p.filesTotal });
+    return t("Comprobando archivos: {v1} de {v2}", { v1: p.filesDone, v2: p.filesTotal });
   }
   if (!p.bytesTotal && p.current) return t("Descargando {v1} · {v2}", { v1: p.current, v2: mb(p.bytesDone) });
   return t("Descargando {v1} de {v2} archivos · {v3} de {v4}", { v1: p.filesDone, v2: p.filesTotal, v3: mb(p.bytesDone), v4: mb(p.bytesTotal) });
@@ -72,7 +72,7 @@ export function progressText(p: InstallProgress | null): string {
 
 /** «1 h 5 min», «3 min», «menos de 1 min». */
 export function sessionText(seconds: number): string {
-  if (seconds < 60) return "menos de 1 min";
+  if (seconds < 60) return t("menos de 1 min");
   const m = Math.floor(seconds / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
@@ -88,9 +88,7 @@ export interface StatusView {
   lines: string[];
 }
 
-const NOT_SAVED = t("No se pudo guardar el último perfil jugado o el tiempo de juego");
-
-/** Qué contar del estado para el perfil `profileId`. `null` = nada que contar. */
+/** Qué contar del estado para el perfil `profileId`. `null` = nada que contar. Mensajes cortos. */
 export function statusView(s: PlayStatus, profileId: string): StatusView | null {
   if (s.state === "idle") return null;
   const other = s.profileId !== profileId;
@@ -102,66 +100,39 @@ export function statusView(s: PlayStatus, profileId: string): StatusView | null 
     lines: [],
   });
   if (other) {
-    return isBusy(s) ? v("info", t("Hay otro perfil preparándose o en juego.")) : null;
+    return isBusy(s) ? v("info", t("Hay otro perfil en marcha.")) : null;
   }
+  const code = (c: number | null) => (c === null ? "" : ` (${t("código {v1}", { v1: c })})`);
   switch (s.state) {
     case "preparing":
       return s.cancelling
-        ? v("warn", t("Cancelando…"), t("Se conserva lo ya comprobado."))
+        ? v("warn", t("Cancelando…"))
         : v("info", t("Preparando Minecraft {v1}", { v1: s.version }), progressText(s.progress));
     case "running": {
-      const who = t(
-        s.accountType === "msa"
-          ? "Minecraft abierto como {v1} (Microsoft)"
-          : s.accountType === "mojang"
-            ? "Minecraft abierto como {v1} (TecniStudio)"
-            : "Minecraft abierto como {v1} (offline)",
-        { v1: s.playerName },
-      );
-      const where =
-        s.downloadedFiles > 0
-          ? t("Se descargaron {v1} archivos. Java {v2} de Mojang.", { v1: s.downloadedFiles, v2: s.javaVersion })
-          : t("Todo estaba descargado. Java {v1} de Mojang.", { v1: s.javaVersion });
-      if (s.recordError) {
-        return { ...v("warn", who, `${NOT_SAVED}: ${s.recordError}`) };
-      }
-      return s.started
-        ? v("ok", who, where)
-        : v(
-            "info",
-            `${who.replace(/^Minecraft abierto/, "Abriendo Minecraft")}…`,
-            `${where} Cuenta como partida cuando se abra la ventana del juego.`,
-          );
+      if (!s.started) return v("info", t("Abriendo Minecraft…"));
+      const who = t("Jugando como {v1}", { v1: s.playerName });
+      return s.recordError ? v("warn", who, t("No se pudo guardar el tiempo de juego.")) : v("ok", who);
     }
     case "exited": {
-      if (!s.started) {
+      if (!s.started && !s.stopped) {
         return {
-          ...v(
-            "error",
-            `Minecraft se cerró antes de abrir su ventana${s.exit.code === null ? "" : ` (código ${s.exit.code})`}.`,
-            `No cuenta como partida ni cambia el último jugado. Salida completa: ${s.logFile}`,
-          ),
+          ...v("error", t("Minecraft no pudo abrirse") + code(s.exit.code), t("Mira las últimas líneas del juego.")),
           lines: s.exit.lastLines.slice(-12),
         };
       }
-      const played = t("Partida de {v1}.", { v1: sessionText(s.secondsPlayed) });
-      const saved = s.recordError ? ` ${NOT_SAVED}: ${s.recordError}` : "";
-      if (s.exit.success) {
-        return v(s.recordError ? "warn" : "ok", t("Minecraft se cerró correctamente."), played + saved);
-      }
+      const played = s.started ? t("Jugaste {v1}.", { v1: sessionText(s.secondsPlayed) }) : null;
+      const saved = s.recordError ? " " + t("No se pudo guardar el tiempo de juego.") : "";
+      if (s.stopped) return v("info", t("Cerraste Minecraft."), played ? played + saved : null);
+      if (s.exit.success) return v(s.recordError ? "warn" : "ok", t("Partida terminada."), played + saved);
       return {
-        ...v(
-          "error",
-          `Minecraft se cerró con un error${s.exit.code === null ? "" : ` (código ${s.exit.code})`}.`,
-          `${played}${saved} Salida completa: ${s.logFile}`,
-        ),
+        ...v("error", t("Minecraft se cerró por un error") + code(s.exit.code), played + saved),
         lines: s.exit.lastLines.slice(-12),
       };
     }
     case "failed":
       return errorView(s.error);
     case "cancelled":
-      return v("warn", t("Instalación cancelada."), t("Lo ya comprobado se conserva. Puedes volver a pulsar Jugar."));
+      return v("warn", t("Descarga cancelada."));
   }
 }
 

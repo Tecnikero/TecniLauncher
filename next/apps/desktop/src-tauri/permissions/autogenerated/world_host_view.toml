@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-world-host-view"
+description = "Enables the world_host_view command without any pre-configured scope."
+commands.allow = ["world_host_view"]
+
+[[permission]]
+identifier = "deny-world-host-view"
+description = "Denies the world_host_view command without any pre-configured scope."
+commands.deny = ["world_host_view"]

@@ -7,6 +7,10 @@
 // `Data/perfiles.json` y `Data/config.json` de la carpeta abierta.
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  WorldHost,
+  WorldJoin,
+  WorldJoinState,
+  WorldLan,
   SocialOverview,
   ChatMessage,
   ReportReason,
@@ -101,6 +105,8 @@ async function playCall<T>(cmd: string, args?: Record<string, unknown>): Promise
 export const playStart = (profileId: string) => playCall<PlayStatus>("play_start", { profileId });
 /** Cancela la descarga en curso (no cierra un juego abierto). */
 export const playCancel = () => playCall<PlayStatus>("play_cancel");
+/** Cierra Minecraft (botón «Cerrar» con el juego abierto). */
+export const playStop = () => playCall<PlayStatus>("play_stop");
 export const playStatus = () => playCall<PlayStatus>("play_status");
 
 /** Versiones de Minecraft para el selector (Mojang). */
@@ -244,3 +250,27 @@ export const chatSend = (target: string, body: string) => friends<ChatMessage>("
 export const chatList = (target: string, after = 0) => friends<ChatMessage[]>("chat_list", { target, after });
 export const chatUnread = () => friends<Record<string, number>>("chat_unread");
 export const friendsReport = (target: string, reason: ReportReason) => friends("report", { target, reason });
+
+// --- Mundos de amigos (P2P). Los errores llegan como texto ya listo para mostrar. ---
+async function world<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  }
+}
+export const worldLan = () => world<WorldLan | null>("world_lan");
+export const worldHostStart = (port: number, version: string, loader: string) =>
+  world<WorldHost>("world_host_start", { port, version, loader });
+export const worldHostView = () => world<WorldHost | null>("world_host_view");
+export const worldHostKick = (id: string) => world<void>("world_host_kick", { id });
+export const worldHostStop = () => world<void>("world_host_stop");
+export const worldJoin = (invite: string) => world<WorldJoin>("world_join", { invite });
+export const worldJoinView = () => world<WorldJoinState>("world_join_view");
+export const worldJoinStop = () => world<void>("world_join_stop");
+export const worldPlay = (profileId: string) => playCall<PlayStatus>("world_play", { profileId });
+/** ¿Es una invitación a un mundo? (`kero-world:1;id;secreto;versión;loader;direcciones`) */
+export function parseWorldInvite(text: string): { version: string; loader: string } | null {
+  const m = /^kero-world:1;[^;]+;[^;]+;([A-Za-z0-9._-]{1,32});([A-Za-z0-9._-]{1,32});[^;]+$/.exec(text.trim());
+  return m ? { version: m[1], loader: m[2] } : null;
+}

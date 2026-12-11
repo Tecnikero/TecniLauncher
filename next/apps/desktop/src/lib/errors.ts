@@ -14,10 +14,8 @@ export const errorTitle: Record<ErrorCode, string> = {
 
 /** Qué puede hacer el usuario. */
 export const errorHint: Partial<Record<ErrorCode, string>> = {
-  store_corrupt:
-    "No se ha modificado nada. Puedes restaurar a mano la copia .bak que hay junto al archivo en Data/.",
-  store_newer_schema: t("No se ha modificado nada. Usa una versión más reciente de KeroLauncher Next."),
+  store_corrupt: t("No se cambió nada. Hay una copia .bak junto al archivo en Data/."),
+  store_newer_schema: t("No se cambió nada. Actualiza KeroLauncher Next."),
   store_unexpected_link: t("El archivo de datos es un enlace y por seguridad no se sigue."),
-  prefs_unreadable:
-    "Las preferencias de la app no se han modificado. Elige la carpeta otra vez para recordarla.",
+  prefs_unreadable: t("No se cambió nada. Vuelve a abrir Next."),
 };

@@ -77,7 +77,7 @@
   {#if fieldError || error}<p id="{idPrefix}-err" class="ferr" role="alert">{fieldError ?? error}</p>{/if}
   {#if done}<p class="ok" role="status">{done}</p>{/if}
   <p id="{idPrefix}-help" class="help">
-    {t("De 3 a 16 caracteres: letras sin acentos, números o _. Se guarda en Data/config.json.")}
+    {t("De 3 a 16 caracteres: letras sin acentos, números o _.")}
   </p>
 </form>
 

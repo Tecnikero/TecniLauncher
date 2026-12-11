@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   import { loadSysmem, sysmem } from "../lib/sysmem.svelte";
   import { memoryLabel, memorySteps } from "../lib/profileForm";
   loadSysmem();
@@ -52,7 +53,6 @@
   // --- Launcher: opciones en Data/config.json (mismas que el WPF) ---
   let options = $state<Options | null>(null);
   let optError = $state<string | null>(null);
-  let saved = $state(false);
   let width = $state("");
   let height = $state("");
   let cache = $state<CacheSummary | null>(null);
@@ -126,13 +126,12 @@
 
   async function save(change: Partial<Options>) {
     if (!options) return;
-    saved = false;
     try {
       options = await optionsSet({ ...options, ...change });
       width = String(options.gameWidth);
       height = String(options.gameHeight);
       optError = null;
-      saved = true;
+      toast.ok(t("Guardado."));
       // config.json cambió: Jugar debe leer la revisión nueva.
       const v = await reloadLibrary().catch(() => null);
       if (v) onLibrary(v);
@@ -355,14 +354,13 @@
               <div class="txt">
                 <div class="t">{t("Consola de depuración")}</div>
                 <div class="d">
-                  {t("Muestra los registros del juego en vivo en la sección Consola. Ideal para encontrar mods que fallan. El launcher no se oculta mientras juegas.")}
+                  {t("Muestra el registro del juego en Jugar. Útil si un mod falla.")}
                 </div>
               </div>
               <input type="checkbox" checked={options.debugConsole} onchange={(e) => save({ debugConsole: e.currentTarget.checked })} />
             </label>
           </div>
         </section>
-        {#if saved}<p class="dim" role="status">{t("Guardado en Data/config.json.")}</p>{/if}
       {/if}
 
       <section class="group">
@@ -372,7 +370,7 @@
             <div class="txt">
               <div class="t">{t("Carpeta de datos")}</div>
               <div class="d">
-                {t("Next usa la carpeta .TecniLauncher del launcher anterior tal como está: los mismos perfiles, mundos y ajustes, sin copiar nada. Se elige en Jugar y se recuerda.")}
+                {t("La carpeta .TecniLauncher: los mismos perfiles, mundos y ajustes de siempre.")}
               </div>
             </div>
           </div>
@@ -380,9 +378,9 @@
             <div class="txt">
               <div class="t">{t("Limpiar caché")}</div>
               <div class="d">
-                {t("Instaladores de loaders, descargas a medias, temporales y registros viejos. No toca mundos, mods ni ajustes.")}
+                {t("Temporales y registros viejos. No toca mundos ni mods.")}
                 {#if cache}
-                  {cache.total ? t("Ahora: {v1} (instaladores {v2}, registros {v3}, temporales {v4}).", { v1: size(cache.total), v2: size(cache.installers), v3: size(cache.logs), v4: size(cache.temporary) }) : t("Ahora no hay nada que limpiar.")}
+                  {cache.total ? t("Ahora: {v1}.", { v1: size(cache.total) }) : t("Ahora no hay nada que limpiar.")}
                 {/if}
               </div>
               {#if cacheNote}<div class="d" role="status">{cacheNote}</div>{/if}
@@ -431,6 +429,7 @@
               <li>{t("Tu token de Minecraft nunca se guarda: solo un resumen cifrado durante 1 hora para no preguntar a Mojang cada vez.")}</li>
               <li>{t("Solo tus amigos ven si estás en línea y tu última conexión, y puedes ocultarlo en Amigos → Privacidad. Nadie ve tu correo, IP, mods, servidores ni perfiles.")}</li>
               <li>{t("Chat: solo texto y solo con tus amigos. Los mensajes se guardan 30 días y luego se borran solos. Si reportas a alguien, se guarda una copia de sus últimos mensajes contigo para revisarlo.")}</li>
+              <li>{t("Mundos con amigos: al invitar a alguien, la invitación (con las direcciones IP de tu PC) va por el chat y la conexión es directa entre los dos PCs, sin servidores de TecniStudio.")}</li>
               <li>{t("Estos datos solo se usan para Amigos. No se venden ni se usan para publicidad. Para borrarlos, elimina tu cuenta TecniStudio o pídelo en Discord.")}</li>
             </ul>
           </details>
@@ -459,7 +458,7 @@
             <div class="t">{skin?.name || t("Sin nombre")}</div>
             <div class="d">
               {#if !skin || skin.account === "offline"}
-                {t("Modo offline: se muestra la skin pública de ese nombre, si existe. Para tu propia skin, inicia sesión con Microsoft o TecniStudio en la pestaña Cuenta.")}
+                {t("Modo offline: se ve la skin pública de ese nombre.")}
               {:else if skin.account === "tecnistudio"}
                 {t("La skin de tu cuenta TecniStudio. Se cambia en la web de TecniStudio.")}
               {:else}
@@ -489,23 +488,20 @@
             <OfflineName {library} {onSaved} idPrefix="acc" />
             {#if library.offlineUuid}
               <p class="d">
-                {t("Identidad (UUID offline):")} <span class="mono">{library.offlineUuid}</span>{t(". Es la misma que en el launcher anterior con este nombre, así tus mundos te reconocen.")}
+                {t("Identidad (UUID offline):")} <span class="mono">{library.offlineUuid}</span>
               </p>
             {/if}
             <p class="d">
-              {t("Esto")} <b>{t("no es una cuenta Microsoft")}</b>{t(": no inicia sesión ni demuestra que tengas Minecraft. Sirve para jugar solo y en servidores en modo offline; los servidores que exigen cuenta oficial no te dejarán entrar.")}
+              {t("Sirve para jugar solo y en servidores sin cuenta oficial.")}
             </p>
-            <p class="d">{t("Se guarda en")} <span class="mono">{t("Data/config.json")}</span> {t("de la carpeta abierta en Jugar:")} <span class="mono">{library.folder}</span></p>
           {:else if libraryError}
             <p class="d">{t("No se pudo leer la carpeta de Jugar: {error}", { error: libraryError })}</p>
           {:else}
-            <p class="d">{t("Abre primero la carpeta .TecniLauncher en Jugar: el nombre se guarda en ella.")}</p>
+            <p class="d">{t("No se encontró la carpeta del launcher.")}</p>
           {/if}
         </div>
       </section>
-      <p class="dim">
-        {t("Las sesiones se guardan en el almacén de credenciales del sistema. Next no lee las sesiones del launcher anterior: inicia sesión de nuevo aquí.")}
-      </p>
+      <p class="dim">{t("Tu sesión se guarda de forma segura en este equipo.")}</p>
     </div>
   {/if}
 </section>

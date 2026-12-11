@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-world-lan"
+description = "Enables the world_lan command without any pre-configured scope."
+commands.allow = ["world_lan"]
+
+[[permission]]
+identifier = "deny-world-lan"
+description = "Denies the world_lan command without any pre-configured scope."
+commands.deny = ["world_lan"]

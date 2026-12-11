@@ -49,6 +49,7 @@ const exited = (exit: GameExit, started: boolean, secondsPlayed = 0): PlayStatus
   started,
   secondsPlayed,
   recordError: null,
+  stopped: false,
 });
 
 test("el nombre offline sigue las reglas de Minecraft", () => {
@@ -86,7 +87,7 @@ test("se vuelve a leer la carpeta al confirmar el arranque y al cerrar", () => {
 
 test("el avance y el tiempo se cuentan en palabras", () => {
   assert.equal(progressFraction(null), null);
-  assert.match(progressText(null), /Mojang/);
+  assert.match(progressText(null), /versión/);
   const dl = { stage: "downloading" as const, filesDone: 3, filesTotal: 10, bytesDone: 52_428_800, bytesTotal: 104_857_600, current: null };
   assert.equal(progressFraction(dl), 0.5);
   assert.match(progressText(dl), /3 de 10 archivos · 50 MB de 100 MB/);
@@ -98,8 +99,7 @@ test("el avance y el tiempo se cuentan en palabras", () => {
 test("fallo de arranque, cierre, cuelgue y errores de guardado se distinguen", () => {
   const notStarted = statusView(exited({ code: 1, success: false, lastLines: ["Exception"] }, false), "a")!;
   assert.equal(notStarted.tone, "error");
-  assert.match(notStarted.title, /antes de abrir su ventana/);
-  assert.match(notStarted.detail ?? "", /No cuenta como partida/);
+  assert.match(notStarted.title, /no pudo abrirse \(código 1\)/);
   assert.deepEqual(notStarted.lines, ["Exception"]);
 
   const ok = statusView(exited({ code: 0, success: true, lastLines: [] }, true, 600), "a")!;
@@ -111,8 +111,12 @@ test("fallo de arranque, cierre, cuelgue y errores de guardado se distinguen", (
   assert.match(crash.detail ?? "", /1 min/);
 
   assert.match(statusView(running(false), "a")!.title, /Abriendo/);
-  assert.match(statusView(running(false), "a")!.detail ?? "", /ventana del juego/);
-  assert.match(statusView(running(true), "a")!.title, /offline/);
+  assert.equal(statusView(running(false), "a")!.detail, null, "mensajes cortos");
+  assert.match(statusView(running(true), "a")!.title, /Jugando como Kero/);
+  const stopped = statusView({ ...(exited({ code: 1, success: false, lastLines: ["x"] }, true, 120) as object), stopped: true } as PlayStatus, "a")!;
+  assert.equal(stopped.tone, "info", "cerrar desde Next no es un error");
+  assert.match(stopped.title, /Cerraste/);
+  assert.deepEqual(stopped.lines, []);
   assert.equal(statusView(running(true, "bloqueado"), "a")!.tone, "warn");
   assert.equal(statusView(exited({ code: 0, success: true, lastLines: [] }, true), "otro"), null);
 

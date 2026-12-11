@@ -1,7 +1,7 @@
 [package]
 name = "kero-desktop"
 description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles sobre los datos del launcher WPF."
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 # Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
 rust-version = "1.92"
@@ -18,6 +18,8 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
+# Avisos del sistema (invitaciones y mensajes con el launcher oculto).
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 kero-view = { path = "../../../crates/kero-view" }
 kero-core = { path = "../../../crates/kero-core" }
@@ -41,8 +43,17 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 base64 = "0.22"
 # Refresh tokens en el almacén de credenciales del sistema.
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+iroh = "1.7"
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 # Runtime simulado de Tauri para probar los comandos sin ventana ni webview.
 tauri = { version = "2.13", features = ["test"] }
 serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+# Instalador más pequeño y arranque algo más rápido (la compilación de release tarda más).
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

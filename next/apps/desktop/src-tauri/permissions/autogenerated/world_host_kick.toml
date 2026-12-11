@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-world-host-kick"
+description = "Enables the world_host_kick command without any pre-configured scope."
+commands.allow = ["world_host_kick"]
+
+[[permission]]
+identifier = "deny-world-host-kick"
+description = "Denies the world_host_kick command without any pre-configured scope."
+commands.deny = ["world_host_kick"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-world-host-start"
+description = "Enables the world_host_start command without any pre-configured scope."
+commands.allow = ["world_host_start"]
+
+[[permission]]
+identifier = "deny-world-host-start"
+description = "Denies the world_host_start command without any pre-configured scope."
+commands.deny = ["world_host_start"]

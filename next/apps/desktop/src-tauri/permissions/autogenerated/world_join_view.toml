@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-world-join-view"
+description = "Enables the world_join_view command without any pre-configured scope."
+commands.allow = ["world_join_view"]
+
+[[permission]]
+identifier = "deny-world-join-view"
+description = "Denies the world_join_view command without any pre-configured scope."
+commands.deny = ["world_join_view"]

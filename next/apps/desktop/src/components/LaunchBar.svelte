@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   import { t } from "../lib/i18n";
   // Barra de Jugar: nombre offline guardado, JUGAR, avance de la descarga, cancelar y errores.
   // El estado vive en Rust (`play_status`) y se consulta cada poco mientras hay algo en marcha:
   // la app no concede permisos de eventos. Al abrirse la ventana del juego y al cerrarse,
   // Jugar vuelve a leer la carpeta (último jugado y tiempo de juego).
   import { onDestroy, onMount } from "svelte";
-  import { playCancel, playStart, playStatus, windowGameStarted } from "../lib/api";
+  import { playCancel, playStart, playStatus, playStop, windowGameStarted } from "../lib/api";
   import {
     errorView,
     gameOpened,
@@ -64,6 +65,11 @@
     }
     if (needsReload(before, status)) onReload();
     if (gameOpened(before, status)) void windowGameStarted().catch(() => {});
+    // Si el juego falla, también una alerta (por si se está en otra sección).
+    if (before.state !== status.state && (status.state === "exited" || status.state === "failed")) {
+      const v = statusView(status, status.profileId);
+      if (v?.tone === "error") toast.error(v.title);
+    }
     if (!isBusy(status)) stopPolling();
   }
 
@@ -103,6 +109,27 @@
     }
   }
 
+  // «Cerrar»: el primer clic pide confirmar (se pierde lo no guardado), el segundo cierra.
+  let confirmStop = $state(false);
+  let stopTimer: ReturnType<typeof setTimeout> | null = null;
+  async function stop() {
+    if (!confirmStop) {
+      confirmStop = true;
+      stopTimer = setTimeout(() => (confirmStop = false), 4000);
+      return;
+    }
+    if (stopTimer) clearTimeout(stopTimer);
+    confirmStop = false;
+    try {
+      status = await playStop();
+    } catch {
+      // El siguiente `play_status` lo dirá.
+    }
+  }
+  $effect(() => {
+    if (!running) confirmStop = false;
+  });
+
   async function cancel() {
     try {
       status = await playCancel();
@@ -130,12 +157,12 @@
         <span class="s">{t("Cámbialo en Ajustes › Cuenta.")}</span>
       </div>
       <p id="offline-note" class="s">
-        {t("No es una cuenta Microsoft: sirve para un solo jugador y servidores en modo offline; los que exigen cuenta oficial no te dejarán entrar.")}
+        {t("Modo offline: solo servidores sin cuenta oficial.")}
       </p>
     {:else}
       <OfflineName {library} onSaved={onLibrary} idPrefix="bar" compact />
       <p id="offline-note" class="s">
-        {t("Modo offline: no es una cuenta Microsoft. Con el mismo nombre tienes la misma identidad (UUID) que en el launcher anterior.")}
+        {t("Modo offline: con el mismo nombre conservas tu identidad.")}
       </p>
     {/if}
 
@@ -172,16 +199,23 @@
         {t("Cancelar")}
       </button>
     {/if}
-    <button
-      class="play-btn"
-      onclick={play}
-      aria-disabled={reason || sending || preparing || running ? "true" : undefined}
-      aria-describedby={blocked ? undefined : "offline-note"}
-      title={reason ?? (running ? t("Minecraft ya está abierto") : t("Descarga lo que falte y abre Minecraft"))}
-    >
-      <Icon name="play" size={18} />
-      {#if preparing}{t("PREPARANDO…")}{:else if running}{t("EN JUEGO")}{:else}{t("JUGAR")}{/if}
-    </button>
+    {#if running}
+      <button class="play-btn stop" class:confirm={confirmStop} onclick={stop} title={t("Cierra Minecraft")}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+        {confirmStop ? t("¿CERRAR?") : t("CERRAR")}
+      </button>
+    {:else}
+      <button
+        class="play-btn"
+        onclick={play}
+        aria-disabled={reason || sending || preparing ? "true" : undefined}
+        aria-describedby={blocked ? undefined : "offline-note"}
+        title={reason ?? t("Descarga lo que falte y abre Minecraft")}
+      >
+        <Icon name="play" size={18} />
+        {#if preparing}{t("PREPARANDO…")}{:else}{t("JUGAR")}{/if}
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -295,6 +329,16 @@
     font-size: 18px;
     font-weight: 700;
     letter-spacing: 0.02em;
+  }
+
+  .play-btn.stop {
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    color: var(--danger);
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  }
+  .play-btn.stop.confirm {
+    background: var(--danger);
+    color: #fff;
   }
 
   .play-btn[aria-disabled="true"] {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notify-os"
+description = "Enables the notify_os command without any pre-configured scope."
+commands.allow = ["notify_os"]
+
+[[permission]]
+identifier = "deny-notify-os"
+description = "Denies the notify_os command without any pre-configured scope."
+commands.deny = ["notify_os"]

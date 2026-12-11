@@ -83,7 +83,7 @@
         </div>
       {:else}
         <div class="row">
-          <div class="d">{t("Inicia sesión con la cuenta de Microsoft que tiene Minecraft: Java Edition. Se abrirá tu navegador.")}</div>
+          <div class="d">{t("Usa tu cuenta Microsoft con Minecraft. Se abrirá el navegador.")}</div>
           <button class="primary" onclick={loginMicrosoft} disabled={accounts.busy !== null}>
             {accounts.busy === "microsoft" ? t("Pidiendo código…") : t("Iniciar sesión con Microsoft")}
           </button>
@@ -96,7 +96,7 @@
     <h2 class="label">{t("TecniStudio")}</h2>
     <div class="card acc">
       {#if !v.tecnistudioAvailable}
-        <p class="d">{t("Esta compilación de Next no incluye la conexión con TecniStudio.")}</p>
+        <p class="d">{t("TecniStudio no está disponible en esta versión.")}</p>
       {:else if v.tecnistudio}
         <div class="row">
           <div><b>{v.tecnistudio.name}</b><div class="d">{t("Cuenta de TecniStudio")}</div></div>

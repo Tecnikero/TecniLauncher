@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "../lib/toast.svelte";
   import { t } from "../lib/i18n";
   // Modpacks: busca en Modrinth o CurseForge, elige versión e instala. La instalación sigue en
   // segundo plano (Rust) y crea un perfil nuevo en Jugar al terminar.
@@ -83,7 +84,11 @@
     } else {
       if (timer) clearInterval(timer);
       timer = null;
-      if (before.state === "working" && status.state === "done") onInstalled();
+      if (before.state === "working" && status.state === "done") {
+        toast.ok(t("{title} instalado.", { title: status.title }));
+        onInstalled();
+      }
+      if (before.state === "working" && status.state === "failed") toast.error(t("No se pudo instalar el modpack."));
     }
   }
   onDestroy(() => timer && clearInterval(timer));
@@ -131,7 +136,7 @@
         <div class="d">{t("Perfil «{name}» creado en Jugar.", { name: status.profileName })}</div>
         {#if status.manual.length}
           <div class="warn">
-            {t("Estos archivos no se pudieron bajar automáticamente. Bájalos a mano y ponlos en la carpeta indicada del perfil:")}
+            {t("Baja estos archivos a mano y ponlos en la carpeta del perfil:")}
             <ul>
               {#each status.manual as m}
                 <li>{m.name} → <code>{m.folder}/</code>{#if m.url} · <span class="d">{m.url}</span>{/if}</li>

@@ -152,6 +152,8 @@ pub enum PlayStatus {
         seconds_played: u64,
         /// Error al guardar el último jugado o el tiempo, si lo hubo.
         record_error: Option<String>,
+        /// `true`: lo cerró el jugador con «Cerrar Minecraft» desde Next.
+        stopped: bool,
     },
     #[serde(rename_all = "camelCase")]
     Failed {
@@ -179,6 +181,31 @@ pub struct PlayConfig {
     pub fetcher: Arc<dyn Fetcher>,
     pub platform: Platform,
     pub spawn: Spawner,
+    /// Entrar directo a un servidor al abrir (`host:puerto`), p. ej. el túnel P2P de un amigo.
+    pub join: Option<String>,
+}
+
+/// Argumentos para entrar directo a un servidor. 1.20+ usa `--quickPlayMultiplayer`; las
+/// versiones anteriores, `--server`/`--port`. Minecraft ignora las opciones que no conoce, así
+/// que se pasan las dos. `None` si la dirección no es `host:puerto` válido.
+pub fn join_args(address: &str) -> Option<Vec<String>> {
+    let (host, port) = address.rsplit_once(':')?;
+    let port: u16 = port.parse().ok().filter(|p| *p > 0)?;
+    let host_ok = !host.is_empty()
+        && !host.starts_with(['-', '.'])
+        && host.len() <= 253
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
+    if !host_ok {
+        return None;
+    }
+    Some(vec![
+        "--quickPlayMultiplayer".into(),
+        format!("{host}:{port}"),
+        "--server".into(),
+        host.into(),
+        "--port".into(),
+        port.to_string(),
+    ])
 }
 
 /// Sesión de Jugar de una ventana.
@@ -210,8 +237,19 @@ impl PlaySession {
             .map(kero_minecraft::process::output_log)
     }
 
-    /// Pide cancelar la instalación en curso. Con el juego ya abierto no hace nada: Next no
-    /// cierra Minecraft (podría perder la partida); se cierra desde el propio juego.
+    /// Cierra Minecraft si está abierto (lo pide el jugador con «Cerrar Minecraft»).
+    pub fn stop(&self) -> PlayStatus {
+        let st = self.status.lock().unwrap();
+        if matches!(*st, PlayStatus::Running { .. }) {
+            if let Some(c) = self.cancel.lock().unwrap().as_ref() {
+                c.cancel();
+            }
+        }
+        st.clone()
+    }
+
+    /// Pide cancelar la instalación en curso. Con el juego ya abierto no hace nada (para eso
+    /// está [`Self::stop`]).
     pub fn cancel(&self) -> PlayStatus {
         let mut st = self.status.lock().unwrap();
         if let PlayStatus::Preparing { cancelling, .. } = &mut *st {
@@ -406,6 +444,7 @@ struct Played {
     started: bool,
     seconds: u64,
     record_error: Option<String>,
+    stopped: bool,
 }
 
 impl Job {
@@ -421,6 +460,7 @@ impl Job {
                 started: p.started,
                 seconds_played: if p.started { p.seconds } else { 0 },
                 record_error: p.record_error,
+                stopped: p.stopped,
             },
             Err(e) if e.code == McErrorCode::Cancelled => PlayStatus::Cancelled { profile_id: id },
             Err(error) => PlayStatus::Failed {
@@ -482,6 +522,10 @@ impl Job {
                 window: game_window(&self.folder),
             },
         )?;
+        let mut spec = spec;
+        if let Some(args) = self.config.join.as_deref().and_then(join_args) {
+            spec.args.extend(args);
+        }
         let mut process = (self.config.spawn)(&spec)?;
         *status.lock().unwrap() = PlayStatus::Running {
             profile_id: self.profile.id.clone(),
@@ -496,7 +540,12 @@ impl Job {
 
         let mut started = false;
         let mut record_error = None;
+        let mut stopped = false;
         let exit = loop {
+            if !stopped && self.cancel.is_cancelled() {
+                stopped = true;
+                process.kill();
+            }
             let exit = process.try_exit();
             if !started && process.window_opened_at().is_some() {
                 started = true;
@@ -556,6 +605,7 @@ impl Job {
             started,
             seconds,
             record_error,
+            stopped,
         })
     }
 }

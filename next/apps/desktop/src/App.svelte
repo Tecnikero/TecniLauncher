@@ -11,6 +11,8 @@
   import Settings from "./views/Settings.svelte";
   import Friends from "./views/Friends.svelte";
   import { friendsHeartbeat } from "./lib/api";
+  import { social, watchSocial, dismiss, unreadTotal } from "./lib/social.svelte";
+  import { toasts, closeToast } from "./lib/toast.svelte";
 
   const current = $derived(activeAccount(accounts.view));
   void loadAccounts();
@@ -48,7 +50,11 @@
     const beat = () => void friendsHeartbeat().catch(() => {});
     beat();
     const id = setInterval(beat, 60_000);
-    return () => clearInterval(id);
+    const stop = watchSocial();
+    return () => {
+      clearInterval(id);
+      stop();
+    };
   });
   let play = $state<ReturnType<typeof Play> | null>(null);
 
@@ -147,7 +153,7 @@
         title={t("Amigos")}
         onclick={() => (section = "friends")}
       >
-        <span class="ico"><Icon name="friends" /></span><span class="lbl">{t("Amigos")}</span>
+        <span class="ico"><Icon name="friends" /></span><span class="lbl">{t("Amigos")}</span>{#if unreadTotal() > 0}<span class="badge">{unreadTotal()}</span>{/if}
       </button>
       <hr />
       <button
@@ -215,12 +221,41 @@
     </div>
   </main>
 </div>
+{#if social.notices.length || toasts.list.length}
+  <div class="notices" aria-live="polite">
+    {#each toasts.list as n (n.id)}
+      <div class="notice toast {n.kind}" role={n.kind === "error" ? "alert" : "status"}>
+        <span class="ti" aria-hidden="true">{n.kind === "ok" ? "✓" : n.kind === "error" ? "!" : "i"}</span>
+        <span class="tt">{n.text}</span>
+        <button class="x" aria-label={t("Cerrar")} onclick={() => closeToast(n.id)}>×</button>
+      </div>
+    {/each}
+    {#each social.notices as n (n.key)}
+      <div class="notice" class:invite={n.kind === "invite"}>
+        <button class="x" aria-label={t("Cerrar")} onclick={() => dismiss(n.key)}>×</button>
+        {#if n.kind === "invite"}
+          <b>🌍 {t("{n} te invita a su mundo", { n: n.name })}</b>
+          <span class="faint">Minecraft {n.version} · {n.loader}</span>
+          <div class="row">
+            <button class="primary" onclick={() => { social.join = n.body; section = "friends"; dismiss(n.key); }}>{t("Unirse")}</button>
+          </div>
+        {:else}
+          <b>{t("Mensaje de {n}", { n: n.name })}</b>
+          <span class="msg">{n.body}</span>
+          <div class="row">
+            <button class="secondary" onclick={() => { social.openChat = n.friendId; section = "friends"; dismiss(n.key); }}>{t("Responder")}</button>
+          </div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{/if}
 {#if welcome}
   <div class="u-overlay" role="presentation">
     <div class="u-modal" role="dialog" aria-modal="true" aria-label={t("Bienvenida")}>
       <div class="w-brand">{t("Kero")}<b>{t("Launcher")}</b> <span class="faint">Next</span></div>
       <h2>{t("Bienvenido a KeroLauncher Next")}</h2>
-      <p class="faint">{t("Es el mismo KeroLauncher, rehecho desde cero para ser más rápido y ligero. Usa tus perfiles, mods, mundos y cuentas tal como están.")}</p>
+      <p class="faint">{t("El mismo KeroLauncher, más rápido y ligero. Con tus perfiles, mods y mundos.")}</p>
       <h3>{t("NOVEDADES")}</h3>
       <ul>
         <li>{t("Jugar y Perfiles juntos: crea, edita, comparte con código o borra desde el mismo sitio.")}</li>
@@ -377,6 +412,7 @@
   .addons { --c: var(--col-mods); }
   .modpacks { --c: var(--col-modpacks); }
   .client { --c: var(--col-client); }
+  .friends { --c: #22c55e; }
   .settings { --c: var(--col-settings); }
 
   .item[aria-current="page"],
@@ -597,5 +633,92 @@
     color: #5b8cff;
     text-decoration: underline;
     font-size: 12px;
+  }
+  .badge {
+    background: var(--col-client);
+    color: #fff;
+    border-radius: 10px;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 18px;
+    flex: none;
+  }
+  .notices {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 300px;
+  }
+  .notice {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--bg-2, #161a22);
+    border: 1px solid color-mix(in srgb, var(--col-client) 35%, transparent);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    animation: pop 0.18s ease-out;
+  }
+  .notice.invite {
+    border-color: color-mix(in srgb, var(--col-play) 60%, transparent);
+  }
+  .notice .msg {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+  .notice .row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .notice .x {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: none;
+    border: 0;
+    color: inherit;
+    opacity: 0.6;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .notice.toast {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 30px 10px 12px;
+    border-color: var(--border-strong);
+  }
+  .toast .ti {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--col-play);
+  }
+  .toast.ok .ti { background: #22c55e; }
+  .toast.error { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+  .toast.error .ti { background: var(--danger); }
+  .toast .tt {
+    font-size: 13px;
+    word-break: break-word;
+  }
+  @keyframes pop {
+    from { transform: translateY(8px); opacity: 0; }
   }
 </style>
