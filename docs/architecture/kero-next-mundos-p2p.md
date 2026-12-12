@@ -130,6 +130,17 @@ Riesgos conocidos:
 - Overlay tipo Discord (inyectar en OpenGL): **descartado**. Lo marcan los antivirus y
   anticheats, es frágil y caro de mantener.
 
+## 6c. Dirección con el nombre del anfitrión (2026-12-12)
+
+El invitado ve `<anfitrión>.mundo.tecnistudio.online` en vez de `127.0.0.1:51234`. Es otro nombre para
+su propio túnel local: no es una IP pública y solo sirve con Next abierto y la invitación aceptada.
+
+- DNS (Cloudflare, un solo registro): tipo `A`, nombre `*.mundo`, valor `127.0.0.1`, **sin proxy**.
+- Next usa el puerto 25565 si está libre; si no, otro, y entonces se ve el número.
+- Next comprueba que el nombre lleve a `127.0.0.1`. Si no (sin registro, sin DNS o router que lo
+  bloquea), usa la dirección numérica de siempre.
+- `_` pasa a `-` y todo va en minúsculas.
+
 ## 7. Futuro: relay de respaldo
 
 Hecho en 0.1.3: relays públicos de n0. Siguiente paso: `iroh-relay` propio (MIT/Apache) en un

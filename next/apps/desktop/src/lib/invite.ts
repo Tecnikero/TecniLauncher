@@ -13,3 +13,12 @@ export function parseWorldInvite(text: string): { version: string; loader: strin
   if (!addrs && !relay) return null;
   return { version, loader, account };
 }
+
+/**
+ * ¿Puede entrar `guest` al mundo de `host`? Con anfitrión TecniStudio entran TecniStudio y
+ * Microsoft; con Microsoft, solo Microsoft. Sin datos del anfitrión no se avisa.
+ */
+export function canJoinWorld(host: string, guest: string): boolean {
+  if (!host || !guest || host === guest) return true;
+  return host === "tecnistudio" && guest === "microsoft";
+}

@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
     const me = await whoAmI(req);
     switch (body.action) {
       case "overview":
-        return json(await rpc("amigos_overview", { p_me: me }));
+        return json(await rpc("amigos_overview_limited", { p_me: me }));
       case "find": {
         const name = String(body.name ?? "").trim();
         if (!NAME.test(name)) return json([]);
@@ -122,8 +122,7 @@ Deno.serve(async (req) => {
         await rpc("amigos_unblock", { p_me: me, p_target: id(body.target) });
         return json({ ok: true });
       case "heartbeat":
-        await rpc("amigos_heartbeat", { p_me: me, p_online: body.online !== false });
-        return json({ ok: true });
+        return json(await rpc("amigos_beat", { p_me: me, p_online: body.online !== false }));
       case "settings":
         await rpc("amigos_settings", {
           p_me: me,

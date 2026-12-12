@@ -68,7 +68,6 @@ fn main() {
             "options_set",
             "options_cache_size",
             "options_clear_cache",
-            "window_game_started",
             "console_read",
             "stats_status",
             "stats_set",

@@ -2,6 +2,14 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## 0.1.4 (2026-12-12)
+
+- **Con el launcher oculto no hay forma de traerlo de vuelta** hasta cerrar Minecraft: no hay icono
+  en la bandeja, y abrir Next otra vez abre una segunda copia. Así no se puede invitar a un amigo ni
+  usar «Cerrar» durante la partida.
+- Si falla el pase de juego, Next no avisa: se nota al no poder entrar a un mundo TecniStudio.
+- Falta probar: Microsoft en Linux y Mac, y entrar a un mundo más de 1 hora después de abrir el juego.
+
 ## Jugar
 
 Next abre siempre la carpeta del launcher (`ApplicationData` de .NET, como el WPF): Windows
@@ -22,8 +30,10 @@ Hecho: versiones antiguas (natives en jar y `minecraftArguments`) y Forge antigu
 
 ## Cuentas
 
-- **Microsoft solo en Windows.** El código de dispositivo funcionaría en Linux y Mac, pero falta
-  probarlo y activarlo (`MICROSOFT_AVAILABLE` en `src-tauri/src/accounts.rs`).
+- **Microsoft en los tres sistemas** (2026-12-12, cambia la decisión D2). Es el mismo código de
+  dispositivo por navegador. Falta probarlo de verdad en Linux y macOS.
+- En Linux la sesión va en Secret Service (GNOME Keyring, KWallet). Sin él, en keyutils: dura hasta
+  reiniciar.
 - TecniStudio necesita compilar con `KERO_SUPABASE_ANON_KEY`. Sin ella, la opción sale desactivada.
 - No se probó el llavero del sistema (keyring) en Linux ni en macOS.
 
@@ -125,27 +135,19 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
   Supabase de TecniStudio, mismo formato que el WPF) y «Usar código». **Sin probar en la app ni
   con el servidor real.** Necesitan compilar con `KERO_SUPABASE_ANON_KEY`. Importar no muestra
   progreso por archivo (solo «bajando…») y no se puede cancelar.
-- Secciones sin hacer: Amigos y el resto de páginas del WPF.
 
 ## Documentación
 
-- `play-vanilla.md` y los README aún dicen «solo Vanilla» y «sin cuentas». Falta actualizarlos
-  con loaders, cuentas y KeroClient.
+- Revisar `play-vanilla.md` y los README: faltan loaders, cuentas y KeroClient.
 
 ## Limpieza que debe hacer el usuario
 
-- Crates viejos sin uso: `next/crates/kero-import` y `next/crates/kero-wizard`.
 - Carpetas de prueba: `Z:\kero-real-test` (grande, con loaders), `Z:\kero-legacy-test` (Forge
-  1.8.9) y `Z:\kero-next-cuenta-test`
-  (si existe).
+  1.8.9).
 - La ruta de prueba guardada en
   `%APPDATA%\online.tecnistudio.kerolauncher.next\preferences.json`.
 - Entradas del llavero del sistema (servicio `online.tecnistudio.kerolauncher.next`) y
   `accounts.json` en la carpeta de configuración de la app. Se borran al cerrar sesión.
-
-## Git
-
-- Nada en commit ni en push. Se hará solo con permiso explícito.
 
 ## Fuera por ahora
 
@@ -166,11 +168,11 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 - Bloquear corta el chat. Reportar guarda una copia de los últimos 30 mensajes del reportado (`social_reports`); hay que revisarlos a mano en Supabase.
 - Next muestra los mensajes como texto plano (sin `{@html}`), refresca cada 4 s con el chat abierto y avisa de no leídos.
 - Aplicado en Supabase (`next/supabase/migrations/20261209010000_chat_v1.sql`, función `social` v2) y probado con jugadores falsos en una transacción revertida.
-- Sin verificar: chat real entre dos cuentas en la app. Pendiente: actualizar la política de la web con el chat y los reportes.
+- Sin verificar: chat real entre dos cuentas en la app. La política de la web ya incluye el chat y los reportes (2026-12-12).
 
 ## Mundos con amigos P2P y avisos (2026-12-11)
 
-Detalle en `kero-next-mundos-p2p.md`. Hecho en local, sin publicar.
+Detalle en `kero-next-mundos-p2p.md`. Publicado en la 0.1.2 y la 0.1.3.
 
 - **Pendiente: probar con 2 PCs** (misma red, casas distintas, CGNAT, Minecraft real en varias
   versiones y loaders, Mac/Linux). Hasta entonces es «Beta».
@@ -181,15 +183,12 @@ Detalle en `kero-next-mundos-p2p.md`. Hecho en local, sin publicar.
 - Hecho: botón **🌍 Invitar al mundo** junto a cada amigo, solo con un mundo abierto (Next lee
   «Starting integrated minecraft server» del registro). Sin LAN, el botón explica cómo abrirlo.
 - Pendiente: ver un aviso de invitación/mensaje real (requiere que un amigo escriba).
-- Pendiente: menos llamadas al servidor (que `heartbeat` devuelva los no leídos, o Realtime).
-  Requiere desplegar en Supabase.
-- Pendiente: política de la web: las invitaciones llevan las IP del anfitrión.
 
 ## Limpieza y botón Cerrar (2026-12-11)
 
 - Botón **CERRAR** en Jugar y KeroClient con Minecraft abierto (2 clics: «¿CERRAR?»). Cierra el
   proceso a la fuerza: se pierde lo no guardado. Probado con un juego falso; **sin probar con
-  Minecraft real**. Si «Ocultar al jugar» está activo, hay que abrir Next desde la bandeja.
+  Minecraft real**.
 - Alertas cortas abajo a la derecha (guardado, perfil creado, invitación enviada, errores).
 - Mensajes largos acortados. Los textos de privacidad y estadísticas se dejan completos.
 - Release: `lto`, `codegen-units = 1` y `strip` (instalador más pequeño; el CI tarda más).
@@ -208,5 +207,39 @@ Detalle en `kero-next-mundos-p2p.md`. Hecho en local, sin publicar.
   UPnP ni tocar el router. Probado: túnel completo solo por el relay real (`use1-1`) con la prueba
   `por_el_relay_de_n0` (`cargo test -- --ignored por_el_relay`).
 - Arreglado: el chat no reconocía las invitaciones de 0.1.2 (con cuenta) y las mostraba como texto.
-- Pendiente: probar con un amigo en otra red (CGNAT/datos móviles); actualizar la política de
-  privacidad de la web (n0 ve las IP cuando se usa el relay); relay propio para producción.
+- Pendiente: probar con un amigo en otra red (CGNAT/datos móviles); relay propio para producción.
+
+## Menos llamadas al servidor (2026-12-12)
+
+- **Bucle corregido**: en 0.1.1 a 0.1.3, con Amigos abierto, `load()` leía y cambiaba `data`
+  dentro del `$effect` y pedía `overview` sin parar (unas 893.000 escrituras en 3 días con 3
+  usuarios). Ahora va con `untrack`; `tests/pace.test.ts` lo vigila.
+- Servidor (aplicado en producción: migración `amigos_menos_llamadas` y función `social` v3):
+  máximo 10 `overview` por minuto y usuario, lo que también frena las versiones viejas; el latido
+  devuelve los no leídos; la identidad TecniStudio solo escribe si cambia; «en línea» = 5 minutos.
+- Next: un latido cada 60 s con amigos en línea y cada 150 s sin ellos; chat de 4 s a 20 s.
+- CI: el test de `Global` contaba como descarga los enlaces de Java en Linux y Mac.
+
+## Skins y capas de TecniStudio en el juego (2026-12-12)
+
+- Next no cargaba authlib-injector: la skin y la capa se veían en Ajustes, no en Minecraft.
+- Ahora sí, solo con cuenta TecniStudio (`kero-minecraft/src/authlib.rs`). Mismo
+  `Global/authlib-injector.jar` y mismo SHA-256 que el WPF, desde el sitio oficial del proyecto.
+- Next pide los datos del servidor y se los pasa al juego. Si falla, se juega sin skins y se avisa.
+- Quién entra a un mundo: función nueva `sesiones` (`join` y `hasJoined`). Anfitrión TecniStudio:
+  entran TecniStudio y Microsoft (se pregunta a Mojang). Anfitrión Microsoft: solo Microsoft. Next usa
+  `sesiones`, que reutiliza los perfiles firmados de `yggdrasil`; el WPF no cambia.
+  Desplegada el 2026-12-12 con su migración.
+- Un invitado Microsoft no ve las skins de TecniStudio: su juego solo acepta las firmadas por Mojang.
+
+### Firma nueva y pase de 24 h (activado en Supabase el 2026-12-12)
+
+- Firma: `yggdrasil` crea su clave la primera vez y la guarda cifrada en Vault (`skins_firma`). Ya no
+  hay clave en el código. El WPF no cambia: cada juego pide la clave pública al abrirse. Quien esté
+  jugando durante el cambio no ve las skins que se carguen después hasta reabrir.
+- Pase: Next cambia el token de la cuenta por un pase (`sesiones/pase`) que dura 24 h y solo sirve
+  para entrar a mundos. Minecraft y los mods ya no reciben el token. Si el pase falla, se puede jugar,
+  pero no entrar a mundos.
+- Se activó en este orden: migración `20261212020000_firma_y_pases.sql`, funciones `yggdrasil` y
+  `sesiones` (las dos con `verify_jwt = false`) y después compilar Next. Un Next compilado antes no
+  puede entrar a mundos TecniStudio con la función nueva.

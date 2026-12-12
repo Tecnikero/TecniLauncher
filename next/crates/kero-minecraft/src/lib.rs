@@ -10,6 +10,7 @@
 //!   usa ni se cambia el Java del sistema.
 //! - Cuenta offline: UUID igual al del launcher WPF; no es una cuenta oficial.
 
+pub mod authlib;
 pub mod catalog;
 pub mod error;
 pub mod install;

@@ -1,9 +1,10 @@
 // Avisos de Amigos en todo el launcher: mensajes nuevos e invitaciones a mundos.
-// Mira los no leídos cada 45 s (una llamada pequeña). Solo si el número sube pide los mensajes
+// Los no leídos llegan con el latido (una sola llamada; ritmo en pace.ts). Solo si el número sube pide los mensajes
 // de ese amigo para saber qué dicen; eso los marca leídos en el servidor, así que se guardan en
 // `extraUnread` para que el globo de Amigos siga contándolos hasta abrir el chat.
 import { invoke } from "@tauri-apps/api/core";
-import { chatList, chatUnread, friendsOverview, parseWorldInvite } from "./api";
+import { chatList, friendsHeartbeat, friendsOverview, parseWorldInvite } from "./api";
+import { nextBeat } from "./pace";
 import { t } from "./i18n";
 
 export interface SocialNotice {
@@ -23,7 +24,7 @@ export const social = $state({
   /** Leídos solo por el aviso, aún sin ver en el chat. */
   extraUnread: {} as Record<string, number>,
   /** Invitación a abrir en Amigos (botón «Unirse» de un aviso). */
-  join: null as string | null,
+  join: null as { invite: string; name: string } | null,
   /** Chat a abrir en Amigos (botón «Responder»). */
   openChat: null as string | null,
   /** Chat abierto ahora en Amigos: sus mensajes no generan aviso. */
@@ -66,9 +67,13 @@ function push(n: SocialNotice) {
   void invoke("notify_os", { title, body }).catch(() => {});
 }
 
-async function check() {
-  const now = await chatUnread().catch(() => null);
-  if (!now) return;
+async function check(alive: () => boolean): Promise<number> {
+  const beat = await friendsHeartbeat().catch(() => null);
+  if (beat?.unread && alive()) await notice(beat.unread);
+  return beat?.friendsOnline ?? 0;
+}
+
+async function notice(now: Record<string, number>) {
   const before = baseline;
   baseline = now;
   social.unread = now;
@@ -106,7 +111,15 @@ export function watchSocial(): () => void {
   social.notices = [];
   social.unread = {};
   social.extraUnread = {};
-  void check();
-  const id = setInterval(() => void check(), 45_000);
-  return () => clearInterval(id);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let alive = true;
+  const loop = async () => {
+    const friendsOnline = await check(() => alive).catch(() => 0);
+    if (alive) timer = setTimeout(() => void loop(), nextBeat(friendsOnline));
+  };
+  void loop();
+  return () => {
+    alive = false;
+    if (timer) clearTimeout(timer);
+  };
 }

@@ -6,10 +6,9 @@
   // la app no concede permisos de eventos. Al abrirse la ventana del juego y al cerrarse,
   // Jugar vuelve a leer la carpeta (último jugado y tiempo de juego).
   import { onDestroy, onMount } from "svelte";
-  import { playCancel, playStart, playStatus, playStop, windowGameStarted } from "../lib/api";
+  import { playCancel, playStart, playStatus, playStop } from "../lib/api";
   import {
     errorView,
-    gameOpened,
     isBusy,
     needsReload,
     playDisabledReason,
@@ -64,7 +63,6 @@
       // Se reintenta en el siguiente ciclo.
     }
     if (needsReload(before, status)) onReload();
-    if (gameOpened(before, status)) void windowGameStarted().catch(() => {});
     // Si el juego falla, también una alerta (por si se está en otra sección).
     if (before.state !== status.state && (status.state === "exited" || status.state === "failed")) {
       const v = statusView(status, status.profileId);

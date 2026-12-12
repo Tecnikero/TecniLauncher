@@ -1,7 +1,7 @@
 [package]
 name = "kero-desktop"
 description = "App de escritorio de KeroLauncher Next (Tauri 2): Jugar (Vanilla offline), perfiles sobre los datos del launcher WPF."
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 # Tauri 2.13 necesita Rust 1.92 o posterior (el núcleo sigue en 1.75).
 rust-version = "1.92"
@@ -41,10 +41,20 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 base64 = "0.22"
-# Refresh tokens en el almacén de credenciales del sistema.
-keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
 iroh = "1.7"
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "sync", "time"] }
+
+# Refresh tokens en el almacén de credenciales del sistema.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+# Secret Service guarda la sesión de verdad; keyutils (`linux-native`) la pierde al reiniciar y solo
+# es el plan B. `vendored` compila libdbus: no hace falta instalarla.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native", "sync-secret-service", "crypto-rust", "vendored"] }
 
 [dev-dependencies]
 # Runtime simulado de Tauri para probar los comandos sin ventana ni webview.

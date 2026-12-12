@@ -28,6 +28,8 @@ pub struct OnlineAccount {
     /// `msa` (Microsoft) o `mojang` (TecniStudio).
     pub user_type: String,
     pub xuid: Option<String>,
+    /// Servidor de skins de la cuenta (TecniStudio). `None`: el de Mojang.
+    pub skins_api: Option<String>,
 }
 
 impl std::fmt::Debug for OnlineAccount {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { i18n, setLang, t } from "./lib/i18n";
   import logo from "./assets/kero-logo.png";
   import Icon from "./components/Icon.svelte";
@@ -10,7 +11,6 @@
   import Play from "./views/Play.svelte";
   import Settings from "./views/Settings.svelte";
   import Friends from "./views/Friends.svelte";
-  import { friendsHeartbeat } from "./lib/api";
   import { social, watchSocial, dismiss, unreadTotal } from "./lib/social.svelte";
   import { toasts, closeToast } from "./lib/toast.svelte";
 
@@ -44,17 +44,15 @@
   const inSettings = $derived(section === "settings");
 
   // Amigos: «en línea» mientras el launcher está abierto con cuenta Microsoft o TecniStudio.
+  // Una sola llamada periódica: avisa de que sigues en línea y trae los no leídos.
+  const socialAccount = $derived.by(() => {
+    const v = accounts.view;
+    if (v?.active === "microsoft") return `microsoft:${v.microsoft?.name ?? ""}`;
+    if (v?.active === "tecnistudio") return `tecnistudio:${v.tecnistudio?.name ?? ""}`;
+    return null;
+  });
   $effect(() => {
-    const a = accounts.view?.active;
-    if (a !== "microsoft" && a !== "tecnistudio") return;
-    const beat = () => void friendsHeartbeat().catch(() => {});
-    beat();
-    const id = setInterval(beat, 60_000);
-    const stop = watchSocial();
-    return () => {
-      clearInterval(id);
-      stop();
-    };
+    if (socialAccount) return untrack(() => watchSocial());
   });
   let play = $state<ReturnType<typeof Play> | null>(null);
 
@@ -237,7 +235,7 @@
           <b>🌍 {t("{n} te invita a su mundo", { n: n.name })}</b>
           <span class="faint">Minecraft {n.version} · {n.loader}</span>
           <div class="row">
-            <button class="primary" onclick={() => { social.join = n.body; section = "friends"; dismiss(n.key); }}>{t("Unirse")}</button>
+            <button class="primary" onclick={() => { social.join = { invite: n.body, name: n.name }; section = "friends"; dismiss(n.key); }}>{t("Unirse")}</button>
           </div>
         {:else}
           <b>{t("Mensaje de {n}", { n: n.name })}</b>

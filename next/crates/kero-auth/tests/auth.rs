@@ -144,6 +144,20 @@ fn tecnistudio_login_uses_the_profile_name() {
 }
 
 #[test]
+fn tecnistudio_game_pass() {
+    let url = "https://kfxffvjakkcjbwkpvxtr.supabase.co/functions/v1/sesiones/pase";
+    let t = Fake::new(vec![(url, 200, json!({"pase": "kp_x"}))]);
+    assert_eq!(tecnistudio::game_pass(&t, "token").unwrap(), "kp_x");
+    let seen = t.seen.lock().unwrap();
+    assert_eq!(seen[0].method, "POST");
+    assert!(seen[0]
+        .headers
+        .contains(&("Authorization".into(), "Bearer token".into())));
+    assert!(tecnistudio::game_pass(&Fake::new(vec![(url, 403, json!({}))]), "t").is_err());
+    assert!(tecnistudio::game_pass(&Fake::new(vec![(url, 200, json!({}))]), "t").is_err());
+}
+
+#[test]
 fn tecnistudio_errors() {
     let e = tecnistudio::login(&Fake::new(tecni_routes(400)), Some("k"), "a@b.c", "x").unwrap_err();
     assert_eq!(e.code, AuthErrorCode::InvalidCredentials);

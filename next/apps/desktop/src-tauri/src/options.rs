@@ -191,50 +191,77 @@ pub async fn options_clear_cache<R: Runtime>(app: tauri::AppHandle<R>) -> Result
         .map_err(io)
 }
 
-/// Al abrirse el juego, oculta o minimiza la ventana según Ajustes. Un hilo la vuelve a mostrar
-/// cuando la partida termina (no depende de la interfaz, que puede estar en pausa si se oculta).
-#[tauri::command]
-pub fn window_game_started<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    window: tauri::WebviewWindow<R>,
-    prefs: State<'_, Prefs>,
-) -> Result<(), McError> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static WATCHING: AtomicBool = AtomicBool::new(false);
-    if !app.state::<Play>().0.status().is_busy() || WATCHING.swap(true, Ordering::SeqCst) {
-        return Ok(());
+/// Qué hace la ventana del launcher al abrirse el juego.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnPlay {
+    Hide,
+    Minimize,
+    Stay,
+}
+
+/// «Ocultar el launcher al jugar» manda siempre. Si no, se minimiza, salvo con la consola de
+/// depuración activa: entonces se queda a la vista, como en el WPF.
+fn on_play(hide: bool, console: bool) -> OnPlay {
+    match (hide, console) {
+        (true, _) => OnPlay::Hide,
+        (false, true) => OnPlay::Stay,
+        (false, false) => OnPlay::Minimize,
     }
-    // Como el WPF: con la consola de depuración activa, el launcher se queda a la vista.
-    let console = app
-        .state::<Library>()
-        .0
-        .lock()
-        .unwrap()
-        .clone()
-        .and_then(|f| kero_legacy::store::load_wpf(&f).ok())
-        .and_then(|s| s.state.settings)
-        .is_some_and(|s| s.debug_console);
-    if console {
-        WATCHING.store(false, Ordering::SeqCst);
-        return Ok(());
-    }
-    let hide = hide_on_play(&prefs);
-    if hide {
-        window.hide()
-    } else {
-        window.minimize()
-    }
-    .map_err(io)?;
-    std::thread::spawn(move || {
-        while app.state::<Play>().0.status().is_busy() {
-            std::thread::sleep(std::time::Duration::from_millis(500));
+}
+
+/// Oculta o minimiza la ventana mientras se juega y la devuelve al terminar. Lo hace el hilo de
+/// fondo y no la interfaz: así funciona desde cualquier sección (Jugar, KeroClient o Amigos).
+#[derive(Default)]
+struct PlayWindow {
+    /// Ya se decidió para la partida en marcha.
+    handled: bool,
+    /// Se ocultó o minimizó: hay que devolverla.
+    away: bool,
+}
+
+impl PlayWindow {
+    /// `Some(acción)` una vez por partida, al abrirse el juego.
+    fn opened(&mut self, started: bool, hide: bool, console: bool) -> Option<OnPlay> {
+        if !started || self.handled {
+            return None;
         }
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        WATCHING.store(false, Ordering::SeqCst);
-    });
-    Ok(())
+        self.handled = true;
+        let what = on_play(hide, console);
+        self.away = what != OnPlay::Stay;
+        Some(what)
+    }
+
+    /// `true` si al terminar la partida hay que volver a mostrar la ventana.
+    fn closed(&mut self, busy: bool) -> bool {
+        if busy {
+            return false;
+        }
+        self.handled = false;
+        std::mem::take(&mut self.away)
+    }
+
+    fn update<R: Runtime>(
+        &mut self,
+        app: &tauri::AppHandle<R>,
+        status: &kero_play::PlayStatus,
+        console: bool,
+    ) {
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        let started = matches!(status, kero_play::PlayStatus::Running { started: true, .. });
+        let hide = started && hide_on_play(&app.state::<Prefs>());
+        let _ = match self.opened(started, hide, console) {
+            Some(OnPlay::Hide) => window.hide(),
+            Some(OnPlay::Minimize) => window.minimize(),
+            _ => Ok(()),
+        };
+        if self.closed(status.is_busy()) {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }
 }
 
 /// Hilo de fondo: cada segundo mira Ajustes y la partida. Actualiza Discord («Jugando a…») y
@@ -247,6 +274,7 @@ pub fn start_background<R: Runtime>(app: tauri::AppHandle<R>) {
     }
     std::thread::spawn(move || {
         let mut last = String::new();
+        let mut play_window = PlayWindow::default();
         loop {
             let folder = app.state::<Library>().0.lock().unwrap().clone();
             let store = folder
@@ -259,6 +287,11 @@ pub fn start_background<R: Runtime>(app: tauri::AppHandle<R>) {
                 .map_or(true, |s| s.discord_rpc);
             rpc.set_enabled(enabled);
             let status = app.state::<Play>().0.status();
+            let console = store
+                .as_ref()
+                .and_then(|s| s.state.settings.as_ref())
+                .is_some_and(|s| s.debug_console);
+            play_window.update(&app, &status, console);
             // (nombre, versión, loader) de lo que se juega.
             let what = |id: &str| -> Option<(String, String, String)> {
                 if let Some(cid) = id.strip_prefix("keroclient:") {
@@ -391,4 +424,47 @@ pub fn console_read(
         reset,
         running,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ocultar_manda_sobre_la_consola() {
+        assert_eq!(on_play(true, true), OnPlay::Hide);
+        assert_eq!(on_play(true, false), OnPlay::Hide);
+        assert_eq!(on_play(false, false), OnPlay::Minimize);
+        assert_eq!(on_play(false, true), OnPlay::Stay);
+    }
+
+    #[test]
+    fn la_ventana_se_va_una_vez_y_vuelve_al_terminar() {
+        let mut w = PlayWindow::default();
+        assert_eq!(w.opened(false, true, false), None, "descargando");
+        assert!(!w.closed(true));
+        assert_eq!(w.opened(true, true, false), Some(OnPlay::Hide));
+        // Si el usuario la vuelve a abrir durante la partida, no se le quita otra vez.
+        assert_eq!(w.opened(true, true, false), None);
+        assert!(!w.closed(true));
+        assert!(w.closed(false), "terminó: se muestra");
+        assert!(!w.closed(false), "solo una vez");
+        // Segunda partida, con la consola y sin ocultar: no se toca la ventana.
+        assert_eq!(w.opened(true, false, true), Some(OnPlay::Stay));
+        assert!(!w.closed(false));
+    }
+
+    #[test]
+    fn la_opcion_se_guarda_en_disco() {
+        let dir = std::env::temp_dir().join(format!("kero-hide-{}", std::process::id()));
+        let file = dir.join(kero_prefs::FILE_NAME);
+        let prefs = Prefs(Some(file.clone()));
+        assert!(!hide_on_play(&prefs));
+        kero_prefs::remember_hide_on_play(&file, true).unwrap();
+        kero_prefs::remember_default_memory(&file, 6144).unwrap();
+        assert!(hide_on_play(&prefs), "otra preferencia no la borra");
+        kero_prefs::remember_hide_on_play(&file, false).unwrap();
+        assert!(!hide_on_play(&prefs));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

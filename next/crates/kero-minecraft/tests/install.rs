@@ -449,6 +449,7 @@ fn offline_launch_line_uses_the_wpf_uuid_and_no_real_token() {
                 access_token: "tok".into(),
                 user_type: "msa".into(),
                 xuid: Some("42".into()),
+                skins_api: None,
             }),
             memory_mb: None,
             game_dir,
@@ -541,6 +542,22 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// Solo archivos normales: en Linux y Mac Java trae enlaces, que se crean pero no se descargan.
+fn count_downloads(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            let t = e.file_type().unwrap();
+            if t.is_dir() {
+                count_downloads(&e.path())
+            } else {
+                usize::from(t.is_file())
+            }
+        })
+        .sum()
+}
+
 fn count_files(dir: &Path) -> usize {
     fs::read_dir(dir)
         .unwrap()
@@ -586,7 +603,8 @@ fn a_wpf_global_folder_is_reused_except_java() {
     let layout = Layout::at(&global);
     assert_eq!(layout.root(), global.as_path());
     let r = run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
-    assert_eq!(r.downloaded_files, java_files, "solo se descarga Java");
+    let java_downloads = count_downloads(&source.root().join("runtime").join(COMPONENT).join(&key));
+    assert_eq!(r.downloaded_files, java_downloads, "solo se descarga Java");
     assert!(r.java.starts_with(global.join("runtime").join(COMPONENT)));
     assert_eq!(
         count_files(&cmllib_java),

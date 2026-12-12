@@ -10,7 +10,6 @@ const pt: Record<string, string> = {
   "Modo offline": "Modo offline",
   "Jugar con": "Jogar com",
   "Cuenta para jugar": "Conta para jogar",
-  "La cuenta Microsoft solo se puede usar en Windows por ahora.": "A conta Microsoft só funciona no Windows por enquanto.",
   "Cuenta premium de Minecraft": "Conta premium do Minecraft",
   "Cerrar sesión": "Sair",
   "Se abrió": "Abrimos",
@@ -483,7 +482,7 @@ const pt: Record<string, string> = {
   "Modo offline: con el mismo nombre conservas tu identidad.": "Modo offline: com o mesmo nome você mantém sua identidade.",
   "Modo offline: se ve la skin pública de ese nombre.": "Modo offline: mostra a skin pública desse nome.",
   "Modo offline: solo servidores sin cuenta oficial.": "Modo offline: só servidores sem conta oficial.",
-  "Muestra el registro del juego en Jugar. Útil si un mod falla.": "Mostra o registro do jogo em Jogar. Útil se um mod falhar.",
+  "Muestra el registro del juego en Jugar. Útil si un mod falla. Si no ocultas el launcher, se queda abierto al jugar.": "Mostra o registro do jogo em Jogar. Útil se um mod falhar. Se você não ocultar o launcher, ele fica aberto enquanto joga.",
   "No se cambió nada. Actualiza KeroLauncher Next.": "Nada foi alterado. Atualize o KeroLauncher Next.",
   "No se cambió nada. Hay una copia .bak junto al archivo en Data/.": "Nada foi alterado. Há uma cópia .bak junto ao arquivo em Data/.",
   "No se cambió nada. Vuelve a abrir Next.": "Nada foi alterado. Abra o Next de novo.",
@@ -527,5 +526,8 @@ const pt: Record<string, string> = {
   "El anfitrión cerró el mundo.": "O anfitrião fechou o mundo.",
   "Se perdió la conexión con el anfitrión.": "A conexão com o anfitrião caiu.",
   "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.": "Não foi possível conectar ao seu amigo. Verifique se o mundo dele continua aberto e se os dois têm internet.",
+  "Juegas sin skins ni capas de TecniStudio: el servidor de skins no respondió.": "Você está jogando sem skins nem capas da TecniStudio: o servidor de skins não respondeu.",
+  "Pueden entrar amigos con cuenta TecniStudio o Microsoft.": "Podem entrar amigos com conta TecniStudio ou Microsoft.",
+  "Solo pueden entrar amigos con cuenta Microsoft.": "Só podem entrar amigos com conta Microsoft.",
 };
 export default pt;

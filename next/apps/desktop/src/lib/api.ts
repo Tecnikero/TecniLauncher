@@ -120,7 +120,7 @@ export const loaderVersions = (loader: Exclude<LoaderChoice, "vanilla">, minecra
 export const openProfileFolder = (profileId: string) =>
   playCall<null>("open_profile_folder", { profileId });
 
-/** Cuentas Microsoft (solo Windows) y TecniStudio. Rust nunca devuelve tokens. */
+/** Cuentas Microsoft y TecniStudio. Rust nunca devuelve tokens. */
 export const accountStatus = () => call<AccountsView>("account_status");
 export const accountUse = (active: ActiveAccount) => call<AccountsView>("account_use", { active });
 export const accountLogout = (kind: AccountKind) => call<AccountsView>("account_logout", { kind });
@@ -212,7 +212,6 @@ export const optionsSet = (options: Options) => playCall<Options>("options_set",
 export const optionsCacheSize = () => playCall<CacheSummary>("options_cache_size");
 export const optionsClearCache = () => playCall<number>("options_clear_cache");
 /** Al abrirse el juego: oculta o minimiza la ventana; Rust la vuelve a mostrar al terminar. */
-export const windowGameStarted = () => playCall<null>("window_game_started");
 /** Consola de depuración: texto nuevo del registro del juego desde `offset`. */
 export const consoleRead = (file: string, offset: number) =>
   playCall<ConsoleChunk>("console_read", { file, offset });
@@ -243,12 +242,13 @@ export const friendsCancel = (request: string) => friends("cancel", { request })
 export const friendsRemove = (target: string) => friends("remove", { target });
 export const friendsBlock = (target: string) => friends("block", { target });
 export const friendsUnblock = (target: string) => friends("unblock", { target });
-export const friendsHeartbeat = (online = true) => friends("heartbeat", { online });
+/** Latido: sigues en línea. Devuelve también los no leídos y cuántos amigos hay en línea. */
+export const friendsHeartbeat = () =>
+  friends<{ unread?: Record<string, number>; friendsOnline?: number }>("heartbeat", { online: true });
 export const friendsSettings = (s: Partial<Pick<SocialOverview["me"], "allowRequests" | "presenceVisible" | "lastSeenVisible">>) =>
   friends("settings", s);
 export const chatSend = (target: string, body: string) => friends<ChatMessage>("chat_send", { target, body });
 export const chatList = (target: string, after = 0) => friends<ChatMessage[]>("chat_list", { target, after });
-export const chatUnread = () => friends<Record<string, number>>("chat_unread");
 export const friendsReport = (target: string, reason: ReportReason) => friends("report", { target, reason });
 
 // --- Mundos de amigos (P2P). Los errores llegan como texto ya listo para mostrar. ---
@@ -265,7 +265,8 @@ export const worldHostStart = (port: number, version: string, loader: string) =>
 export const worldHostView = () => world<WorldHost | null>("world_host_view");
 export const worldHostKick = (id: string) => world<void>("world_host_kick", { id });
 export const worldHostStop = () => world<void>("world_host_stop");
-export const worldJoin = (invite: string) => world<WorldJoin>("world_join", { invite });
+export const worldJoin = (invite: string, hostName: string | null) =>
+  world<WorldJoin>("world_join", { invite, hostName });
 export const worldJoinView = () => world<WorldJoinState>("world_join_view");
 export const worldJoinStop = () => world<void>("world_join_stop");
 export const worldPlay = (profileId: string) => playCall<PlayStatus>("world_play", { profileId });

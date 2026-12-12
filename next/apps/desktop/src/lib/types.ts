@@ -229,6 +229,8 @@ export type PlayStatus =
       /** Arranque confirmado: la ventana de Minecraft se abrió. */
       started: boolean;
       recordError: string | null;
+      /** Se juega sin las skins de TecniStudio: no se pudieron preparar. */
+      skinsError?: string | null;
     }
   | {
       state: "exited";
@@ -267,8 +269,6 @@ export interface AccountsView {
   active: ActiveAccount;
   microsoft: AccountInfo | null;
   tecnistudio: AccountInfo | null;
-  /** Microsoft solo en Windows por ahora. */
-  microsoftAvailable: boolean;
   /** Esta compilación incluye la conexión con TecniStudio. */
   tecnistudioAvailable: boolean;
 }
@@ -482,6 +482,8 @@ export interface WorldHost {
 export interface WorldJoin {
   /** `127.0.0.1:<puerto>` para Minecraft. */
   address: string;
+  /** La misma, para mostrarla (sin `:25565`). */
+  shownAddress: string;
   version: string;
   loader: string;
   path: string;

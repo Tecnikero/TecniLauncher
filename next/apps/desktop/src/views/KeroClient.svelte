@@ -6,8 +6,8 @@
   // pestañas PvP y Eventos, RAM por cliente y un botón que instala, actualiza o juega.
   // El estado de la partida es el mismo que el de Jugar (`play_status`).
   import { onDestroy } from "svelte";
-  import { clientList, clientPlay, clientSetPvp, clientSetRam, playCancel, playStatus, playStop, windowGameStarted } from "../lib/api";
-  import { errorView, gameOpened, isBusy, progressFraction, statusView, toPlayError, type StatusView } from "../lib/play";
+  import { clientList, clientPlay, clientSetPvp, clientSetRam, playCancel, playStatus, playStop } from "../lib/api";
+  import { errorView, isBusy, progressFraction, statusView, toPlayError, type StatusView } from "../lib/play";
   import type { ClientView, ClientsView, PlayStatus } from "../lib/types";
   import { accounts } from "../lib/accounts.svelte";
   import Icon from "../components/Icon.svelte";
@@ -59,7 +59,6 @@
       // Siguiente ciclo.
     }
     if (isBusy(before) && !isBusy(status)) void load(false);
-    if (gameOpened(before, status)) void windowGameStarted().catch(() => {});
     if (!isBusy(status)) stopPolling();
   }
   function startPolling() {

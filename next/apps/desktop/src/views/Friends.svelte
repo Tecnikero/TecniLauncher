@@ -3,7 +3,8 @@
   // Amigos v1: con la cuenta activa (Microsoft o TecniStudio). Buscar por nombre exacto,
   // solicitudes, lista con en línea / última vez, bloqueo y privacidad. Se refresca cada 60 s
   // mientras la sección está abierta.
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { CHAT_MIN, nextChat } from "../lib/pace";
   import { t } from "../lib/i18n";
   import {
     friendsBlock,
@@ -40,7 +41,7 @@
   let busy = $state<string | null>(null);
   let confirm = $state<string | null>(null);
   let timer: ReturnType<typeof setInterval> | null = null;
-  let joinRequest = $state<string | null>(null);
+  let joinRequest = $state<{ invite: string; name: string } | null>(null);
 
   // Avisos del launcher: «Unirse» y «Responder» traen aquí la invitación o el chat.
   $effect(() => {
@@ -75,7 +76,21 @@
   let chatNote = $state<string | null>(null);
   let sending = $state(false);
   let reporting = $state(false);
-  let chatTimer: ReturnType<typeof setInterval> | null = null;
+  let chatTimer: ReturnType<typeof setTimeout> | null = null;
+  let chatWait = CHAT_MIN;
+  let gotNew = false;
+
+  /** Programa la siguiente lectura del chat; `active` la vuelve a poner rápida. */
+  function schedulePull(active: boolean) {
+    if (chatTimer) clearTimeout(chatTimer);
+    chatWait = nextChat(chatWait, active);
+    const id = chatWith?.id;
+    chatTimer = setTimeout(async () => {
+      gotNew = false;
+      await pull();
+      if (id && chatWith?.id === id) schedulePull(gotNew);
+    }, chatWait);
+  }
   let scroller = $state<HTMLDivElement | null>(null);
 
   async function pull(first = false) {
@@ -85,6 +100,7 @@
       const after = first ? 0 : (messages.at(-1)?.id ?? 0);
       const got = await chatList(f.id, after);
       if (chatWith?.id !== f.id) return;
+      gotNew = got.length > 0;
       if (first) messages = got;
       else if (got.length) messages = [...messages, ...got.filter((m) => !messages.some((x) => x.id === m.id))];
       if (got.length) queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
@@ -104,13 +120,12 @@
     void pull(true);
     // Lleva el chat arriba para que se vea entero, con la caja de escribir.
     setTimeout(() => scroller?.closest(".chat")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
-    if (chatTimer) clearInterval(chatTimer);
-    chatTimer = setInterval(() => void pull(), 4000);
+    schedulePull(true);
   }
 
   function closeChat() {
     chatWith = null;
-    if (chatTimer) clearInterval(chatTimer);
+    if (chatTimer) clearTimeout(chatTimer);
     chatTimer = null;
   }
 
@@ -124,6 +139,7 @@
     try {
       const m = await chatSend(f.id, text);
       draft = "";
+      if (chatWith?.id === f.id) schedulePull(true);
       if (!messages.some((x) => x.id === m.id)) messages = [...messages, m];
       queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
     } catch (err) {
@@ -176,7 +192,8 @@
       found = null;
     }
     if (visible && online) {
-      void load();
+      // Sin `untrack`, `load()` lee y cambia `data` y el efecto se relanzaría sin parar.
+      untrack(() => void load());
       timer ??= setInterval(() => void load(), 60_000);
     } else if (timer) {
       clearInterval(timer);
@@ -348,7 +365,7 @@
                   <b>🌍 {m.mine ? t("Invitaste a tu mundo") : t("Te invita a su mundo")}</b>
                   <span>Minecraft {w.version} · {w.loader}</span>
                   {#if !m.mine}
-                    <button class="primary" onclick={() => { joinRequest = m.body; closeChat(); }}>{t("Unirse")}</button>
+                    <button class="primary" onclick={() => { joinRequest = { invite: m.body, name: chatWith?.name ?? "" }; closeChat(); }}>{t("Unirse")}</button>
                   {/if}
                 </div>
               {:else}

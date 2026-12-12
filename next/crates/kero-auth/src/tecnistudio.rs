@@ -69,6 +69,26 @@ pub fn refresh(
     )
 }
 
+/// Pase de juego: dura 24 h y solo sirve para entrar a mundos. Minecraft y los mods reciben esto y
+/// no el token de la cuenta, que caduca en 1 h.
+pub fn game_pass(t: &dyn Transport, access_token: &str) -> Result<String, AuthError> {
+    let mut req = json_req(
+        "POST",
+        &format!("{}/pase", crate::skin::tecnistudio_skins_api()),
+        json!({}),
+    );
+    req.headers
+        .push(("Authorization".into(), format!("Bearer {access_token}")));
+    let (status, bytes) = t.send(&req)?;
+    if status != 200 {
+        return Err(AuthError::new(
+            AuthErrorCode::Server,
+            format!("TecniStudio respondió {status}."),
+        ));
+    }
+    str_field(&parse(&bytes, "TecniStudio")?, &["pase"], "TecniStudio")
+}
+
 /// Invalida la sesión en el servidor (si falla, la sesión local se borra igualmente).
 pub fn logout(t: &dyn Transport, anon_key: Option<&str>, access_token: &str) {
     if let Ok(k) = key(anon_key) {

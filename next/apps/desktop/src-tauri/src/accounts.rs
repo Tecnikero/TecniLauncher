@@ -1,7 +1,7 @@
-//! Cuentas en la app: Microsoft (solo Windows por ahora) y TecniStudio.
+//! Cuentas en la app: Microsoft y TecniStudio, en los tres sistemas.
 //!
 //! - El *refresh token* de cada cuenta se guarda en el almacén de credenciales del sistema
-//!   (Administrador de credenciales de Windows, Llavero de macOS, keyutils en Linux) con
+//!   (Administrador de credenciales de Windows, Llavero de macOS, Secret Service en Linux) con
 //!   `keyring`. Nunca en archivos de la app, en `.TecniLauncher` ni en registros.
 //! - Los *access tokens* solo viven en memoria y se renuevan al jugar si caducan.
 //! - `accounts.json` (carpeta de configuración de la app) solo guarda con qué se juega:
@@ -16,11 +16,10 @@ use kero_auth::{microsoft, tecnistudio, AccountKind, AuthError, AuthErrorCode, S
 use kero_minecraft::OnlineAccount;
 use serde::{Deserialize, Serialize};
 
+/// Lo que recibe Minecraft si no se pudo pedir el pase de juego.
+const NO_PASS: &str = "0";
 const SERVICE: &str = "online.tecnistudio.kerolauncher.next";
 pub const ACTIVE_FILE: &str = "accounts.json";
-
-/// Microsoft solo en Windows por ahora (decisión D2).
-pub const MICROSOFT_AVAILABLE: bool = cfg!(windows);
 
 /// Lo que se guarda en el almacén de credenciales por cuenta.
 #[derive(Serialize, Deserialize)]
@@ -42,17 +41,33 @@ pub trait SecretStore: Send + Sync {
 
 pub struct SystemStore;
 
+/// Linux sin Secret Service (GNOME Keyring, KWallet…): el núcleo guarda la sesión, pero solo hasta
+/// reiniciar. Mejor eso que no poder entrar.
+#[cfg(target_os = "linux")]
+fn until_reboot(key: &str) -> keyring::Result<keyring::Entry> {
+    let c = keyring::keyutils::KeyutilsCredential::new_with_target(None, SERVICE, key)?;
+    Ok(keyring::Entry::new_with_credential(Box::new(c)))
+}
+
 impl SecretStore for SystemStore {
     fn get(&self, key: &str) -> Option<String> {
-        keyring::Entry::new(SERVICE, key).ok()?.get_password().ok()
+        let saved = keyring::Entry::new(SERVICE, key).and_then(|e| e.get_password());
+        #[cfg(target_os = "linux")]
+        let saved = saved.or_else(|_| until_reboot(key)?.get_password());
+        saved.ok()
     }
     fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        keyring::Entry::new(SERVICE, key)
-            .and_then(|e| e.set_password(value))
-            .map_err(|e| format!("No se pudo guardar la sesión en el sistema: {e}"))
+        let saved = keyring::Entry::new(SERVICE, key).and_then(|e| e.set_password(value));
+        #[cfg(target_os = "linux")]
+        let saved = saved.or_else(|_| until_reboot(key)?.set_password(value));
+        saved.map_err(|e| format!("No se pudo guardar la sesión en el sistema: {e}"))
     }
     fn delete(&self, key: &str) {
         if let Ok(e) = keyring::Entry::new(SERVICE, key) {
+            let _ = e.delete_credential();
+        }
+        #[cfg(target_os = "linux")]
+        if let Ok(e) = until_reboot(key) {
             let _ = e.delete_credential();
         }
     }
@@ -152,7 +167,6 @@ pub struct AccountsView {
     pub active: Active,
     pub microsoft: Option<AccountInfo>,
     pub tecnistudio: Option<AccountInfo>,
-    pub microsoft_available: bool,
     pub tecnistudio_available: bool,
 }
 
@@ -221,7 +235,6 @@ impl Accounts {
         let a = self.active_raw();
         match a.kind() {
             Some(k) if self.stored(k).is_none() => Active::Offline,
-            Some(AccountKind::Microsoft) if !MICROSOFT_AVAILABLE => Active::Offline,
             _ => a,
         }
     }
@@ -260,13 +273,8 @@ impl Accounts {
         };
         AccountsView {
             active: self.active(),
-            microsoft: if MICROSOFT_AVAILABLE {
-                info(AccountKind::Microsoft)
-            } else {
-                None
-            },
+            microsoft: info(AccountKind::Microsoft),
             tecnistudio: info(AccountKind::Tecnistudio),
-            microsoft_available: MICROSOFT_AVAILABLE,
             tecnistudio_available: self
                 .anon_key
                 .as_deref()
@@ -309,9 +317,6 @@ impl Accounts {
 
     /// Pide un código de dispositivo y lo deja pendiente. Devuelve lo que se muestra.
     pub fn microsoft_start(&self) -> Result<DeviceView, AuthError> {
-        if !MICROSOFT_AVAILABLE {
-            return Err(unavailable_ms());
-        }
         let code = microsoft::start_device(self.transport.as_ref())?;
         let view = DeviceView {
             user_code: code.user_code.clone(),
@@ -391,12 +396,22 @@ impl Accounts {
             return Ok(None);
         };
         let session = self.session_for(k)?;
+        let access_token = match k {
+            AccountKind::Microsoft => session.access_token.clone(),
+            // Sin pase se puede jugar, pero no entrar a mundos. El token de la cuenta no se da nunca.
+            AccountKind::Tecnistudio => {
+                tecnistudio::game_pass(self.transport.as_ref(), &session.access_token)
+                    .unwrap_or_else(|_| NO_PASS.to_owned())
+            }
+        };
         Ok(Some(OnlineAccount {
             name: session.name.clone(),
             uuid: session.uuid.clone(),
-            access_token: session.access_token.clone(),
+            access_token,
             user_type: session.user_type().to_owned(),
             xuid: session.xuid.clone(),
+            skins_api: (k == AccountKind::Tecnistudio)
+                .then(kero_auth::skin::tecnistudio_skins_api),
         }))
     }
 
@@ -445,11 +460,4 @@ impl Accounts {
         };
         Ok(session)
     }
-}
-
-pub fn unavailable_ms() -> AuthError {
-    AuthError::new(
-        AuthErrorCode::Unavailable,
-        "Por ahora la cuenta Microsoft solo se puede usar en Windows.",
-    )
 }

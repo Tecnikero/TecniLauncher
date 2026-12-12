@@ -11,6 +11,11 @@ pub const MINECRAFT_SKIN_PAGE: &str = "https://www.minecraft.net/";
 /// Visor 3D de la web de TecniStudio (el del WPF).
 pub const VIEWER: &str = "https://tecnistudio.online/embed-skin.html";
 
+/// Servidor de TecniStudio para authlib-injector: skins y capas, y quién entra a un mundo.
+pub fn tecnistudio_skins_api() -> String {
+    format!("{SUPABASE_URL}/functions/v1/sesiones")
+}
+
 /// URL del perfil público (sin tokens) para `uuid` sin guiones.
 pub fn profile_url(tecnistudio: bool, uuid: &str) -> Option<String> {
     let id: String = uuid.chars().filter(|c| *c != '-').collect();

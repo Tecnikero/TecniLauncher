@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "../lib/i18n";
-  // Ajustes › Cuenta: iniciar o cerrar sesión con Microsoft (solo Windows por ahora) y
+  // Ajustes › Cuenta: iniciar o cerrar sesión con Microsoft y
   // TecniStudio, y elegir con qué se juega. La contraseña va directa a Rust → TecniStudio; no se
   // guarda en ningún sitio. Los tokens se quedan en Rust (almacén de credenciales del sistema).
   import {
@@ -65,9 +65,7 @@
   <section class="group">
     <h2 class="label">{t("Microsoft")}</h2>
     <div class="card acc">
-      {#if !v.microsoftAvailable}
-        <p class="d">{t("La cuenta Microsoft solo se puede usar en Windows por ahora.")}</p>
-      {:else if v.microsoft}
+      {#if v.microsoft}
         <div class="row">
           <div><b>{v.microsoft.name}</b><div class="d">{t("Cuenta premium de Minecraft")}</div></div>
           <button onclick={() => logout("microsoft")} disabled={accounts.busy !== null}>{t("Cerrar sesión")}</button>

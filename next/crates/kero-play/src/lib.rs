@@ -140,6 +140,8 @@ pub enum PlayStatus {
         started: bool,
         /// Error al guardar el último jugado, si lo hubo.
         record_error: Option<String>,
+        /// No se pudieron preparar las skins de la cuenta: se juega sin ellas.
+        skins_error: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Exited {
@@ -508,6 +510,21 @@ impl Job {
                 &on_progress,
             )?,
         };
+        // Skins y capa de TecniStudio. Sin ellas se puede jugar igual.
+        let api = self.account.as_ref().and_then(|a| a.skins_api.as_deref());
+        let (agent, skins_error) = match api.map(|api| {
+            kero_minecraft::authlib::agent_args(
+                &self.layout,
+                api,
+                self.config.fetcher.as_ref(),
+                &self.cancel,
+            )
+        }) {
+            None => (Vec::new(), None),
+            Some(Ok(args)) => (args, None),
+            Some(Err(e)) if e.code == McErrorCode::Cancelled => return Err(e),
+            Some(Err(e)) => (Vec::new(), Some(e.message)),
+        };
         // Última oportunidad de cancelar: después el juego ya se abre.
         self.cancel.check()?;
         let spec = build_launch(
@@ -523,6 +540,7 @@ impl Job {
             },
         )?;
         let mut spec = spec;
+        spec.args.splice(0..0, agent);
         if let Some(args) = self.config.join.as_deref().and_then(join_args) {
             spec.args.extend(args);
         }
@@ -536,6 +554,7 @@ impl Job {
             java_version: installed.java_version.clone(),
             started: false,
             record_error: None,
+            skins_error,
         };
 
         let mut started = false;

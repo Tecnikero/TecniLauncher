@@ -593,3 +593,36 @@ fn join_args_for_new_and_old_versions() {
     assert!(kero_play::join_args("x y:25565").is_none());
     assert!(kero_play::join_args("--evil:25565").is_none());
 }
+
+#[test]
+fn without_the_skin_server_it_plays_and_says_so() {
+    let tmp = TempDir::new("skins");
+    let dir = &tmp.0;
+    let id = new_profile(dir, "Skins", LoaderChoice::Vanilla);
+    let u = universe(platform(), |_| {});
+    let account = |skins_api| {
+        Some(kero_minecraft::OnlineAccount {
+            name: "Kero_01".into(),
+            uuid: "0123456789abcdef0123456789abcdef".into(),
+            access_token: "tok".into(),
+            user_type: "mojang".into(),
+            xuid: None,
+            skins_api,
+        })
+    };
+    // El Mojang falso no tiene authlib-injector: falla la preparación, no la partida.
+    for (api, fails) in [(Some("https://kfxffvjakkcjbwkpvxtr.supabase.co/x".to_owned()), true), (None, false)] {
+        let s = PlaySession::default();
+        s.start(dir, &id, account(api), config(&u, game_ok)).unwrap();
+        let t = Instant::now();
+        let error = loop {
+            if let PlayStatus::Running { skins_error, .. } = s.status() {
+                break skins_error;
+            }
+            assert!(t.elapsed() < Duration::from_secs(30), "{:?}", s.status());
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(error.is_some(), fails);
+        assert!(matches!(wait_end(&s), PlayStatus::Exited { started: true, .. }));
+    }
+}

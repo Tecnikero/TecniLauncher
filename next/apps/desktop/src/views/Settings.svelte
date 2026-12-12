@@ -354,7 +354,7 @@
               <div class="txt">
                 <div class="t">{t("Consola de depuración")}</div>
                 <div class="d">
-                  {t("Muestra el registro del juego en Jugar. Útil si un mod falla.")}
+                  {t("Muestra el registro del juego en Jugar. Útil si un mod falla. Si no ocultas el launcher, se queda abierto al jugar.")}
                 </div>
               </div>
               <input type="checkbox" checked={options.debugConsole} onchange={(e) => save({ debugConsole: e.currentTarget.checked })} />

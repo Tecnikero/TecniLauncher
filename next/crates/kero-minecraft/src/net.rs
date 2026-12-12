@@ -34,6 +34,9 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // Complementos de CurseForge (con su sha1).
     "edge.forgecdn.net",
     "mediafilez.forgecdn.net",
+    // Skins de TecniStudio en el juego (`authlib`): el agente (con su sha256) y nuestro servidor.
+    "authlib-injector.yushi.moe",
+    "kfxffvjakkcjbwkpvxtr.supabase.co",
 ];
 
 /// Señal de cancelación compartida entre la interfaz y los hilos de descarga.

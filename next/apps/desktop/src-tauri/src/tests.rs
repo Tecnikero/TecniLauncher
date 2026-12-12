@@ -516,7 +516,36 @@ impl kero_auth::Transport for FakeAuth {
         if req.url.contains("/rest/v1/perfiles") {
             return Ok((200, br#"[{"username":"TecniKero"}]"#.to_vec()));
         }
+        if req.url.ends_with("/sesiones/pase") {
+            return Ok((200, br#"{"pase":"kp_prueba"}"#.to_vec()));
+        }
         Ok((404, b"{}".to_vec()))
+    }
+}
+
+/// Como `FakeAuth`, pero el servidor de pases no responde.
+struct NoPass;
+
+impl kero_auth::Transport for NoPass {
+    fn send(&self, req: &kero_auth::Request) -> Result<kero_auth::Response, kero_auth::AuthError> {
+        if req.url.ends_with("/pase") {
+            return Ok((500, b"{}".to_vec()));
+        }
+        FakeAuth.send(req)
+    }
+}
+
+#[test]
+fn minecraft_recibe_el_pase_y_nunca_el_token_de_la_cuenta() {
+    for (t, expected) in [
+        (Box::new(FakeAuth) as Box<dyn kero_auth::Transport>, "kp_prueba"),
+        (Box::new(NoPass), "0"),
+    ] {
+        let a = crate::accounts::Accounts::memory(t, Some("clave-de-prueba"));
+        a.login_tecnistudio("a@b.c", "bien").unwrap();
+        let account = a.for_play().unwrap().unwrap();
+        assert_eq!(account.access_token, expected);
+        assert!(account.skins_api.is_some());
     }
 }
 
@@ -527,7 +556,6 @@ fn tecnistudio_account_login_use_and_logout() {
     assert_eq!(v["active"], "offline");
     assert_eq!(v["tecnistudio"], Value::Null);
     assert_eq!(v["tecnistudioAvailable"], true);
-    assert_eq!(v["microsoftAvailable"], cfg!(windows));
 
     let e = invoke(
         &w,

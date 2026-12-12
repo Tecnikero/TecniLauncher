@@ -37,11 +37,6 @@ export function playDisabledReason(
   return null;
 }
 
-/** La ventana de Minecraft acaba de abrirse (para ocultar o minimizar el launcher). */
-export function gameOpened(before: PlayStatus, after: PlayStatus): boolean {
-  return after.state === "running" && after.started && !(before.state === "running" && before.started);
-}
-
 /** El estado cambió de forma que hay que volver a leer la carpeta (último jugado o tiempo). */
 export function needsReload(before: PlayStatus, after: PlayStatus): boolean {
   const startedNow =
@@ -111,7 +106,9 @@ export function statusView(s: PlayStatus, profileId: string): StatusView | null 
     case "running": {
       if (!s.started) return v("info", t("Abriendo Minecraft…"));
       const who = t("Jugando como {v1}", { v1: s.playerName });
-      return s.recordError ? v("warn", who, t("No se pudo guardar el tiempo de juego.")) : v("ok", who);
+      if (s.recordError) return v("warn", who, t("No se pudo guardar el tiempo de juego."));
+      if (s.skinsError) return v("warn", who, t("Juegas sin skins ni capas de TecniStudio: el servidor de skins no respondió."));
+      return v("ok", who);
     }
     case "exited": {
       if (!s.started && !s.stopped) {

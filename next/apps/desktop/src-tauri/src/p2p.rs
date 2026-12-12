@@ -37,6 +37,13 @@ const CODE_KICKED: u32 = 4;
 /// Rechazado (secreto malo, lleno, bloqueado).
 const CODE_DENIED: u32 = 3;
 
+/// Dirección con el nombre del anfitrión: `<nombre>.mundo.tecnistudio.online`. En el DNS, el
+/// comodín `*.mundo` apunta a `127.0.0.1`: es otro nombre para el túnel local, no una IP pública.
+const WORLD_DOMAIN: &str = "mundo.tecnistudio.online";
+/// Puerto normal de Minecraft: con él la dirección no necesita número.
+const MC_PORT: u16 = 25565;
+const DNS_TIMEOUT: Duration = Duration::from_secs(2);
+
 fn err(m: impl Into<String>) -> String {
     m.into()
 }
@@ -476,11 +483,52 @@ async fn serve_guest(
 
 // --- Invitado ----------------------------------------------------------------------------------------
 
+/// `<nombre>.mundo.tecnistudio.online`, o `None` si el nombre no sirve para una dirección.
+fn world_host_name(name: &str) -> Option<String> {
+    let label = name.trim().to_ascii_lowercase().replace('_', "-");
+    let label = label.trim_matches('-');
+    let ok = (1..=32).contains(&label.len())
+        && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    ok.then(|| format!("{label}.{WORLD_DOMAIN}"))
+}
+
+/// ¿El nombre lleva a este PC? Si el DNS falla, el router lo bloquea o apunta a otro sitio, no se usa.
+async fn points_here(host: &str) -> bool {
+    match tokio::time::timeout(DNS_TIMEOUT, tokio::net::lookup_host((host, MC_PORT))).await {
+        Ok(Ok(found)) => {
+            let found: Vec<SocketAddr> = found.collect();
+            !found.is_empty() && found.iter().all(|a| a.ip() == std::net::Ipv4Addr::LOCALHOST)
+        }
+        _ => false,
+    }
+}
+
+/// Puerto local del túnel: el normal de Minecraft si está libre. Windows deja abrirlo aunque ya haya
+/// un servidor en todas las interfaces, así que primero se mira si alguien contesta.
+async fn local_listener() -> std::io::Result<TcpListener> {
+    let here = ("127.0.0.1", MC_PORT);
+    let wait = Duration::from_millis(300);
+    let used = matches!(tokio::time::timeout(wait, TcpStream::connect(here)).await, Ok(Ok(_)));
+    if !used {
+        if let Ok(l) = TcpListener::bind(here).await {
+            return Ok(l);
+        }
+    }
+    TcpListener::bind(("127.0.0.1", 0)).await
+}
+
+/// Dirección para mostrar: sin el puerto si es el normal de Minecraft.
+fn short_address(address: &str) -> String {
+    address.strip_suffix(&format!(":{MC_PORT}")).unwrap_or(address).to_owned()
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct JoinView {
-    /// Dirección para Minecraft: `127.0.0.1:<puerto>`.
+    /// Dirección para Minecraft: `<nombre>.mundo.tecnistudio.online:<puerto>` o `127.0.0.1:<puerto>`.
     pub address: String,
+    /// La misma, para mostrarla.
+    pub shown_address: String,
     pub version: String,
     pub loader: String,
     /// `direct` si la ruta es directa; `unknown` si aún no se sabe.
@@ -524,7 +572,7 @@ impl Join {
         if !matches!(answered, Ok(Ok(()))) || ok[0] != 1 {
             return Err(err("El anfitrión no te dejó entrar: la invitación caducó, el mundo está lleno o te expulsaron."));
         }
-        let listener = TcpListener::bind(("127.0.0.1", 0))
+        let listener = local_listener()
             .await
             .map_err(|e| err(format!("No se pudo abrir el puerto local: {e}")))?;
         let local = listener.local_addr().map_err(|e| err(e.to_string()))?;
@@ -550,6 +598,7 @@ impl Join {
             conn,
             view: JoinView {
                 address: local.to_string(),
+                shown_address: short_address(&local.to_string()),
                 version: invite.version.clone(),
                 loader: invite.loader.clone(),
                 path: "direct".into(),
@@ -557,6 +606,16 @@ impl Join {
                 my_account: String::new(),
             },
         })
+    }
+
+    /// Usa la dirección con el nombre del anfitrión, si en este equipo funciona.
+    pub async fn name_address(&mut self, host_name: &str) {
+        let Some(host) = world_host_name(host_name) else { return };
+        if points_here(&host).await {
+            let port = self.view.address.rsplit_once(':').map_or("", |(_, p)| p);
+            self.view.address = format!("{host}:{port}");
+            self.view.shown_address = short_address(&self.view.address);
+        }
     }
 
     pub fn view(&self) -> Option<JoinView> {
@@ -696,6 +755,7 @@ pub async fn world_join<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     worlds: tauri::State<'_, Worlds>,
     invite: String,
+    host_name: Option<String>,
 ) -> Result<JoinView, String> {
     use tauri::Manager;
     let invite = Invite::decode(&invite)?;
@@ -708,7 +768,10 @@ pub async fn world_join<R: tauri::Runtime>(
     if let Some(old) = slot.take() {
         old.stop().await;
     }
-    let join = Join::start(&invite, &name).await?;
+    let mut join = Join::start(&invite, &name).await?;
+    if let Some(h) = host_name {
+        join.name_address(&h).await;
+    }
     let mut view = join.view().ok_or_else(|| err(NO_ROUTE))?;
     view.my_account = account_id(app.state::<crate::accounts::Accounts>().active()).into();
     *slot = Some(join);
@@ -783,6 +846,37 @@ mod tests {
         let new = "<log4j:Message><![CDATA[Starting integrated minecraft server version 26.3]]></log4j:Message>\n\
                    <log4j:Message><![CDATA[Published LAN server on port 54054]]></log4j:Message>\n";
         assert_eq!(lan_port_from_log(new), Some(54054));
+    }
+
+    #[test]
+    fn direccion_con_el_nombre_del_anfitrion() {
+        let name = |n| world_host_name(n);
+        assert_eq!(name("t3cnikero").unwrap(), "t3cnikero.mundo.tecnistudio.online");
+        assert_eq!(name("_Kero_01_").unwrap(), "kero-01.mundo.tecnistudio.online");
+        for bad in ["", "___", "a.b", "evil.com/", "ñandú", "con espacio", &"a".repeat(40)] {
+            assert_eq!(name(bad), None, "{bad}");
+        }
+        assert_eq!(short_address("k.mundo.tecnistudio.online:25565"), "k.mundo.tecnistudio.online");
+        assert_eq!(short_address("k.mundo.tecnistudio.online:51234"), "k.mundo.tecnistudio.online:51234");
+        // Minecraft debe aceptarla para entrar directo.
+        assert!(kero_play::join_args("kero-01.mundo.tecnistudio.online:25565").is_some());
+    }
+
+    #[tokio::test]
+    async fn el_puerto_ocupado_no_se_pisa() {
+        let a = local_listener().await.unwrap();
+        let b = local_listener().await.unwrap();
+        assert_ne!(a.local_addr().unwrap().port(), b.local_addr().unwrap().port());
+        assert!(b.local_addr().unwrap().ip().is_loopback());
+    }
+
+    /// Sale a internet. `nip.io` hace de comodín: responde con la IP que va en el nombre.
+    #[tokio::test]
+    #[ignore = "usa internet"]
+    async fn solo_vale_un_nombre_que_lleva_a_este_pc() {
+        assert!(points_here("kero.127.0.0.1.nip.io").await);
+        assert!(!points_here("kero.1.1.1.1.nip.io").await);
+        assert!(!points_here("no-existe.invalid").await);
     }
 
     #[test]

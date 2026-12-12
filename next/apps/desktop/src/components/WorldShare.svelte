@@ -6,6 +6,7 @@
   import { onDestroy } from "svelte";
   import { t } from "../lib/i18n";
   import { reloadLibrary, worldHostKick, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
+  import { canJoinWorld, parseWorldInvite } from "../lib/invite";
   import { toPlayError } from "../lib/play";
   import type { LibraryProfile, WorldJoin } from "../lib/types";
   import { worlds, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
@@ -16,7 +17,8 @@
     joinRequest = $bindable(null),
   }: {
     visible: boolean;
-    joinRequest?: string | null;
+    /** Invitación y nombre del amigo que la mandó. */
+    joinRequest?: { invite: string; name: string } | null;
   } = $props();
 
   let joined = $state<WorldJoin | null>(null);
@@ -30,9 +32,9 @@
   const loaderName = (l: string) => (l ? l[0].toUpperCase() + l.slice(1) : "Vanilla");
   const accountName = (a: string) =>
     a === "microsoft" ? "Microsoft" : a === "tecnistudio" ? "TecniStudio" : t("sin cuenta (offline)");
-  /** Aviso si tu cuenta no es de la misma clase que la del anfitrión (Minecraft te rechazaría). */
+  /** Aviso si tu cuenta no puede entrar a la del anfitrión (Minecraft te rechazaría). */
   function accountWarning(j: WorldJoin | null): string | null {
-    if (!j?.hostAccount || !j.myAccount || j.hostAccount === j.myAccount) return null;
+    if (!j || canJoinWorld(j.hostAccount, j.myAccount)) return null;
     return t("Tu amigo juega con cuenta {a} y tú con {b}. Minecraft no te dejará entrar: cambia a una cuenta {a} en Ajustes › Cuenta.", {
       a: accountName(j.hostAccount),
       b: accountName(j.myAccount),
@@ -85,9 +87,9 @@
     pick = same[0]?.id ?? "";
   }
 
-  const join = (text: string) =>
+  const join = (r: { invite: string; name: string }) =>
     run(async () => {
-      joined = await worldJoin(text);
+      joined = await worldJoin(r.invite, r.name);
       await loadProfiles(joined.version, joined.loader);
       const w = accountWarning(joined);
       if (w) toast.error(w);
@@ -116,6 +118,12 @@
 
   const host = $derived(worlds.host);
   const lan = $derived(worlds.lan);
+  const whoCanJoin = $derived.by(() => {
+    const a = host ? parseWorldInvite(host.invite)?.account : null;
+    if (a === "tecnistudio") return t("Pueden entrar amigos con cuenta TecniStudio o Microsoft.");
+    if (a === "microsoft") return t("Solo pueden entrar amigos con cuenta Microsoft.");
+    return null;
+  });
 </script>
 
 {#if joined || host || lan || busy}
@@ -152,7 +160,7 @@
           <button class="primary" disabled={busy || !pick} onclick={play}>{t("Jugar y entrar")}</button>
           <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
         </div>
-        <p class="d small">{t("Usa los mismos mods que tu amigo.")} <code>{joined.address}</code></p>
+        <p class="d small">{t("Usa los mismos mods que tu amigo.")} <code>{joined.shownAddress}</code></p>
       {:else}
         <p class="d">{t("No tienes un perfil de Minecraft {v}. Créalo en Jugar.").replace("{v}", joined.version)}</p>
         <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
@@ -169,6 +177,7 @@
       {:else}
         <p class="d">{t("Nadie ha entrado todavía.")}</p>
       {/each}
+      {#if whoCanJoin}<p class="d small">{whoCanJoin}</p>{/if}
       <button class="ghost" disabled={busy} onclick={() => run(stopSharing)}>{t("Dejar de compartir")}</button>
     </div>
   {/if}

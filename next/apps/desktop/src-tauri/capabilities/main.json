@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Ventana principal: solo los comandos propios de la app. Jugar lee la carpeta .TecniLauncher del WPF; crear o editar un perfil, Ajustes › Cuenta y Jugar (último perfil y tiempo de juego) escriben en Data/perfiles.json y Data/config.json con temporal y copia .bak; renombrar un perfil mueve su carpeta, como el WPF; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app; Jugar descarga Minecraft y Java de Mojang en Global/ y abre el juego (Vanilla, Fabric, Quilt, Forge y NeoForge; cuenta offline, Microsoft —solo Windows— o TecniStudio, con los refresh tokens en el almacén de credenciales del sistema). Los selectores de versión leen las listas públicas de Mojang, Fabric, Quilt, Forge y NeoForge. KeroClient descarga la lista oficial y el paquete de mods (con sha256) en Instances/<id> y guarda la RAM en Data/tecniclient_ram.json. Complementos busca en api.modrinth.com y api.curseforge.com y descarga de cdn.modrinth.com y edge/mediafilez.forgecdn.net (con sha1) a mods/, resourcepacks/ y shaderpacks/ del perfil; puede activar, desactivar (.disabled) y borrar esos archivos. Modpacks baja el paquete (con hash) y sus archivos a Instances/<Nombre> y añade su perfil a perfiles.json. Sin shell, sin sistema de archivos, sin plugins del frontend.",
+  "description": "Ventana principal: solo los comandos propios de la app. Jugar lee la carpeta .TecniLauncher del WPF; crear o editar un perfil, Ajustes › Cuenta y Jugar (último perfil y tiempo de juego) escriben en Data/perfiles.json y Data/config.json con temporal y copia .bak; renombrar un perfil mueve su carpeta, como el WPF; elegir carpeta en Jugar recuerda su ruta en preferences.json de la app; Jugar descarga Minecraft y Java de Mojang en Global/ y abre el juego (Vanilla, Fabric, Quilt, Forge y NeoForge; cuenta offline, Microsoft o TecniStudio, con los refresh tokens en el almacén de credenciales del sistema). Los selectores de versión leen las listas públicas de Mojang, Fabric, Quilt, Forge y NeoForge. KeroClient descarga la lista oficial y el paquete de mods (con sha256) en Instances/<id> y guarda la RAM en Data/tecniclient_ram.json. Complementos busca en api.modrinth.com y api.curseforge.com y descarga de cdn.modrinth.com y edge/mediafilez.forgecdn.net (con sha1) a mods/, resourcepacks/ y shaderpacks/ del perfil; puede activar, desactivar (.disabled) y borrar esos archivos. Modpacks baja el paquete (con hash) y sus archivos a Instances/<Nombre> y añade su perfil a perfiles.json. Sin shell, sin sistema de archivos, sin plugins del frontend.",
   "windows": ["main"],
   "permissions": [
     "allow-startup-library",
@@ -65,7 +65,6 @@
     "allow-options-set",
     "allow-options-cache-size",
     "allow-options-clear-cache",
-    "allow-window-game-started",
     "allow-console-read",
     "allow-stats-status",
     "allow-stats-set",

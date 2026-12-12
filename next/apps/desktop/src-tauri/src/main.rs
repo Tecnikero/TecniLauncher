@@ -519,7 +519,7 @@ async fn account_login_tecnistudio<R: Runtime>(
     .map_err(|_| AuthError::new(AuthErrorCode::Server, "No se pudo iniciar sesión."))?
 }
 
-/// Microsoft (solo Windows por ahora), con código de dispositivo: pide el código y abre
+/// Microsoft, con código de dispositivo: pide el código y abre
 /// `microsoft.com/link` en el navegador del sistema (ahí funcionan contraseñas y passkeys).
 #[tauri::command]
 async fn account_microsoft_start<R: Runtime>(
@@ -637,7 +637,6 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             options::options_set,
             options::options_cache_size,
             options::options_clear_cache,
-            options::window_game_started,
             options::console_read,
             stats::stats_status,
             stats::stats_set,
