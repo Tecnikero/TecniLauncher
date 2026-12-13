@@ -188,6 +188,17 @@ pub struct WorldState {
     pub port: Option<u16>,
 }
 
+/// Minecraft 1.12 y anteriores: «Started on 51234». El texto es muy corto: solo vale si es el
+/// mensaje entero, para que no lo active alguien escribiéndolo en el chat.
+fn old_lan_port(line: &str) -> Option<u16> {
+    let i = line.find("Started on ")?;
+    if !line[..i].ends_with("CDATA[") && !line[..i].ends_with("]: ") {
+        return None;
+    }
+    let rest = line[i + "Started on ".len()..].trim_end();
+    rest.split("]]>").next()?.parse().ok().filter(|p| *p > 0)
+}
+
 /// Aplica las líneas nuevas del registro al estado que ya se sabía.
 fn lan_update(mut st: WorldState, log: &str) -> WorldState {
     for line in log.lines() {
@@ -205,6 +216,9 @@ fn lan_update(mut st: WorldState, log: &str) -> WorldState {
                     }
                 }
             }
+        }
+        if let Some(p) = old_lan_port(line) {
+            st = WorldState { in_world: true, port: Some(p) };
         }
         if line.contains("Stopping server") {
             st = WorldState::default();
@@ -270,6 +284,8 @@ fn direct_addrs(ep: &Endpoint) -> Vec<SocketAddr> {
 
 #[derive(Default)]
 struct LanScan {
+    /// Partida (pid) de la que es `state`. Cada partida empieza un registro nuevo en la misma ruta.
+    pid: u32,
     path: Option<PathBuf>,
     offset: u64,
     /// Última línea a medias (se completa en la siguiente lectura).
@@ -278,12 +294,20 @@ struct LanScan {
 }
 
 impl LanScan {
+    /// Igual que [`Self::update`], olvidando lo leído si la partida es otra.
+    fn update_run(&mut self, pid: u32, path: &Path) -> Option<WorldState> {
+        if self.pid != pid {
+            *self = Self { pid, ..Self::default() };
+        }
+        self.update(path)
+    }
+
     /// Lee solo lo añadido al registro desde la última vez (o todo si cambió de archivo).
     fn update(&mut self, path: &Path) -> Option<WorldState> {
         use std::io::{Read, Seek, SeekFrom};
         let len = std::fs::metadata(path).ok()?.len();
         if self.path.as_deref() != Some(path) || len < self.offset {
-            *self = Self { path: Some(path.to_path_buf()), ..Self::default() };
+            *self = Self { pid: self.pid, path: Some(path.to_path_buf()), ..Self::default() };
         }
         if len > self.offset {
             let mut f = std::fs::File::open(path).ok()?;
@@ -327,7 +351,10 @@ struct Guest {
 pub struct Host {
     ep: Endpoint,
     port: u16,
+    /// Todo menos el secreto, que puede cambiar (ver `secret`).
     invite: Invite,
+    /// Secreto que vale ahora. Cambia al expulsar. Se toma siempre después de `guests`.
+    secret: Arc<Mutex<[u8; 16]>>,
     guests: Arc<Mutex<BTreeMap<EndpointId, Guest>>>,
     banned: Arc<Mutex<HashSet<EndpointId>>>,
 }
@@ -357,13 +384,14 @@ impl Host {
             ep: ep.clone(),
             port,
             invite,
+            secret: Arc::new(Mutex::new(secret)),
             guests: Arc::default(),
             banned: Arc::default(),
         };
-        let (guests, banned, secret, port) = (host.guests.clone(), host.banned.clone(), secret, port);
+        let (guests, banned, secret, port) = (host.guests.clone(), host.banned.clone(), host.secret.clone(), port);
         tokio::spawn(async move {
             while let Some(incoming) = ep.accept().await {
-                let (guests, banned) = (guests.clone(), banned.clone());
+                let (guests, banned, secret) = (guests.clone(), banned.clone(), secret.clone());
                 tokio::spawn(async move {
                     let Ok(conn) = incoming.await else { return };
                     serve_guest(conn, guests, banned, secret, port).await;
@@ -375,9 +403,10 @@ impl Host {
 
     pub fn view(&self) -> HostView {
         let guests = self.guests.lock().unwrap();
+        let secret = *self.secret.lock().unwrap();
         HostView {
             port: self.port,
-            invite: self.invite.encode(),
+            invite: Invite { secret, ..self.invite.clone() }.encode(),
             addrs: self.invite.addrs.iter().map(|a| a.to_string()).collect(),
             guests: guests
                 .iter()
@@ -386,13 +415,21 @@ impl Host {
         }
     }
 
-    /// Expulsa y bloquea a un invitado durante esta sesión.
-    pub fn kick(&self, id: &str) {
-        let Ok(id) = id.parse::<EndpointId>() else { return };
+    /// Expulsa a un invitado y anula las invitaciones ya enviadas. Bloquear su clave no basta:
+    /// cada conexión estrena una. Los demás que ya están dentro siguen jugando.
+    pub fn kick(&self, id: &str) -> Result<(), String> {
+        let Ok(id) = id.parse::<EndpointId>() else { return Ok(()) };
         self.banned.lock().unwrap().insert(id);
-        if let Some(g) = self.guests.lock().unwrap().remove(&id) {
+        let mut fresh = [0u8; 16];
+        let renewed = getrandom(&mut fresh);
+        let mut guests = self.guests.lock().unwrap();
+        if renewed.is_ok() {
+            *self.secret.lock().unwrap() = fresh;
+        }
+        if let Some(g) = guests.remove(&id) {
             g.conn.close(CODE_KICKED.into(), b"expulsado");
         }
+        renewed
     }
 
     pub async fn stop(self) {
@@ -422,7 +459,7 @@ async fn serve_guest(
     conn: Connection,
     guests: Arc<Mutex<BTreeMap<EndpointId, Guest>>>,
     banned: Arc<Mutex<HashSet<EndpointId>>>,
-    secret: [u8; 16],
+    secret: Arc<Mutex<[u8; 16]>>,
     port: u16,
 ) {
     let id = conn.remote_id();
@@ -438,20 +475,22 @@ async fn serve_guest(
         recv.read_exact(&mut len).await.ok()?;
         let mut name = vec![0u8; usize::from(len[0]).min(32)];
         recv.read_exact(&mut name).await.ok()?;
-        // Comparación en tiempo constante.
-        let ok = got.iter().zip(secret.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0;
         let name: String = String::from_utf8_lossy(&name)
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
             .take(16)
             .collect();
-        Some((ok, name, send))
+        Some((got, name, send))
     };
-    let Ok(Some((ok, name, mut send))) = tokio::time::timeout(HELLO_TIMEOUT, hello).await else {
+    let Ok(Some((got, name, mut send))) = tokio::time::timeout(HELLO_TIMEOUT, hello).await else {
         return deny(&conn);
     };
     let admitted = {
         let mut g = guests.lock().unwrap();
+        // Con `guests` tomado, una expulsión no se cuela entre comprobar y admitir.
+        // Comparación en tiempo constante.
+        let now = *secret.lock().unwrap();
+        let ok = got.iter().zip(now.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0;
         let room = g.len() < MAX_GUESTS || g.contains_key(&id);
         if ok && room {
             g.insert(id, Guest { name: if name.is_empty() { "?".into() } else { name }, conn: conn.clone() });
@@ -687,16 +726,27 @@ pub fn world_lan<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<LanView>
     use tauri::Manager;
     let play = app.state::<crate::Play>();
     let worlds = app.state::<Worlds>();
-    let kero_play::PlayStatus::Running { profile_id, .. } = play.0.status() else {
+    let kero_play::PlayStatus::Running { profile_id, pid, .. } = play.0.status() else {
         // Sin partida: la siguiente se lee desde el principio.
         *worlds.lan.lock().unwrap() = LanScan::default();
         return None;
     };
-    let st = worlds.lan.lock().unwrap().update(&play.0.log_file()?)?;
+    let st = worlds.lan.lock().unwrap().update_run(pid, &play.0.log_file()?)?;
     if !st.in_world {
         return None;
     }
     let port = st.port;
+    if let Some(id) = profile_id.strip_prefix("keroclient:") {
+        let clients = app.state::<crate::clients::Clients>();
+        let list = clients.0.lock().unwrap();
+        let c = list.iter().find(|c| c.id == id)?;
+        return Some(LanView {
+            port,
+            version: c.minecraft_version.clone(),
+            loader: c.loader.trim().to_ascii_lowercase(),
+            profile: c.name.clone(),
+        });
+    }
     let folder = app.state::<crate::Library>().0.lock().unwrap().clone()?;
     let store = kero_legacy::store::load_wpf(&folder).ok()?;
     let p = store.state.profiles.into_iter().find(|p| p.id == profile_id)?;
@@ -730,7 +780,7 @@ pub async fn world_host_view(worlds: tauri::State<'_, Worlds>) -> Result<Option<
 #[tauri::command]
 pub async fn world_host_kick(worlds: tauri::State<'_, Worlds>, id: String) -> Result<(), String> {
     if let Some(h) = worlds.host.lock().await.as_ref() {
-        h.kick(&id);
+        h.kick(&id)?;
     }
     Ok(())
 }
@@ -842,6 +892,12 @@ mod tests {
         assert_eq!(lan_port_from_log(&log2), None);
         assert_eq!(lan_port_from_log("[CHAT] Local game hosted on port 25565"), Some(25565));
         assert_eq!(lan_port_from_log("nada"), None);
+        // Minecraft 1.12 y anteriores, sin depender del idioma del juego.
+        let old = "<log4j:Message><![CDATA[Started on 50123]]></log4j:Message>";
+        assert_eq!(lan_port_from_log(old), Some(50123));
+        assert_eq!(lan_port_from_log("[12:00:01] [Client thread/INFO]: Started on 50123\r\n"), Some(50123));
+        assert_eq!(lan_port_from_log("<![CDATA[[CHAT] <pepe> Started on 50123]]>"), None);
+        assert_eq!(lan_port_from_log("[Client thread/INFO]: Started on 50123 mods"), None);
         // Minecraft 26.3 (registro XML de log4j).
         let new = "<log4j:Message><![CDATA[Starting integrated minecraft server version 26.3]]></log4j:Message>\n\
                    <log4j:Message><![CDATA[Published LAN server on port 54054]]></log4j:Message>\n";
@@ -877,6 +933,18 @@ mod tests {
         assert!(points_here("kero.127.0.0.1.nip.io").await);
         assert!(!points_here("kero.1.1.1.1.nip.io").await);
         assert!(!points_here("no-existe.invalid").await);
+    }
+
+    #[test]
+    fn otra_partida_no_hereda_el_mundo_de_la_anterior() {
+        let log = std::env::temp_dir().join(format!("kero-lan-run-{}.log", std::process::id()));
+        std::fs::write(&log, "[Server thread/INFO]: Started serving on 40000\n").unwrap();
+        let mut scan = LanScan::default();
+        assert_eq!(scan.update_run(1, &log).unwrap().port, Some(40000));
+        // Se cerró sin avisar y el registro nuevo ya es más largo que el viejo.
+        std::fs::write(&log, "arranque de la partida nueva\n".repeat(10)).unwrap();
+        assert_eq!(scan.update_run(2, &log), Some(WorldState::default()));
+        let _ = std::fs::remove_file(&log);
     }
 
     #[test]
@@ -1017,13 +1085,22 @@ mod tests {
         wrong.secret = [0; 16];
         assert!(Join::start(&wrong, "Malo").await.is_err());
 
-        // Expulsar a Alex: se le cierra y no puede volver con la misma clave en esta sesión.
+        // Expulsar a Alex: se le cierra y no puede volver con la invitación que tiene.
         let alex = host.view().guests.into_iter().find(|g| g.name == "Alex").unwrap();
-        host.kick(&alex.id);
+        host.kick(&alex.id).unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(a.view().is_none());
         assert_eq!(a.closed_reason().unwrap(), "El anfitrión te expulsó del mundo.");
         assert_eq!(host.view().guests.len(), 1);
+        assert!(Join::start(&invite, "Alex").await.is_err(), "la invitación vieja ya no vale");
+        assert_eq!(host.view().guests.len(), 1);
+
+        // Con una invitación nueva sí entra.
+        let again = Invite::decode(&host.view().invite).unwrap();
+        assert_ne!(again.secret, invite.secret);
+        let c = Join::start(&again, "Alex").await.unwrap();
+        assert_eq!(roundtrip(&c.view().unwrap().address, b"vuelvo").await, b"VUELVO");
+        c.stop().await;
 
         // Steve sigue jugando.
         assert_eq!(roundtrip(&b.view().unwrap().address, b"sigo").await, b"SIGO");
@@ -1066,7 +1143,7 @@ mod tests {
                 if let Ok(conn) = inc.await {
                     let g = Arc::default();
                     let b = Arc::default();
-                    tokio::spawn(serve_guest(conn, g, b, secret, port));
+                    tokio::spawn(serve_guest(conn, g, b, Arc::new(Mutex::new(secret)), port));
                 }
             }
         });

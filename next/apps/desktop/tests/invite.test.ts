@@ -1,7 +1,7 @@
 // Invitaciones a mundos en el chat: formato de 0.1.2 (con cuenta) y de 0.1.1 (sin cuenta).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseWorldInvite } from "../src/lib/invite.ts";
+import { parseWorldInvite, isInside } from "../src/lib/invite.ts";
 
 const base = "kero-world:1;4e1443d5704f95f042e6;7dRZGBL0DNdklzFhosrm8A;26.3;fabric;192.168.100.139:57070";
 
@@ -26,4 +26,13 @@ test("rechaza lo que no es una invitación", () => {
   assert.equal(parseWorldInvite("hola"), null);
   assert.equal(parseWorldInvite(`${base};tecnistudio;use1-1;extra`), null);
   assert.equal(parseWorldInvite(`${base};<b>`), null);
+});
+
+test("sabe si un amigo ya está dentro de tu mundo", () => {
+  const guests = [{ name: "Pepe_01" }, { name: "?" }];
+  assert.ok(isInside(guests, "pepe_01"));
+  assert.ok(isInside(guests, "Pepe_01-"));
+  assert.ok(!isInside(guests, "Pepe"));
+  assert.ok(!isInside(guests, "??"));
+  assert.ok(!isInside([], "Pepe_01"));
 });

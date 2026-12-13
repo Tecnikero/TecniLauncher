@@ -11,10 +11,13 @@
   import Play from "./views/Play.svelte";
   import Settings from "./views/Settings.svelte";
   import Friends from "./views/Friends.svelte";
-  import { social, watchSocial, dismiss, unreadTotal } from "./lib/social.svelte";
+  import { social, pokeSocial, watchSocial, dismiss, unreadTotal } from "./lib/social.svelte";
   import { toast, toasts, closeToast } from "./lib/toast.svelte";
 
-  const current = $derived(activeAccount(accounts.view));
+  const current = $derived.by(() => {
+    void lang; // su texto se traduce al cambiar el idioma
+    return activeAccount(accounts.view);
+  });
   void loadAccounts();
 
   type Section = "play" | "client" | "addons" | "modpacks" | "friends" | "settings";
@@ -42,6 +45,13 @@
   /** Perfil a abrir en Complementos (botón «Mods» de Jugar). */
   let addonsProfile = $state<string | null>(null);
   const inSettings = $derived(section === "settings");
+  /** Veces que se pulsó Amigos: cada una actualiza la lista, aunque ya estuviera abierta. */
+  let friendsOpened = $state(0);
+  function openFriends() {
+    section = "friends";
+    friendsOpened++;
+    pokeSocial();
+  }
 
   // Amigos: «en línea» mientras el launcher está abierto con cuenta Microsoft o TecniStudio.
   // Una sola llamada periódica: avisa de que sigues en línea y trae los no leídos.
@@ -153,7 +163,7 @@
         class="item friends"
         aria-current={section === "friends" ? "page" : undefined}
         title={t("Amigos")}
-        onclick={() => (section = "friends")}
+        onclick={openFriends}
       >
         <span class="ico"><Icon name="friends" /></span><span class="lbl">{t("Amigos")}</span>{#if unreadTotal() > 0}<span class="badge">{unreadTotal()}</span>{/if}
       </button>
@@ -210,7 +220,7 @@
       />
     </div>
     <div class="view" hidden={section !== "friends"}>
-      <Friends visible={section === "friends"} />
+      <Friends visible={section === "friends"} opened={friendsOpened} />
     </div>
     <div class="view" hidden={section !== "settings"}>
       <Settings

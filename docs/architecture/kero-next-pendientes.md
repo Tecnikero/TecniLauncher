@@ -2,7 +2,7 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
-## Revisión general (2026-12-13, sin publicar)
+## Revisión general (2026-12-13, en la 0.1.5)
 
 Meta: launcher listo antes de la segunda semana de enero de 2027.
 
@@ -29,16 +29,25 @@ Arreglado, con pruebas automáticas salvo donde se dice:
 - Abiertos de verdad los 8 clientes de KeroClient y Forge 1.7.10, 1.12.2, 1.16.5 y 1.20.1 (solo hasta
   el arranque: sin entrar a un mundo ni a un servidor).
 - Un fallo interno ya no deja el botón en «Preparando» para siempre.
+- Amigos: pulsar la sección actualiza lista, mundo, avisos y chat (como mucho cada 8 s: el servidor
+  admite 10 cargas por minuto). «Invitado» pasa a «Volver a invitar» a los 10 s, también dentro del
+  chat. Quien ya está dentro sale como «En tu mundo», y quien no puede entrar por su cuenta, sin
+  botón. Visto con datos falsos en un navegador; falta con un amigo de verdad.
+- Expulsar de un mundo no servía: se podía volver a entrar con la misma invitación. Ahora cambia el
+  secreto y las invitaciones ya enviadas caducan. Quien está dentro sigue, pero si sale necesita otra.
+- Mundo LAN: se detecta en 1.12 y anteriores con el juego en cualquier idioma («Started on»), con
+  clientes de KeroClient, y una partida nueva ya no hereda el mundo de la anterior.
 - La X avisa antes de cerrar si Minecraft está abierto o hay una descarga en marcha
   (`src-tauri/src/close.rs`).
 
 Falta para enero:
 
-- Botón 🌍 de invitar con un cliente de KeroClient: no encuentra su mundo.
+- Invitar desde un cliente de KeroClient: ya se detecta el mundo, falta probarlo en el juego. El
+  invitado todavía no puede elegir su KeroClient al unirse, solo un perfil de la misma versión.
 - Mundos con un amigo en otra red. Actualización real con `next.json` y firma. Linux y macOS.
 - Mejoras de Modpacks (pendiente de lo que diga el usuario).
 
-## Opciones predeterminadas de Minecraft (2026-12-13, sin publicar)
+## Opciones predeterminadas de Minecraft (2026-12-13, en la 0.1.5)
 
 Hecho: pestaña **«Minecraft»** en Ajustes. Vídeo, sonido, idioma, ratón y teclas con los que empieza
 cada perfil nuevo de la 1.21 en adelante: creado a mano, con código o de un modpack sin opciones
@@ -56,7 +65,7 @@ propias. «Traer de un perfil» las copia de uno ya configurado (solo lee).
 - Después: botón **«Aplicar mis opciones»** para perfiles que ya existen o modpacks, con copia previa.
 - Teclas traídas de un perfil anterior a la 1.13: se ignoran (usaba números).
 
-## Arreglos después de la 0.1.4 (2026-12-13, sin publicar)
+## Arreglos después de la 0.1.4 (2026-12-13, en la 0.1.5)
 
 - **Launcher oculto**: icono junto al reloj mientras está oculto, e instancia única (abrir Next otra
   vez muestra la ventana). Probado por el usuario en Windows, icono incluido. Falta Linux y macOS.

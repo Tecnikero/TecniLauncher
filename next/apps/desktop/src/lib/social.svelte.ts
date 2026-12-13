@@ -4,7 +4,7 @@
 // `extraUnread` para que el globo de Amigos siga contándolos hasta abrir el chat.
 import { invoke } from "@tauri-apps/api/core";
 import { chatList, friendsHeartbeat, friendsOverview, parseWorldInvite } from "./api";
-import { nextBeat } from "./pace";
+import { nextBeat, REFRESH_MIN } from "./pace";
 import { t } from "./i18n";
 
 export interface SocialNotice {
@@ -104,6 +104,10 @@ async function notice(now: Record<string, number>) {
   }
 }
 
+let beatNow: (() => void) | null = null;
+/** Al pulsar Amigos: mira ya si hay mensajes o invitaciones, sin esperar al próximo latido. */
+export const pokeSocial = () => beatNow?.();
+
 /** Empieza a vigilar con la cuenta activa; devuelve cómo pararlo. */
 export function watchSocial(): () => void {
   names = {};
@@ -113,13 +117,25 @@ export function watchSocial(): () => void {
   social.extraUnread = {};
   let timer: ReturnType<typeof setTimeout> | null = null;
   let alive = true;
+  let running = false;
+  let last = 0;
   const loop = async () => {
+    if (running || !alive) return;
+    running = true;
+    if (timer) clearTimeout(timer);
+    last = Date.now();
     const friendsOnline = await check(() => alive).catch(() => 0);
+    running = false;
     if (alive) timer = setTimeout(() => void loop(), nextBeat(friendsOnline));
   };
   void loop();
+  const poke = () => {
+    if (Date.now() - last >= REFRESH_MIN) void loop();
+  };
+  beatNow = poke;
   return () => {
     alive = false;
+    if (beatNow === poke) beatNow = null;
     if (timer) clearTimeout(timer);
   };
 }

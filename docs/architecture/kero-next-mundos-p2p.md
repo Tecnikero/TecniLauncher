@@ -78,7 +78,7 @@ Código: `next/apps/desktop/src-tauri/src/p2p.rs`, `src/components/WorldShare.sv
 | Autenticar ambos extremos | TLS de iroh con clave cruda: el invitado comprueba que la clave remota es la de la invitación; el anfitrión conoce la clave de cada invitado. |
 | Solo amigos elegidos | La invitación solo se manda por chat a los amigos que el anfitrión marca (el chat solo existe entre amigos). Sin el secreto no se entra. El secreto cambia en cada sesión. |
 | Cifrado | QUIC/TLS 1.3 de extremo a extremo. Si pasa por el relay de n0, el relay solo ve paquetes cifrados (y las IP de los dos). |
-| Expulsar | «Expulsar» cierra la conexión y bloquea esa clave hasta que se deje de compartir. |
+| Expulsar | «Expulsar» cierra la conexión y cambia el secreto: las invitaciones ya enviadas dejan de valer. Los demás siguen dentro. |
 | No exponer otros puertos | El anfitrión solo conecta a `127.0.0.1:<puerto LAN detectado>`. El invitado no elige destino. El proxy del invitado solo escucha en `127.0.0.1`. |
 | Autenticación de Minecraft | Intacta: el túnel no toca el protocolo. El servidor LAN valida al jugador con Mojang como siempre. |
 | Cuentas separadas | El túnel no usa tokens. Microsoft y TecniStudio siguen independientes. |

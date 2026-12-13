@@ -4,7 +4,7 @@
   // solicitudes, lista con en línea / última vez, bloqueo y privacidad. Se refresca cada 60 s
   // mientras la sección está abierta.
   import { onDestroy, untrack } from "svelte";
-  import { CHAT_MIN, nextChat } from "../lib/pace";
+  import { CHAT_MIN, nextChat, REFRESH_MIN } from "../lib/pace";
   import { t } from "../lib/i18n";
   import {
     friendsBlock,
@@ -25,11 +25,18 @@
   import type { ChatMessage, ReportReason, SocialFriend, SocialOverview, SocialUser } from "../lib/types";
   import Icon from "../components/Icon.svelte";
   import WorldShare from "../components/WorldShare.svelte";
-  import { parseWorldInvite } from "../lib/api";
+  import { canJoinWorld, isInside, parseWorldInvite } from "../lib/invite";
   import { social, markSeen, unreadOf } from "../lib/social.svelte";
   import { worlds, inviteToWorld } from "../lib/worlds.svelte";
 
-  let { visible }: { visible: boolean } = $props();
+  let {
+    visible,
+    opened,
+  }: {
+    visible: boolean;
+    /** Sube cada vez que se pulsa Amigos en la barra. */
+    opened: number;
+  } = $props();
 
   let data = $state<SocialOverview | null>(null);
   let error = $state<string | null>(null);
@@ -169,18 +176,45 @@
   // Avatar sin imágenes externas: inicial con un color fijo por nombre.
   const hue = (name: string) => [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
-  async function load() {
-    if (!online) return;
+  let lastLoad = 0;
+  let loadTurn = 0;
+  /** Sin `force`, no repite si se acaba de cargar (el servidor admite 10 por minuto). */
+  async function load(force = false) {
+    if (!online || (!force && data && Date.now() - lastLoad < REFRESH_MIN)) return;
+    const turn = ++loadTurn;
+    lastLoad = Date.now();
     loading = !data;
     try {
-      data = await friendsOverview();
+      const got = await friendsOverview();
+      // Llegó tarde: hay otra carga más nueva o se cambió de cuenta.
+      if (turn !== loadTurn) return;
+      data = got;
       error = null;
       if (chatWith && !data.friends.some((f) => f.id === chatWith?.id)) closeChat();
     } catch (e) {
-      error = toPlayError(e).message;
+      if (turn === loadTurn) error = toPlayError(e).message;
     } finally {
-      loading = false;
+      if (turn === loadTurn) loading = false;
     }
+  }
+
+  // Pulsar Amigos con un chat abierto también lo pone al día.
+  $effect(() => {
+    void opened;
+    untrack(() => {
+      if (!visible || !chatWith) return;
+      void pull();
+      schedulePull(true);
+    });
+  });
+
+  /** Cuenta con la que se comparte (o se compartiría) el mundo. */
+  const hostAccount = $derived(
+    (worlds.host && parseWorldInvite(worlds.host.invite)?.account) || (accounts.view?.active ?? ""),
+  );
+  async function invite(f: SocialFriend) {
+    await inviteToWorld(f);
+    if (chatWith?.id === f.id) await pull();
   }
 
   let lastAccount = "";
@@ -188,9 +222,13 @@
     const acc = (accounts.view?.active ?? "") + (accounts.view?.microsoft?.name ?? "") + (accounts.view?.tecnistudio?.name ?? "");
     if (acc !== lastAccount) {
       lastAccount = acc;
+      loadTurn++;
+      loading = false;
+      error = null;
       data = null;
       found = null;
     }
+    void opened;
     if (visible && online) {
       // Sin `untrack`, `load()` lee y cambia `data` y el efecto se relanzaría sin parar.
       untrack(() => void load());
@@ -212,7 +250,7 @@
     try {
       await f();
       if (ok) toast.ok(ok);
-      await load();
+      await load(true);
     } catch (e) {
       toast.error(toPlayError(e).message);
     } finally {
@@ -259,6 +297,26 @@
   const sent = (id: string) => data?.outgoing.some((f) => f.id === id) ?? false;
 </script>
 
+{#snippet inviteButton(f: SocialFriend)}
+  {#if worlds.lan}
+    {#if isInside(worlds.host?.guests ?? [], f.name)}
+      <span class="badge success">🌍 {t("En tu mundo")}</span>
+    {:else if !canJoinWorld(hostAccount, f.kind)}
+      <span class="d" title={t("Solo pueden entrar amigos con cuenta Microsoft.")}>{t("Necesita cuenta Microsoft")}</span>
+    {:else}
+      <button
+        class="invite-btn"
+        class:done={worlds.invited[f.id] === "sent"}
+        disabled={worlds.invited[f.id] === "sent" || worlds.inviting !== null}
+        title={worlds.lan.port ? t("Invitar a tu mundo") : t("Primero abre tu mundo en LAN")}
+        onclick={() => void invite(f)}
+      >
+        {#if worlds.inviting === f.id}{t("Invitando…")}{:else if worlds.invited[f.id] === "sent"}✓ {t("Invitado")}{:else if worlds.invited[f.id]}🌍 {t("Volver a invitar")}{:else}🌍 {t("Invitar al mundo")}{/if}
+      </button>
+    {/if}
+  {/if}
+{/snippet}
+
 <div class="page">
   <header class="page-header">
     <div class="page-icon friends"><Icon name="friends" size={20} /></div>
@@ -274,8 +332,9 @@
     <p class="d">{t("Cargando…")}</p>
   {:else if error && !data}
     <p class="d">{error}</p>
-    <button onclick={() => void load()}>{t("Reintentar")}</button>
+    <button onclick={() => void load(true)}>{t("Reintentar")}</button>
   {:else if data}
+    {#if error}<p class="note" role="status">{t("No se pudo actualizar:")} {error}</p>{/if}
     <div class="card me">
       <span class="av big" style="--h: {hue(data.me.name)}">{data.me.name[0]}</span>
       <div class="who">
@@ -323,7 +382,7 @@
     {/if}
     {#if note}<p class="note" role="status">{note}</p>{/if}
 
-    <WorldShare {visible} bind:joinRequest />
+    <WorldShare {visible} {opened} bind:joinRequest />
 
     <div class="utabs" role="tablist">
       <button role="tab" aria-selected={tab === "friends"} onclick={() => (tab = "friends")}>
@@ -341,6 +400,7 @@
         <div class="chead">
           <button class="ghost" onclick={closeChat}>← {t("Volver")}</button>
                     <span class="av" style="--h: {hue(chatWith.name)}">{chatWith.name[0]}</span><span class="name">{chatWith.name}</span><span class="badge neutral">{kindLabel(chatWith.kind)}</span>
+          {@render inviteButton(chatWith)}
           <span class="sp"></span>
           {#if reporting}
             <select aria-label={t("Motivo")} onchange={(e) => void report(e.currentTarget.value as ReportReason)}>
@@ -389,17 +449,7 @@
           <div class="row">
                         <span class="av" style="--h: {hue(f.name)}">{f.name[0]}</span><span class="name">{f.name}</span><span class="badge neutral">{kindLabel(f.kind)}</span>
             {#if f.online}<span class="badge success">{t("En línea")}</span>{:else}<span class="d">{lastSeen(f.lastSeen)}</span>{/if}
-            {#if worlds.lan}
-              <button
-                class="invite-btn"
-                class:done={worlds.invited[f.id]}
-                disabled={worlds.invited[f.id] || worlds.inviting !== null}
-                title={worlds.lan.port ? t("Invitar a tu mundo") : t("Primero abre tu mundo en LAN")}
-                onclick={() => (worlds.lan?.port ? void inviteToWorld(f) : toast.info(t("Primero abre tu mundo en LAN: Esc → «Abrir en LAN».")))}
-              >
-                {#if worlds.invited[f.id]}✓ {t("Invitado")}{:else if worlds.inviting === f.id}{t("Invitando…")}{:else}🌍 {t("Invitar al mundo")}{/if}
-              </button>
-            {/if}
+            {@render inviteButton(f)}
             <span class="sp"></span>
             {#if confirm === "rm" + f.id}
               <button class="danger" disabled={busy !== null} onclick={() => void act("rm" + f.id, () => friendsRemove(f.id))}>{t("Sí, eliminar")}</button>

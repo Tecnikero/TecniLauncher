@@ -14,6 +14,12 @@ export function parseWorldInvite(text: string): { version: string; loader: strin
   return { version, loader, account };
 }
 
+/** ¿Está ya dentro ese amigo? El invitado se presenta con su nombre, recortado como en Rust. */
+export function isInside(guests: { name: string }[], friend: string): boolean {
+  const name = friend.replace(/[^A-Za-z0-9_]/g, "").slice(0, 16).toLowerCase();
+  return name !== "" && guests.some((g) => g.name.toLowerCase() === name);
+}
+
 /**
  * ¿Puede entrar `guest` al mundo de `host`? Con anfitrión TecniStudio entran TecniStudio y
  * Microsoft; con Microsoft, solo Microsoft. Sin datos del anfitrión no se avisa.

@@ -5,18 +5,21 @@
   // Ver docs/architecture/kero-next-mundos-p2p.md.
   import { onDestroy } from "svelte";
   import { t, tCore } from "../lib/i18n";
-  import { reloadLibrary, worldHostKick, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
+  import { reloadLibrary, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
   import { canJoinWorld, parseWorldInvite } from "../lib/invite";
   import { toPlayError } from "../lib/play";
   import type { LibraryProfile, WorldJoin } from "../lib/types";
-  import { worlds, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
+  import { worlds, kickGuest, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
   import Icon from "./Icon.svelte";
 
   let {
     visible,
+    opened,
     joinRequest = $bindable(null),
   }: {
     visible: boolean;
+    /** Sube cada vez que se pulsa Amigos. */
+    opened: number;
     /** Invitación y nombre del amigo que la mandó. */
     joinRequest?: { invite: string; name: string } | null;
   } = $props();
@@ -54,6 +57,7 @@
   }
 
   $effect(() => {
+    void opened;
     if (visible) {
       void tick();
       timer ??= setInterval(() => void tick(), 4000);
@@ -172,7 +176,7 @@
         <div class="line">
           <span class="name">{g.name}</span>
           <span class="sp"></span>
-          <button class="danger" disabled={busy} onclick={() => run(() => worldHostKick(g.id))}>{t("Expulsar")}</button>
+          <button class="danger" disabled={busy} onclick={() => run(() => kickGuest(g.id))}>{t("Expulsar")}</button>
         </div>
       {:else}
         <p class="d">{t("Nadie ha entrado todavía.")}</p>
