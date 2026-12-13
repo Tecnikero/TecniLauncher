@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   import type { PathStatus } from "../lib/types";
 
   let { status }: { status: PathStatus } = $props();
@@ -16,4 +16,4 @@
   );
 </script>
 
-<span class="badge {tone}" title={status.label}>{text}</span>
+<span class="badge {tone}" title={tCore(status.label)}>{text}</span>

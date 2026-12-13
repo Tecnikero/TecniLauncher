@@ -12,7 +12,7 @@
   import Settings from "./views/Settings.svelte";
   import Friends from "./views/Friends.svelte";
   import { social, watchSocial, dismiss, unreadTotal } from "./lib/social.svelte";
-  import { toasts, closeToast } from "./lib/toast.svelte";
+  import { toast, toasts, closeToast } from "./lib/toast.svelte";
 
   const current = $derived(activeAccount(accounts.view));
   void loadAccounts();
@@ -93,7 +93,11 @@
     updating = true;
     updateError = null;
     try {
-      await updateInstall();
+      if (await updateInstall()) {
+        updating = false;
+        updateOpen = false;
+        toast.info(t("Se abrió la página de descarga en tu navegador. Baja ahí el instalador de tu sistema."));
+      }
     } catch (e) {
       updateError = (e as { message?: string })?.message ?? String(e);
       updating = false;

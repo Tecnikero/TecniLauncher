@@ -102,6 +102,11 @@ pub fn open_link(link: Link) -> Result<(), McError> {
         Link::Discord => "https://discord.gg/U8E2tV3WMG",
         Link::Github => "https://github.com/Tecnikero/TecniLauncher-Data",
     };
+    open_url(url)
+}
+
+/// Abre una dirección ya comprobada en el navegador del sistema.
+pub(crate) fn open_url(url: &str) -> Result<(), McError> {
     let mut cmd = if cfg!(windows) {
         let mut c = std::process::Command::new("rundll32");
         c.arg("url.dll,FileProtocolHandler");

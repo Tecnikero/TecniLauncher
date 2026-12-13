@@ -129,6 +129,8 @@ pub enum ProfileErrorCode {
     Changed,
     /// Otra operación está guardando en la carpeta.
     Locked,
+    /// El perfil se está usando (partida o descarga en marcha).
+    InUse,
     ForbiddenDestination,
     StoreCorrupt,
     StoreNewerSchema,
@@ -191,8 +193,6 @@ fn recovery_for(code: ProfileErrorCode) -> Vec<String> {
         ProfileErrorCode::Locked => s(&[
             "No se ha guardado nada.",
             "Cierra otras ventanas de KeroLauncher Next.",
-            "Si no hay ninguna, comprueba si kero-store.lock está abandonado antes de borrarlo \
-             (next/docs/storage-and-import.md, «¿Bloqueo activo o abandonado?»).",
         ]),
         ProfileErrorCode::WriteFailed => s(&[
             "perfiles.json y config.json no han cambiado; tus perfiles siguen como estaban.",
@@ -658,7 +658,19 @@ pub fn delete_profile(
             (Ok(g), Ok(i)) => g.starts_with(&i) && g != i,
             _ => false,
         };
-        if inside && !current.game_dir.external {
+        // Dos perfiles pueden compartir carpeta (el WPF lo permite): no se borra la del otro.
+        let shared = || {
+            let mine = game_dir.canonicalize().ok();
+            base.state.profiles.iter().any(|p| {
+                p.id != id
+                    && Path::new(&p.game_dir.path)
+                        .canonicalize()
+                        .ok()
+                        .zip(mine.as_ref())
+                        .map_or(false, |(other, mine)| other.starts_with(mine))
+            })
+        };
+        if inside && !current.game_dir.external && !shared() {
             folder = Some(game_dir);
         }
         let mut state = base.state.clone();

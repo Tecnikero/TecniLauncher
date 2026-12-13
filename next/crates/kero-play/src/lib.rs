@@ -40,6 +40,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod cache;
+pub mod game_options;
 
 use kero_legacy::store::{commit_wpf, load_wpf, DATA_DIR, GLOBAL_DIR, INSTANCES_DIR};
 use kero_minecraft::catalog::CatalogLoader;
@@ -170,7 +171,17 @@ pub enum PlayStatus {
 
 impl PlayStatus {
     pub fn is_busy(&self) -> bool {
-        matches!(self, Self::Preparing { .. } | Self::Running { .. })
+        self.busy_profile().is_some()
+    }
+
+    /// Perfil que se está preparando o jugando.
+    pub fn busy_profile(&self) -> Option<&str> {
+        match self {
+            Self::Preparing { profile_id, .. } | Self::Running { profile_id, .. } => {
+                Some(profile_id)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -452,7 +463,17 @@ struct Played {
 impl Job {
     fn run(self, status: &Mutex<PlayStatus>) {
         let id = self.profile.id.clone();
-        let end = match self.prepare_and_launch(status) {
+        // Un fallo interno no puede dejar el estado en «Preparando» para siempre.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.prepare_and_launch(status)
+        }))
+        .unwrap_or_else(|_| {
+            Err(McError::new(
+                McErrorCode::Io,
+                "La partida terminó por un error interno de Next.",
+            ))
+        });
+        let end = match result {
             Ok(p) => PlayStatus::Exited {
                 profile_id: id,
                 exit: p.exit,
@@ -525,6 +546,12 @@ impl Job {
             Some(Err(e)) if e.code == McErrorCode::Cancelled => return Err(e),
             Some(Err(e)) => (Vec::new(), Some(e.message)),
         };
+        kero_minecraft::prepare_named_assets(
+            &self.layout,
+            &installed.version,
+            &self.game_dir,
+            &self.cancel,
+        )?;
         // Última oportunidad de cancelar: después el juego ya se abre.
         self.cancel.check()?;
         let spec = build_launch(

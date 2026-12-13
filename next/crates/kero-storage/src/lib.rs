@@ -22,7 +22,7 @@ pub use format::{
     StoredLoader, StoredProfile, StoredSettings, OLDEST_READABLE_SCHEMA, ORIGIN_LEGACY_WPF,
     SCHEMA_VERSION,
 };
-pub use lock::StoreLock;
+pub use lock::{FileLock, StoreLock};
 pub use store::{commit, load, CommitOptions, CommitReport, FailPoint, LoadedStore};
 
 /// Archivo con todo el estado.

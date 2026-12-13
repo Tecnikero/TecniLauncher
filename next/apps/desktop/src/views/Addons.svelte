@@ -1,6 +1,6 @@
 <script lang="ts">
   import { toast } from "../lib/toast.svelte";
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   // Complementos (fase A: Modrinth). Elige perfil y tipo (mods, texturas, shaders); la pestaña
   // Buscar instala con dependencias en la carpeta del perfil y Instalados activa, desactiva o borra.
   import {
@@ -69,7 +69,7 @@
     try {
       const r = await addonsApplyUpdates(profileId, kind, updates);
       updates = null;
-      if (r.failed.length) toast.error(t("{n} actualizados; fallaron: {list}", { n: r.updated, list: r.failed.join(", ") }));
+      if (r.failed.length) toast.error(t("{n} actualizados; fallaron: {list}", { n: r.updated, list: r.failed.map(tCore).join(", ") }));
       else toast.ok(t("{n} actualizados.", { n: r.updated }));
       await loadInstalled(true);
     } catch (e) {
@@ -149,9 +149,13 @@
     if (tab === "tecni") await loadTecni();
   }
 
+  /** Cada búsqueda invalida la anterior: una respuesta lenta de otro perfil o tipo no la pisa. */
+  let turn = 0;
+
   async function loadTecni() {
     if (!profileId) return;
     const id = profileId;
+    const mine = ++turn;
     loading = true;
     error = null;
     try {
@@ -162,17 +166,20 @@
             .catch(() => []),
         ),
       );
+      if (mine !== turn) return;
       hits = mergeHits([], [], found.flat());
       if (!hits.length) note = t("Los mods de TecniStudio no están para la versión o el loader de este perfil.");
     } finally {
-      loading = false;
+      if (mine === turn) loading = false;
     }
   }
 
   async function search(append: boolean) {
     if (!profileId) return;
+    const mine = ++turn;
     if (kind === "mod" && isVanilla) {
       hits = [];
+      loading = false;
       error = t("Este perfil es Vanilla: los mods necesitan Fabric, Quilt, Forge o NeoForge.");
       return;
     }
@@ -189,6 +196,7 @@
         moreMr ? addonsSearch(id, "modrinth", kind, query, category || null, offMr) : Promise.resolve([]),
         moreCf ? addonsSearch(id, "curseforge", kind, query, null, offCf).catch(() => []) : Promise.resolve([]),
       ]);
+      if (mine !== turn) return;
       offMr += mr.length;
       offCf += cf.length;
       moreMr = moreMr && mr.length === 30;
@@ -196,16 +204,18 @@
       hits = mergeHits(append ? hits : [], mr, cf);
       more = moreMr || moreCf;
     } catch (e) {
-      error = toPlayError(e).message;
+      if (mine === turn) error = toPlayError(e).message;
     } finally {
-      loading = false;
+      if (mine === turn) loading = false;
     }
   }
 
   async function loadInstalled(identify: boolean) {
     if (!profileId) return;
+    const [id, k] = [profileId, kind];
     try {
-      installed = await addonsInstalled(profileId, kind, identify);
+      const list = await addonsInstalled(id, k, identify);
+      if (id === profileId && k === kind) installed = list;
     } catch (e) {
       error = toPlayError(e).message;
     }
@@ -265,7 +275,7 @@
       const r = await addonsInstall(profileId, from.source, kind, from.projectId, chosen?.versionId ?? null);
       if (r.installed.length === 0) toast.info(t("{v1} ya estaba instalado.", { v1: h.title }));
       else toast.ok(t("Instalado: {v1}.", { v1: r.installed.join(", ") }));
-      if (r.missing.length) toast.error(t("Sin versión compatible: {v1}.", { v1: r.missing.join(", ") }));
+      if (r.missing.length) toast.error(t("Sin versión compatible: {v1}.", { v1: r.missing.map(tCore).join(", ") }));
       await loadInstalled(true);
     } catch (e) {
       toast.error(`${h.title}: ${toPlayError(e).message}`);

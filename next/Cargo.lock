@@ -391,6 +391,7 @@ version = "0.1.0"
 dependencies = [
  "kero-core",
  "kero-minecraft",
+ "kero-storage",
  "serde",
  "serde_json",
  "sha1",

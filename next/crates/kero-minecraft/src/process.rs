@@ -24,6 +24,8 @@ pub const OUTPUT_LOG: &str = "kero-launch-output.log";
 pub const WINDOW_OPENED_MARK: &str = "Backend library:";
 /// Lo mismo en versiones antiguas (LWJGL 2, ≤ 1.12): se escribe al crear la ventana.
 pub const LEGACY_WINDOW_OPENED_MARK: &str = "LWJGL Version:";
+/// Alfa y beta no escriben la de LWJGL; esta es del adaptador de Mojang, con la ventana ya creada.
+pub const OLDEST_WINDOW_OPENED_MARK: &str = "Setting gameDir to:";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -150,7 +152,10 @@ fn reader<R: Read + Send + 'static>(
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buf).trim_end().to_owned();
-            if line.contains(WINDOW_OPENED_MARK) || line.contains(LEGACY_WINDOW_OPENED_MARK) {
+            if [WINDOW_OPENED_MARK, LEGACY_WINDOW_OPENED_MARK, OLDEST_WINDOW_OPENED_MARK]
+                .iter()
+                .any(|m| line.contains(m))
+            {
                 window_opened
                     .lock()
                     .unwrap()

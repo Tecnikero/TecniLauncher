@@ -2,11 +2,79 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## Revisión general (2026-12-13, sin publicar)
+
+Meta: launcher listo antes de la segunda semana de enero de 2027.
+
+Arreglado, con pruebas automáticas salvo donde se dice:
+
+- **Cerrar Next mientras bajaba Minecraft o guardaba dejaba el bloqueo puesto y ya no se podía jugar**
+  (o guardar perfiles) hasta borrar un archivo a mano. Ahora el bloqueo es del sistema y se suelta
+  solo; también desbloquea a quien ya se quedó así con la 0.1.4. Probado de verdad: proceso muerto
+  a media descarga y partida después. La parte de Linux y macOS (`flock`) solo la compila el CI.
+- Borrar o renombrar un perfil con su Minecraft abierto o descargando: se rechaza.
+- Borrar un perfil no borra la carpeta si otro perfil la usa, y avisa si no se pudo borrar.
+- Un corte de red pasajero ya no tumba la instalación: 3 intentos por archivo.
+- «Actualizar» Next no cierra el launcher a media partida o descarga. En Linux y macOS abría el
+  `.exe` de Windows: ahora abre la página de la versión (sin probar en esos sistemas).
+- Renovar el token no deshace un cambio de cuenta ni un cierre de sesión hechos mientras tanto.
+- Actualizar mods: nunca deja el viejo y el nuevo a la vez, ni baja de una beta a una estable vieja.
+- Snapshots y betas antiguas: Ajustes dejaba elegirlas, pero no se instalaban. Probado con Minecraft
+  real: 26.4.1-rc-1, b1.7.3 y 1.21.11 con Fabric, en perfiles nuevos.
+- **KeroPvP 1.8.9 no abría** («Forge 11.15.1.2318 no existe»): muchas versiones de Forge de 1.7 a 1.12
+  se publican con un sufijo (`11.15.1.2318-1.8.9`) que la lista de KeroClient y los modpacks no ponen.
+  Next lo busca en la lista oficial de Forge. Probado con el paquete real: 9 mods y menú principal.
+- Mojang repite bibliotecas en algunas versiones (16 en 1.15.2) y dos descargas del mismo archivo
+  chocaban: la primera instalación podía fallar al azar. Ahora cada archivo se baja una vez.
+- Abiertos de verdad los 8 clientes de KeroClient y Forge 1.7.10, 1.12.2, 1.16.5 y 1.20.1 (solo hasta
+  el arranque: sin entrar a un mundo ni a un servidor).
+- Un fallo interno ya no deja el botón en «Preparando» para siempre.
+- La X avisa antes de cerrar si Minecraft está abierto o hay una descarga en marcha
+  (`src-tauri/src/close.rs`).
+
+Falta para enero:
+
+- Botón 🌍 de invitar con un cliente de KeroClient: no encuentra su mundo.
+- Mundos con un amigo en otra red. Actualización real con `next.json` y firma. Linux y macOS.
+- Mejoras de Modpacks (pendiente de lo que diga el usuario).
+
+## Opciones predeterminadas de Minecraft (2026-12-13, sin publicar)
+
+Hecho: pestaña **«Minecraft»** en Ajustes. Vídeo, sonido, idioma, ratón y teclas con los que empieza
+cada perfil nuevo de la 1.21 en adelante: creado a mano, con código o de un modpack sin opciones
+propias. «Traer de un perfil» las copia de uno ya configurado (solo lee).
+
+- Se guardan en las preferencias de Next (`gameOptions`), solo las que se cambian. Al crear el perfil
+  se escribe un `options.txt` corto en formato 1.21 (`version:3953`) y Minecraft lo completa y lo
+  convierte. Nunca se pisa uno que ya existe. Código: `kero-play/src/game_options.rs`.
+- Probado con Minecraft real en Windows: 1.21.11 y 26.4 respetan las 21 opciones de la prueba. La 1.21
+  abre sin errores, pero no reescribe el archivo, así que falta verlo dentro del juego.
+- Sin probar: la pestaña en la app de verdad (solo con datos falsos en un navegador), y Linux y macOS.
+- En Linux y macOS las teclas se muestran con las letras del teclado americano (se guardan bien).
+- No entra: pantalla completa (ya está en Launcher), paquetes de recursos, último servidor, gráficos,
+  KeroClient y opciones de mods (Sodium, shaders).
+- Después: botón **«Aplicar mis opciones»** para perfiles que ya existen o modpacks, con copia previa.
+- Teclas traídas de un perfil anterior a la 1.13: se ignoran (usaba números).
+
+## Arreglos después de la 0.1.4 (2026-12-13, sin publicar)
+
+- **Launcher oculto**: icono junto al reloj mientras está oculto, e instancia única (abrir Next otra
+  vez muestra la ventana). Probado por el usuario en Windows, icono incluido. Falta Linux y macOS.
+  En Linux sin libappindicator no hay icono.
+- **Modpacks**: los archivos bloqueados de CurseForge se buscan en Modrinth por sha1, y se baja de
+  GitHub y GitLab (redirecciones solo hacia servidores permitidos). **La descarga de modpacks sigue
+  pendiente**: al usuario aún no le convence. Ver «Modpacks».
+- **Código de perfil**: progreso por archivo y cancelar. Al cancelar se borra el perfil recién
+  creado. Probado por el usuario, también cancelar.
+- **Minecraft ≤ 1.7.2**: recursos por nombre. Probado por el usuario en Windows.
+- **Errores de Rust** en inglés y portugués (`src/lib/lang/core.ts`, `tCore`). Una prueba falla si se
+  añade un mensaje sin traducir. Los textos del propio sistema («Acceso denegado») salen en el idioma
+  del sistema. Falta verlo en la app y que un nativo revise las traducciones.
+- La prueba `last_played_and_time_follow_only_confirmed_starts` (kero-play) falló 1 vez de 6 con el
+  equipo cargado: mide segundos reales.
+
 ## 0.1.4 (2026-12-12)
 
-- **Con el launcher oculto no hay forma de traerlo de vuelta** hasta cerrar Minecraft: no hay icono
-  en la bandeja, y abrir Next otra vez abre una segunda copia. Así no se puede invitar a un amigo ni
-  usar «Cerrar» durante la partida.
 - Si falla el pase de juego, Next no avisa: se nota al no poder entrar a un mundo TecniStudio.
 - Falta probar: Microsoft en Linux y Mac, y entrar a un mundo más de 1 hora después de abrir el juego.
 
@@ -21,7 +89,6 @@ Hecho: versiones antiguas (natives en jar y `minecraftArguments`) y Forge antigu
 `install_profile.json` del instalador, sin ejecutarlo). Probado de verdad: Forge 1.8.9
 (11.15.1.2318) se instala y abre la ventana.
 
-- Versiones muy viejas (≤ 1.7.2) usan recursos «legacy/virtual»: no se preparan aún.
 - Forge entre 1.13 y 1.20 no está probado de verdad (usa el instalador moderno).
 - KeroPvP 1.8.9 desde la app: sin probar (usa el mismo camino).
 - Forge y NeoForge bajan su instalador de sus propios servidores. No está probado fuera de
@@ -67,11 +134,12 @@ preferida; «⋯» deja elegir sitio y versión. Probado por el usuario con la A
 Hecho: buscar en Modrinth y CurseForge, elegir versión, instalar en segundo plano (con hash de
 cada archivo, cosa que el WPF no hace) y crear el perfil. Si falla o se cancela, no queda nada.
 
-- **Sin probar con modpacks reales** (solo paquetes falsos en pruebas).
-- Archivos de `.mrpack` alojados fuera de `cdn.modrinth.com` (GitHub, GitLab): Next no sigue
-  redirecciones, así que salen en la lista «bájalo a mano».
-- CurseForge con descarga bloqueada: solo se listan con su página. El WPF los busca en Modrinth
-  por hash y abre una ventana de descargas manuales.
+- **Pendiente: mejorar la descarga de modpacks.** El usuario la probó el 2026-12-13 y no le convence
+  todavía. Falta que diga qué cambiar.
+- Instalados de verdad (sin abrir el juego): Fabulously Optimized (Modrinth, 38 mods) y dos de
+  CurseForge: 396246 (38 mods) y 542763 (135 mods, 1 a mano). Falta jugar con ellos.
+- Lo que tampoco está en Modrinth se lista con su página para bajarlo a mano. No hay ventana de
+  descargas manuales como en el WPF.
 - No se muestra la descripción completa del modpack (Markdown/HTML) ni su galería.
 - Actualizar un modpack ya instalado a otra versión.
 - Modpacks con Forge antiguo o versiones viejas: mismos límites que Jugar.
@@ -83,8 +151,8 @@ aunque sea beta». Se guardan en `Data/config.json` con las claves del WPF. Tamb
 minimizar el launcher al jugar (en las preferencias de Next) y limpiar caché.
 
 - **Idioma**: hecho es/en/pt en la interfaz (`src/lib/i18n.ts`, diccionarios en `src/lib/lang/`,
-  clave `IdiomaActual`). Sin probar en la app real. Faltan: los mensajes de error que llegan de
-  Rust siguen en español, y algunas frases partidas (texto + ruta en negrita) se traducen por trozos.
+  clave `IdiomaActual`). Sin probar en la app real. Falta: algunas frases
+  partidas (texto + ruta en negrita) se traducen por trozos.
 - Hechos sin probar en la app real: Discord RPC (`kero-discord`), consola de depuración,
   estadísticas voluntarias (`kero-analytics`, con su propia identidad, distinta de la del WPF) y
   Personalización (visor 3D de TecniStudio).
@@ -132,9 +200,8 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 
 - Jugar ya tiene, como Perfiles del WPF: Borrar (doble clic; borra la carpeta solo si está en
   `Instances`), Mods (abre Complementos con ese perfil), Compartir (código de 6 dígitos en el
-  Supabase de TecniStudio, mismo formato que el WPF) y «Usar código». **Sin probar en la app ni
-  con el servidor real.** Necesitan compilar con `KERO_SUPABASE_ANON_KEY`. Importar no muestra
-  progreso por archivo (solo «bajando…») y no se puede cancelar.
+  Supabase de TecniStudio, mismo formato que el WPF) y «Usar código» (probado por
+  el usuario el 2026-12-13). Necesitan compilar con `KERO_SUPABASE_ANON_KEY`.
 
 ## Documentación
 
@@ -142,8 +209,6 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 
 ## Limpieza que debe hacer el usuario
 
-- Carpetas de prueba: `Z:\kero-real-test` (grande, con loaders), `Z:\kero-legacy-test` (Forge
-  1.8.9).
 - La ruta de prueba guardada en
   `%APPDATA%\online.tecnistudio.kerolauncher.next\preferences.json`.
 - Entradas del llavero del sistema (servicio `online.tecnistudio.kerolauncher.next`) y

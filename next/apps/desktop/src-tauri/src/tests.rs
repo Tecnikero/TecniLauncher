@@ -601,3 +601,136 @@ fn without_a_chosen_folder_the_wpf_folder_is_opened() {
     assert!(wpf.is_dir(), "se crea como en el WPF");
     assert!(!tmp.join("config").exists(), "no se guarda como elegida");
 }
+
+/// Sin red hasta que se cancela: deja la partida en «Preparando».
+struct Waiting;
+
+impl kero_minecraft::Fetcher for Waiting {
+    fn fetch(
+        &self,
+        _: &str,
+        _: u64,
+        _: &mut dyn std::io::Write,
+        cancel: &kero_minecraft::Cancel,
+    ) -> Result<(), kero_minecraft::McError> {
+        while !cancel.is_cancelled() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        cancel.check()
+    }
+}
+
+#[test]
+fn a_profile_in_use_is_not_deleted_nor_renamed_and_next_does_not_update() {
+    let tmp = TempDir::new("in-use");
+    let (app, w) = app();
+    let dest = tmp.join("tecni");
+    fs::create_dir_all(&dest).unwrap();
+    set_library(&app, &dest);
+    let rev = |w: &WebviewWindow<MockRuntime>| invoke(w, "reload_library", json!({})).unwrap()["revision"].clone();
+    for name in ["Jugando", "Otro"] {
+        let mut p = profile(name);
+        p["game"] = json!({ "minecraftVersion": "1.21.1", "loader": "vanilla", "loaderVersion": null });
+        invoke(&w, "profile_create", json!({ "input": p, "baseRevision": rev(&w) })).unwrap();
+    }
+    invoke(&w, "account_set_offline_name", json!({ "name": "Kero_01", "baseRevision": rev(&w) })).unwrap();
+    let play = app.state::<super::Play>();
+    play.0
+        .start(
+            &dest,
+            "Jugando",
+            None,
+            kero_play::PlayConfig {
+                fetcher: std::sync::Arc::new(Waiting),
+                platform: kero_minecraft::Platform::current().unwrap(),
+                spawn: kero_minecraft::GameProcess::spawn,
+                join: None,
+            },
+        )
+        .unwrap();
+
+    let e = invoke(&w, "profile_delete", json!({ "id": "Jugando", "baseRevision": rev(&w) })).unwrap_err();
+    assert_eq!(e["code"], "in_use");
+    let e = invoke(&w, "profile_update", json!({ "id": "Jugando", "input": edit("Nuevo"), "baseRevision": rev(&w) })).unwrap_err();
+    assert_eq!(e["code"], "in_use");
+    assert!(dest.join("Instances/Jugando").is_dir());
+    // Cambiar icono o RAM sí se puede, y otro perfil se puede borrar.
+    invoke(&w, "profile_update", json!({ "id": "Jugando", "input": edit("Jugando"), "baseRevision": rev(&w) })).unwrap();
+    invoke(&w, "profile_delete", json!({ "id": "Otro", "baseRevision": rev(&w) })).unwrap();
+    // Actualizar cerraría Next a media descarga.
+    if cfg!(windows) {
+        let e = invoke(&w, "update_install", json!({})).unwrap_err();
+        assert_eq!(e["code"], "busy");
+    }
+
+    play.0.cancel();
+    while play.0.status().is_busy() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    invoke(&w, "profile_delete", json!({ "id": "Jugando", "baseRevision": rev(&w) })).unwrap();
+    assert!(!dest.join("Instances/Jugando").exists());
+}
+
+/// Renovar el token tarda lo que se le diga: avisa al empezar y espera permiso para acabar.
+struct SlowRefresh {
+    started: std::sync::mpsc::SyncSender<()>,
+    go: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    refreshes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl kero_auth::Transport for SlowRefresh {
+    fn send(&self, req: &kero_auth::Request) -> Result<kero_auth::Response, kero_auth::AuthError> {
+        let refresh = matches!(&req.body, kero_auth::Body::Json(v) if v.get("refresh_token").is_some());
+        if req.url.contains("/auth/v1/token") {
+            let (token, expires) = if refresh {
+                self.refreshes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = self.started.send(());
+                let _ = self.go.lock().unwrap().recv();
+                ("r3", 3600)
+            } else {
+                // Entra ya caducada: lo siguiente la renueva.
+                ("r2", 1)
+            };
+            let body = json!({"access_token": "a", "refresh_token": token, "expires_in": expires,
+                              "user": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}});
+            return Ok((200, body.to_string().into_bytes()));
+        }
+        FakeAuth.send(req)
+    }
+}
+
+#[test]
+fn renewing_the_token_does_not_undo_what_the_player_chose() {
+    use crate::accounts::{Accounts, Active};
+    use kero_auth::AccountKind::Tecnistudio;
+    let (tx, started) = std::sync::mpsc::sync_channel(10);
+    let (go, rx) = std::sync::mpsc::channel();
+    let refreshes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let t = SlowRefresh { started: tx, go: std::sync::Mutex::new(rx), refreshes: refreshes.clone() };
+    let a = Accounts::memory(Box::new(t), Some("clave-de-prueba"));
+    a.login_tecnistudio("a@b.c", "bien").unwrap();
+
+    // Dos a la vez: una sola renovación. Mientras, el jugador pasa a offline y así se queda.
+    std::thread::scope(|s| {
+        let one = s.spawn(|| a.session_for(Tecnistudio));
+        let two = s.spawn(|| a.session_for(Tecnistudio));
+        started.recv().unwrap();
+        a.set_active(Active::Offline).unwrap();
+        go.send(()).unwrap();
+        assert!(one.join().unwrap().is_ok() && two.join().unwrap().is_ok());
+    });
+    assert_eq!(refreshes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(a.active(), Active::Offline);
+
+    // Cerrar sesión a media renovación: no vuelve sola.
+    a.login_tecnistudio("a@b.c", "bien").unwrap();
+    std::thread::scope(|s| {
+        let one = s.spawn(|| a.session_for(Tecnistudio));
+        started.recv().unwrap();
+        a.logout(Tecnistudio);
+        go.send(()).unwrap();
+        assert!(one.join().unwrap().is_err());
+    });
+    assert!(a.view().tecnistudio.is_none());
+    assert_eq!(a.active(), Active::Offline);
+}

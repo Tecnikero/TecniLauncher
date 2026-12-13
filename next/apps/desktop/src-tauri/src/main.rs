@@ -24,6 +24,7 @@
 mod accounts;
 mod addons;
 mod clients;
+mod close;
 mod modpacks;
 mod options;
 mod personal;
@@ -31,6 +32,7 @@ mod friends;
 mod notify;
 mod p2p;
 mod sysmem;
+mod tray;
 mod share;
 mod update;
 mod stats;
@@ -245,8 +247,15 @@ async fn profile_create<R: Runtime>(
     if input.memory_mb.is_none() {
         input.memory_mb = Some(options::default_memory(&app.state::<Prefs>()));
     }
+    let game_options = options::game_options(&app.state::<Prefs>());
     tauri::async_runtime::spawn_blocking(move || {
-        create_profile(&dest, base_revision, &input, &SaveOptions::default())
+        let saved = create_profile(&dest, base_revision, &input, &SaveOptions::default())?;
+        if let Some(g) = &input.game {
+            // El perfil ya está creado y sirve sin ellas: un fallo aquí no es un error.
+            let dir = kero_legacy::store::instance_dir(&dest, &saved.profile_id);
+            let _ = kero_play::game_options::write_new(&dir, &g.minecraft_version, &game_options);
+        }
+        Ok(saved)
     })
     .await
     .map_err(|_| {
@@ -255,6 +264,31 @@ async fn profile_create<R: Runtime>(
             "el guardado terminó de forma inesperada",
         )
     })?
+}
+
+/// Error si hay una partida, una instalación o una importación en marcha.
+pub(crate) fn not_busy<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), McError> {
+    let busy = app.state::<Play>().0.status().is_busy()
+        || app.state::<modpacks::Modpacks>().0.status().is_busy()
+        || app.state::<share::ShareImport>().is_busy();
+    if busy {
+        return Err(McError::new(
+            McErrorCode::Busy,
+            "Espera a que termine la partida o la instalación en marcha.",
+        ));
+    }
+    Ok(())
+}
+
+/// Con Minecraft abierto (o descargando) no se puede borrar ni mover la carpeta del perfil.
+fn not_in_use<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) -> Result<(), ProfileError> {
+    if app.state::<Play>().0.status().busy_profile() == Some(id) {
+        return Err(ProfileError::new(
+            ProfileErrorCode::InUse,
+            "Este perfil está en uso. Cierra Minecraft o cancela la descarga y vuelve a intentarlo.",
+        ));
+    }
+    Ok(())
 }
 
 /// Edita un perfil de la carpeta abierta en Jugar. Renombrar mueve su carpeta, como el WPF.
@@ -266,6 +300,9 @@ async fn profile_update<R: Runtime>(
     base_revision: u64,
 ) -> Result<SaveResult, ProfileError> {
     let dest = library_folder(&app.state::<Library>())?;
+    if input.name.trim() != id {
+        not_in_use(&app, &id)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         update_profile(&dest, base_revision, &id, &input, &SaveOptions::default())
     })
@@ -286,6 +323,7 @@ async fn profile_delete<R: Runtime>(
     base_revision: u64,
 ) -> Result<SaveResult, ProfileError> {
     let dest = library_folder(&app.state::<Library>())?;
+    not_in_use(&app, &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         delete_profile(&dest, base_revision, &id, &SaveOptions::default())
     })
@@ -575,6 +613,7 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
         .manage(Play::default())
         .manage(clients::Clients::default())
         .manage(modpacks::Modpacks::default())
+        .manage(share::ShareImport::default())
         .invoke_handler(tauri::generate_handler![
             startup_library,
             choose_library_folder,
@@ -625,6 +664,8 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             notify::notify_os,
             sysmem::system_memory_mb,
             share::share_import,
+            share::share_import_status,
+            share::share_import_cancel,
             addons::addons_set_enabled,
             addons::addons_remove,
             addons::addons_sources,
@@ -637,6 +678,9 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             options::options_set,
             options::options_cache_size,
             options::options_clear_cache,
+            options::game_options_get,
+            options::game_options_set,
+            options::game_options_from_profile,
             options::console_read,
             stats::stats_status,
             stats::stats_set,
@@ -653,7 +697,10 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 }
 
 fn main() {
-    builder(tauri::Builder::default())
+    // La instancia única va primero: la segunda copia avisa a la primera y se cierra.
+    let base = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)));
+    builder(base)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -663,15 +710,14 @@ fn main() {
             app.manage(p2p::Worlds::default());
             app.manage(Accounts::system(app.path().app_config_dir().ok()));
             app.manage(stats::Stats::system(app));
+            tray::setup(app.handle());
             options::start_background(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Estadísticas (si están activadas): fin de sesión y último envío al cerrar.
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                if let Some(a) = window.state::<stats::Stats>().0.clone() {
-                    a.session_ended();
-                    a.flush();
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if close::requested(window) {
+                    api.prevent_close();
                 }
             }
         })

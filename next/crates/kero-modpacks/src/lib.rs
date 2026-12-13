@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use kero_addons::Api;
 use kero_legacy::store::{DEFAULT_MEMORY_MB, INSTANCES_DIR};
+use kero_play::game_options::{self, GameOptions};
 use kero_minecraft::{Cancel, Fetcher, McError, McErrorCode};
 use kero_storage::{StoredGameDir, StoredIcon, StoredLoader, StoredProfile};
 use serde::{Deserialize, Serialize};
@@ -305,6 +306,8 @@ pub struct InstallRequest {
     pub icon_url: Option<String>,
     /// RAM del perfil nuevo (Ajustes › RAM predeterminada). `None` = 4 GB.
     pub memory_mb: Option<u32>,
+    /// Ajustes › Minecraft. Solo si el modpack no trae las suyas.
+    pub game_options: GameOptions,
 }
 
 /// Instalación en segundo plano (una a la vez).
@@ -484,6 +487,8 @@ pub fn install(
         for prefix in &recipe.overrides {
             extract_prefix(&mut zip, prefix, &staging)?;
         }
+        // Sin ellas el modpack funciona igual: un fallo aquí no para la instalación.
+        let _ = game_options::write_new(&staging, &recipe.minecraft, &req.game_options);
         cancel.check()?;
 
         // 4. Archivos, en paralelo, con hash.
@@ -659,12 +664,13 @@ fn mrpack_recipe(zip: &mut zip::ZipArchive<fs::File>) -> Result<Recipe, McError>
         if sha1.len() != 40 {
             return Err(bad(format!("{} no tiene hash.", path.display())));
         }
+        let urls = strs(f.get("downloads"));
         files.push(Entry {
             path,
-            urls: strs(f.get("downloads")),
+            manual_page: urls.iter().find(|u| u.starts_with("https://")).cloned(),
+            urls,
             sha1,
             sha512: Some(st(&h, "sha512").to_ascii_lowercase()).filter(|s| s.len() == 128),
-            manual_page: None,
         });
     }
     Ok(Recipe {
@@ -776,6 +782,18 @@ fn cf_recipe(api: &dyn Api, zip: &mut zip::ZipArchive<fs::File>) -> Result<Recip
             sha512: None,
             manual_page: site.get(&pid).map(|w| format!("{w}/files/{fid}")),
         });
+    }
+    // Descarga bloqueada por el autor: el mismo archivo (mismo sha1) puede estar en Modrinth.
+    if let Some(mr) = api.rescue_api() {
+        let blocked: Vec<String> = files
+            .iter()
+            .filter(|e| e.urls.is_empty())
+            .map(|e| e.sha1.clone())
+            .collect();
+        let found = kero_addons::curseforge::modrinth_urls(mr.as_ref(), &blocked);
+        for e in files.iter_mut().filter(|e| e.urls.is_empty()) {
+            e.urls.extend(found.get(&e.sha1).cloned());
+        }
     }
     let overrides = format!(
         "{}/",

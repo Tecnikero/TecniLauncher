@@ -340,8 +340,8 @@ pub async fn addons_updates<R: Runtime>(
         for (src, file, k) in found {
             let Ok(a) = api(src) else { continue };
             let Ok(list) = kero_addons::versions(a.as_ref(), src, &t, &k.project_id) else { continue };
-            let Some(best) = kero_addons::choose(&list) else { continue };
-            if best.version_id != k.version_id && best.filename != file {
+            let Some(best) = kero_addons::update_for(&list, &k.version_id) else { continue };
+            if best.filename != file {
                 out.push(AddonUpdate {
                     file,
                     title: k.title.clone(),
@@ -391,12 +391,9 @@ pub async fn addons_apply_updates<R: Runtime>(
                     &Cancel::new(),
                 )
             });
+            let r = r.and_then(|i| kero_addons::replace_old(&c.game_dir, kind, &u.file, &i));
             match r {
-                Ok(i) if i.installed.first().is_some_and(|n| *n != u.file) => {
-                    let _ = kero_addons::remove(&c.game_dir, kind, &u.file);
-                    rep.updated += 1;
-                }
-                Ok(_) => rep.failed.push(u.title),
+                Ok(()) => rep.updated += 1,
                 Err(e) => rep.failed.push(format!("{} ({})", u.title, e.message)),
             }
         }

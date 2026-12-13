@@ -510,6 +510,9 @@ pub struct InstallReport {
     pub installed: Vec<String>,
     /// Dependencias obligatorias sin versión compatible (nombre del proyecto).
     pub missing: Vec<String>,
+    /// Archivo de la versión pedida (recién bajado o que ya estaba).
+    #[serde(skip)]
+    pub base_file: String,
 }
 
 /// Nombre de archivo seguro: sin rutas ni nombres raros, y con la extensión del tipo.
@@ -634,6 +637,9 @@ pub fn install(
                 format!("Nombre de archivo no válido: {}", v.filename),
             )
         })?;
+        if i == 0 {
+            report.base_file = name.to_owned();
+        }
         let dest = dir.join(name);
         if dest.exists() {
             continue;
@@ -830,6 +836,36 @@ pub fn set_enabled(game_dir: &Path, kind: Kind, file: &str, enabled: bool) -> Re
         dir.join(format!("{file}{DISABLED}"))
     };
     fs::rename(path, to).map_err(|e| McError::io("No se pudo cambiar el archivo", &e))
+}
+
+/// Versión a la que actualizar `installed`: la mejor de `list` (la más nueva primero), si no es la
+/// que hay ni es más vieja (p. ej. una beta instalada más nueva que la última estable).
+pub fn update_for<'a>(list: &'a [Version], installed: &str) -> Option<&'a Version> {
+    let best = choose(list)?;
+    let at = |id: &str| list.iter().position(|v| v.version_id == id);
+    match (at(installed), at(&best.version_id)) {
+        (Some(now), Some(new)) if now <= new => None,
+        _ => (best.version_id != installed).then_some(best),
+    }
+}
+
+/// Quita el archivo viejo tras instalar su actualización. Si no se puede (Minecraft abierto lo
+/// tiene en uso), quita el nuevo: con los dos a la vez el juego no abre.
+pub fn replace_old(
+    game_dir: &Path,
+    kind: Kind,
+    old: &str,
+    report: &InstallReport,
+) -> Result<(), McError> {
+    if report.base_file == old {
+        return Ok(());
+    }
+    remove(game_dir, kind, old).map_err(|e| {
+        if report.installed.contains(&report.base_file) {
+            let _ = remove(game_dir, kind, &report.base_file);
+        }
+        e
+    })
 }
 
 /// Borra el archivo (activo o desactivado).

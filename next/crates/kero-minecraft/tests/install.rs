@@ -12,7 +12,7 @@ use kero_minecraft::platform::{Arch, Os};
 use kero_minecraft::testing::{platform, universe, FakeMojang, COMPONENT, VERSION};
 use kero_minecraft::{
     build_launch, install, validate_player_name, Cancel, GameProcess, LaunchOptions, LaunchSpec,
-    Layout, McError, McErrorCode, Platform, Progress,
+    Fetcher, Layout, McError, McErrorCode, Platform, Progress,
 };
 use serde_json::json;
 
@@ -256,6 +256,33 @@ fn missing_java_is_reported_before_downloading_the_game() {
     assert!(e.message.contains("Falta Java"), "{}", e.message);
 }
 
+/// Ajustes › «Mostrar snapshots» deja elegirlas: se tienen que poder instalar.
+#[test]
+fn snapshots_are_installed_like_releases() {
+    let p = platform();
+    let tmp = TempDir::new("snap");
+    let layout = Layout::new(&tmp.0);
+    let u = universe(p, |v| v["id"] = json!("26.4-rc-1"));
+    let i = install(&layout, "26.4-rc-1", p, &*u.mojang, &Cancel::new(), &|_| {}).unwrap();
+    assert!(layout.client_jar("26.4-rc-1").is_file() && i.java.is_file());
+}
+
+#[test]
+fn a_library_listed_twice_is_downloaded_once() {
+    let tmp = TempDir::new("twice");
+    let layout = Layout::new(&tmp.0);
+    let p = platform();
+    let u = universe(p, |v| {
+        let libs = v["libraries"].as_array_mut().unwrap();
+        let first = libs[0].clone();
+        for _ in 0..6 {
+            libs.push(first.clone());
+        }
+    });
+    run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+    assert_eq!(u.mojang.calls().iter().filter(|c| **c == u.lib_a_url).count(), 1);
+}
+
 #[test]
 fn unsupported_or_unknown_versions_write_nothing() {
     let p = platform();
@@ -271,20 +298,6 @@ fn unsupported_or_unknown_versions_write_nothing() {
     let progress = |_: &Progress| {};
     let e = install(&layout, "9.9.9", p, &*u.mojang, &Cancel::new(), &progress).unwrap_err();
     assert_eq!(e.code, McErrorCode::VersionNotFound);
-    let e = install(
-        &layout,
-        "26.4-rc-1",
-        p,
-        &*u.mojang,
-        &Cancel::new(),
-        &progress,
-    )
-    .unwrap_err();
-    assert_eq!(
-        e.code,
-        McErrorCode::UnsupportedVersion,
-        "las snapshots no se instalan aún"
-    );
     let e = install(
         &layout,
         "../1.21.1",
@@ -347,15 +360,54 @@ fn a_second_install_on_the_same_folder_is_refused() {
     let p = platform();
     let u = universe(p, |_| {});
     fs::create_dir_all(layout.root()).unwrap();
-    fs::write(layout.root().join(LOCK_FILE), "otro").unwrap();
+    let lock = kero_storage::FileLock::acquire(&layout.root().join(LOCK_FILE))
+        .unwrap()
+        .unwrap();
     let e = install(&layout, VERSION, p, &*u.mojang, &Cancel::new(), &|_| {}).unwrap_err();
     assert_eq!(e.code, McErrorCode::InstallLocked);
-    assert_eq!(
-        fs::read_to_string(layout.root().join(LOCK_FILE)).unwrap(),
-        "otro",
-        "el bloqueo ajeno no se borra"
-    );
     assert!(u.mojang.calls().is_empty());
+    drop(lock);
+
+    // Next se cerró a media descarga y el archivo quedó (también el de la 0.1.4): no impide jugar.
+    fs::write(layout.root().join(LOCK_FILE), "pid 1").unwrap();
+    run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+    assert!(!layout.root().join(LOCK_FILE).exists());
+}
+
+#[test]
+fn a_passing_network_failure_is_retried() {
+    /// Falla la primera vez que se pide cada archivo.
+    struct Flaky(std::sync::Arc<kero_minecraft::testing::FakeMojang>, String);
+    impl Fetcher for Flaky {
+        fn fetch(
+            &self,
+            url: &str,
+            max: u64,
+            sink: &mut dyn std::io::Write,
+            cancel: &Cancel,
+        ) -> Result<(), kero_minecraft::McError> {
+            let first = url == self.1 && !self.0.calls().iter().any(|c| c == url);
+            self.0.fetch(url, max, sink, cancel)?;
+            if first {
+                return Err(kero_minecraft::McError::new(McErrorCode::Network, "corte"));
+            }
+            Ok(())
+        }
+    }
+    let tmp = TempDir::new("flaky");
+    let layout = Layout::new(&tmp.0);
+    let p = platform();
+    let u = universe(p, |_| {});
+    let over = std::sync::atomic::AtomicBool::new(false);
+    let progress = |x: &Progress| {
+        if x.bytes_done > x.bytes_total && x.bytes_total > 0 {
+            over.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    };
+    let f = Flaky(u.mojang.clone(), u.client_url.clone());
+    install(&layout, VERSION, p, &f, &Cancel::new(), &progress).unwrap();
+    assert!(!over.into_inner(), "los bytes repetidos no se cuentan dos veces");
+    no_leftovers(&layout);
 }
 
 #[test]
@@ -716,4 +768,62 @@ fn old_versions_extract_natives_and_use_minecraft_arguments() {
     assert_eq!(a[main + 1..main + 5], ["--username", "Steve", "--session", OFFLINE_ACCESS_TOKEN]);
     assert!(a.iter().any(|x| x == "{}"));
     assert!(!a.iter().any(|x| x.contains("${")), "{a:?}");
+}
+
+/// 1.7.2 y anteriores: los recursos también por su nombre.
+#[test]
+fn very_old_versions_get_assets_by_name() {
+    let p = platform();
+    for (flag, shared) in [("virtual", true), ("map_to_resources", false)] {
+        let tmp = TempDir::new(flag);
+        let layout = Layout::new(&tmp.0);
+        let u = universe(p, |v| {
+            v.as_object_mut().unwrap().remove("arguments");
+            v["minecraftArguments"] = json!("--assetsDir ${game_assets}");
+        });
+        let installed = run(&layout, &u.mojang, p, &Cancel::new()).unwrap();
+        // El mismo índice, pero con la marca del formato viejo.
+        let id = &installed.version.asset_index.id;
+        let file = layout.assets().join("indexes").join(format!("{id}.json"));
+        let mut index: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        index[flag] = json!(true);
+        fs::write(&file, index.to_string()).unwrap();
+
+        let game_dir = tmp.0.join("game");
+        let prepare = || {
+            kero_minecraft::prepare_named_assets(&layout, &installed.version, &game_dir, &Cancel::new())
+        };
+        prepare().unwrap();
+        prepare().unwrap();
+        let dir = if shared {
+            layout.assets().join("virtual").join(id)
+        } else {
+            game_dir.join("resources")
+        };
+        let objects = index["objects"].as_object().unwrap();
+        assert!(!objects.is_empty());
+        for (name, o) in objects {
+            let b = fs::read(dir.join(name)).unwrap();
+            assert_eq!(kero_minecraft::testing::sha1_hex(&b), o["hash"].as_str().unwrap());
+        }
+        let spec = build_launch(
+            &layout,
+            &installed,
+            p,
+            &LaunchOptions {
+                window: None,
+                player_name: "Steve".into(),
+                account: None,
+                memory_mb: None,
+                game_dir: game_dir.clone(),
+            },
+        )
+        .unwrap();
+        assert!(spec.args.contains(&dir.to_string_lossy().into_owned()), "{:?}", spec.args);
+
+        // Una ruta que se sale de la carpeta se rechaza.
+        index["objects"]["../../fuera"] = objects.values().next().unwrap().clone();
+        fs::write(&file, index.to_string()).unwrap();
+        assert_eq!(prepare().unwrap_err().code, McErrorCode::Rejected);
+    }
 }

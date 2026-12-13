@@ -84,7 +84,9 @@ maestro).
 - Repetir sin cambios: cero peticiones de red (los JSON ya verificados se reutilizan).
 - Java se resuelve **antes** de bajar el juego: si Mojang no publica Java para el sistema, se dice
   y no se baja nada más. No se instala nada en el sistema ni se cambia el `PATH`.
-- Un bloqueo (`kero-install.lock`) evita dos instalaciones a la vez en la misma carpeta.
+- Un bloqueo (`kero-install.lock`) evita dos instalaciones a la vez en la misma carpeta. Lo suelta
+  el sistema si Next se cierra a medias.
+- Un corte de red o un archivo que llega dañado se reintenta hasta 3 veces.
 
 ## Cuenta offline
 
@@ -110,8 +112,8 @@ Automáticas (sin red, carpetas temporales, Mojang falso en `kero-minecraft` con
 
 - `crates/kero-minecraft/tests/install.rs`: instalación nueva, repetición sin peticiones, archivo
   dañado (solo se vuelve a bajar ese), error de red (sin temporales; reanuda), descarga
-  manipulada, cancelación, Java ausente (Linux ARM) y sin red, versión no soportada/desconocida/
-  snapshot, hosts y rutas fuera de lo permitido, bloqueo, línea de arranque (UUID del WPF, sin
+  manipulada, cancelación, Java ausente (Linux ARM) y sin red, versión no soportada/desconocida,
+  snapshots, hosts y rutas fuera de lo permitido, bloqueo, línea de arranque (UUID del WPF, sin
   demo, classpath por sistema, memoria), nombres y seguimiento del proceso.
 - `crates/kero-minecraft/tests/install.rs`, `a_wpf_global_folder_is_reused_except_java`: una
   carpeta `Global/` con la estructura del WPF se reutiliza sin bajar versiones, librerías ni

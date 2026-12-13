@@ -18,10 +18,10 @@
   {:else if props.kind === "empty"}
     <h2>{props.title}</h2>
   {:else}
-    <h2>{errorTitle[props.error.code]}</h2>
+    <h2>{errorTitle(props.error.code)}</h2>
     <p class="detail mono">{props.error.message}</p>
-    {#if errorHint[props.error.code]}
-      <p class="dim">{errorHint[props.error.code]}</p>
+    {#if errorHint(props.error.code)}
+      <p class="dim">{errorHint(props.error.code)}</p>
     {/if}
   {/if}
   {#if props.children}

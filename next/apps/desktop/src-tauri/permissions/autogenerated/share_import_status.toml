@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-share-import-status"
+description = "Enables the share_import_status command without any pre-configured scope."
+commands.allow = ["share_import_status"]
+
+[[permission]]
+identifier = "deny-share-import-status"
+description = "Denies the share_import_status command without any pre-configured scope."
+commands.deny = ["share_import_status"]

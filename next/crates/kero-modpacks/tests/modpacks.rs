@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 
 #[derive(Default)]
 struct FakeApi {
+    /// Respuesta de Modrinth al buscar por hash los archivos bloqueados de CurseForge.
+    modrinth: Option<Value>,
     get: Mutex<HashMap<String, Value>>,
     post: Mutex<HashMap<String, Value>>,
 }
@@ -40,6 +42,14 @@ impl Api for FakeApi {
             .map(|v| v.to_string().into_bytes())
             .ok_or_else(|| McError::new(McErrorCode::Network, "404"))
     }
+    fn rescue_api(&self) -> Option<Box<dyn Api>> {
+        let mr = FakeApi::default();
+        mr.on_post(
+            "https://api.modrinth.com/v2/version_files",
+            self.modrinth.clone()?,
+        );
+        Some(Box::new(mr))
+    }
 }
 
 fn tmp(n: &str) -> std::path::PathBuf {
@@ -69,6 +79,7 @@ fn run(
 ) -> Result<(String, String, Vec<Manual>), McError> {
     let req = InstallRequest {
         memory_mb: None,
+        game_options: [("guiScale".to_owned(), "3".to_owned())].into(),
         source: src,
         pack_id: pack.into(),
         version_id: ver.into(),
@@ -113,10 +124,12 @@ fn mrpack_installs_files_overrides_and_profile() {
     let pack = mrpack(json!([
         {"path": "mods/sodium.jar", "hashes": {"sha1": sha1_hex(&m)}, "downloads": ["https://cdn.modrinth.com/data/S/sodium.jar"]},
         {"path": "mods/server.jar", "env": {"client": "unsupported"}, "hashes": {"sha1": sha1_hex(b"x")}, "downloads": []},
-        {"path": "mods/gh.jar", "hashes": {"sha1": sha1_hex(b"gh")}, "downloads": ["https://github.com/x/gh.jar"]}
+        {"path": "mods/gh.jar", "hashes": {"sha1": sha1_hex(b"gh")}, "downloads": ["https://github.com/x/gh.jar"]},
+        {"path": "mods/otro.jar", "hashes": {"sha1": sha1_hex(b"o")}, "downloads": ["https://otro.example/otro.jar"]}
     ]));
     let (api, fake) = mr_setup(pack);
     fake.put("https://cdn.modrinth.com/data/S/sodium.jar", m);
+    fake.put("https://github.com/x/gh.jar", b"gh".to_vec());
     let dir = tmp("mr");
     let (id, name, manual) = run(&api, &fake, &dir, Source::Modrinth, "P", "V1").unwrap();
     assert_eq!(name, "Mi Pack_ Pro");
@@ -124,9 +137,13 @@ fn mrpack_installs_files_overrides_and_profile() {
     let inst = dir.join("Instances").join(&name);
     assert!(inst.join("mods/sodium.jar").exists());
     assert!(!inst.join("mods/server.jar").exists());
-    assert!(inst.join("config/a.txt").exists() && inst.join("options.txt").exists());
+    assert!(inst.join("config/a.txt").exists());
+    let options = std::fs::read(inst.join("options.txt")).unwrap();
+    assert_eq!(options, b"opt", "las opciones del modpack mandan sobre las de Ajustes");
     assert_eq!(manual.len(), 1);
-    assert_eq!(manual[0].name, "gh.jar");
+    assert!(inst.join("mods/gh.jar").exists(), "GitHub sí se baja");
+    assert_eq!(manual[0].name, "otro.jar");
+    assert_eq!(manual[0].url.as_deref(), Some("https://otro.example/otro.jar"));
     let store = kero_legacy::store::load_wpf(&dir).unwrap();
     let p = store
         .state
@@ -144,6 +161,18 @@ fn mrpack_installs_files_overrides_and_profile() {
         .unwrap()
         .flatten()
         .any(|e| e.file_name().to_string_lossy().starts_with(".kero")));
+}
+
+#[test]
+fn pack_without_options_gets_the_default_ones() {
+    let idx = json!({"formatVersion": 1, "game": "minecraft", "name": "P", "versionId": "1",
+        "dependencies": {"minecraft": "1.21.1", "fabric-loader": "0.16.5"}, "files": []});
+    let pack = zip_of(&[("modrinth.index.json", idx.to_string().as_bytes())]);
+    let (api, fake) = mr_setup(pack);
+    let dir = tmp("options");
+    let (_, name, _) = run(&api, &fake, &dir, Source::Modrinth, "P", "V1").unwrap();
+    let options = std::fs::read_to_string(dir.join("Instances").join(&name).join("options.txt"));
+    assert!(options.unwrap().contains("\nguiScale:3\n"));
 }
 
 #[test]
@@ -203,6 +232,7 @@ fn curseforge_pack_with_blocked_file() {
     let inst = dir.join("Instances").join(&name);
     assert!(inst.join("mods/jei.jar").exists() && inst.join("resourcepacks/tex.zip").exists());
     assert!(inst.join("config/x.toml").exists());
+    assert!(!inst.join("options.txt").exists(), "1.20.1: solo desde la 1.21");
     assert_eq!(
         manual[0].url.as_deref(),
         Some("https://www.curseforge.com/minecraft/mc-mods/blocked/files/20")
@@ -215,4 +245,61 @@ fn curseforge_pack_with_blocked_file() {
         .find(|p| p.name == name)
         .unwrap();
     assert_eq!(p.loader_version.as_deref(), Some("47.2.0"));
+
+    // El mismo archivo bloqueado está en Modrinth: se baja de allí y no queda nada a mano.
+    let h = sha1_hex(b"b");
+    let url = "https://cdn.modrinth.com/data/B/blocked.jar";
+    let api = FakeApi {
+        modrinth: Some(json!({ &h: {"files": [{"hashes": {"sha1": &h}, "url": url}]} })),
+        ..api
+    };
+    fake.put(url, b"b".to_vec());
+    let (_, name, manual) = run(&api, &fake, &dir, Source::Curseforge, "9", "99").unwrap();
+    assert!(manual.is_empty());
+    let inst = dir.join("Instances").join(&name);
+    assert_eq!(std::fs::read(inst.join("mods/blocked.jar")).unwrap(), b"b");
+}
+
+/// Modpack de verdad en una carpeta temporal. `KERO_TEST_PACK` es `sitio:id` (`modrinth:…` o
+/// `curseforge:…`, que necesita compilar con la clave). Se borra al terminar bien.
+#[test]
+#[ignore = "usa internet y baja un modpack entero"]
+fn real_pack() {
+    let which = std::env::var("KERO_TEST_PACK").expect("KERO_TEST_PACK");
+    let (site, id) = which.split_once(':').unwrap();
+    let (src, api): (Source, Box<dyn Api>) = match site {
+        "modrinth" => (Source::Modrinth, Box::new(kero_addons::ModrinthHttp::new())),
+        _ => (
+            Source::Curseforge,
+            Box::new(
+                kero_addons::curseforge::CurseHttp::new(kero_addons::curseforge::API_KEY).unwrap(),
+            ),
+        ),
+    };
+    let v = versions(api.as_ref(), src, id).unwrap().remove(0);
+    let dir = tmp(&format!("real-{site}"));
+    let req = InstallRequest {
+        memory_mb: None,
+        game_options: [("guiScale".to_owned(), "3".to_owned())].into(),
+        source: src,
+        pack_id: id.into(),
+        version_id: v.id.clone(),
+        title: "Real".into(),
+        icon_url: None,
+    };
+    let (_, name, manual) = install(
+        &dir,
+        &req,
+        api.as_ref(),
+        &kero_minecraft::HttpFetcher::new(),
+        &Cancel::new(),
+        &Mutex::new(PackStatus::Idle),
+    )
+    .unwrap();
+    let mods = std::fs::read_dir(dir.join("Instances").join(&name).join("mods"))
+        .unwrap()
+        .count();
+    println!("{which} {v:?}: {mods} mods, {} a mano: {manual:?}", manual.len());
+    assert!(mods > 0);
+    std::fs::remove_dir_all(&dir).ok();
 }

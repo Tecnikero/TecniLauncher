@@ -1,17 +1,19 @@
 <script lang="ts">
   import { toast } from "../lib/toast.svelte";
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   import { onMount, tick } from "svelte";
   import {
     deleteProfile,
     openProfileFolder,
     shareCreate,
     shareImport,
+    shareImportCancel,
+    shareImportStatus,
     reloadLibrary,
     startupLibrary,
     toViewError,
   } from "../lib/api";
-  import type { ImportResult, LibraryProfile, LibraryView, Load, SaveResult, ShareResult } from "../lib/types";
+  import type { ImportProgress, ImportResult, LibraryProfile, LibraryView, Load, SaveResult, ShareResult } from "../lib/types";
   import { fromStartup } from "../lib/library";
   import {
     formatMemory,
@@ -52,7 +54,9 @@
       const r = await deleteProfile(p.id, data.revision);
       selectedId = initialSelection(r.library, null);
       view = { kind: "ready", data: r.library };
-      toast.ok(t("Perfil «{v1}» borrado.", { v1: p.name }));
+      // Rust avisa aquí si la carpeta no se pudo borrar (algún archivo abierto).
+      if (r.profileId) toast.error(tCore(r.profileId));
+      else toast.ok(t("Perfil «{v1}» borrado.", { v1: p.name }));
     } catch (e) {
       actionError = (e as { message?: string })?.message ?? String(e);
     }
@@ -101,7 +105,13 @@
     }
   }
 
-  let importer = $state<{ code: string; busy: boolean; error: string | null; result: ImportResult | null } | null>(null);
+  let importer = $state<{ code: string; busy: boolean; error: string | null; result: ImportResult | null; progress: ImportProgress | null } | null>(null);
+
+  async function cancelImport() {
+    if (!importer) return;
+    if (importer.busy) importer.progress = await shareImportCancel();
+    else importer = null;
+  }
 
   async function runImport() {
     if (!importer || importer.busy) return;
@@ -113,6 +123,7 @@
     }
     im.busy = true;
     im.error = null;
+    const timer = setInterval(() => void shareImportStatus().then((p) => (im.progress = p), () => {}), 400);
     try {
       im.result = await shareImport(code);
       const next = await reloadLibrary();
@@ -126,8 +137,13 @@
         importer = null;
       }
     } catch (e) {
-      im.error = (e as { message?: string })?.message ?? String(e);
+      if ((e as { code?: string })?.code === "cancelled") {
+        toast.info(t("Importación cancelada. No queda nada a medias."));
+        importer = null;
+      } else im.error = (e as { message?: string })?.message ?? String(e);
     } finally {
+      clearInterval(timer);
+      im.progress = null;
       im.busy = false;
     }
   }
@@ -314,7 +330,7 @@
       {t("Crea tu primer perfil para empezar a jugar.")}
       <div class="panel-actions">
         <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />{t("Crear perfil")}</button>
-        <button onclick={() => (importer = { code: "", busy: false, error: null, result: null })}><Icon name="import" />{t("Usar código")}</button>
+        <button onclick={() => (importer = { code: "", busy: false, error: null, result: null, progress: null })}><Icon name="import" />{t("Usar código")}</button>
       </div>
     </StatePanel>
   {:else if data && data.profiles.length === 0}
@@ -322,6 +338,7 @@
       {t("La carpeta tiene datos del launcher, pero ningún perfil. Puedes crear uno.")}
       <div class="panel-actions">
         <button class="primary" onclick={() => openForm(null)}><Icon name="plus" />{t("Crear perfil")}</button>
+        <button onclick={() => (importer = { code: "", busy: false, error: null, result: null, progress: null })}><Icon name="import" />{t("Usar código")}</button>
       </div>
     </StatePanel>
   {:else if data}
@@ -395,7 +412,7 @@
           <button onclick={() => openForm(null)} disabled={busy}>
             <Icon name="plus" />{t("Crear perfil")}
           </button>
-          <button onclick={() => (importer = { code: "", busy: false, error: null, result: null })} disabled={busy}>
+          <button onclick={() => (importer = { code: "", busy: false, error: null, result: null, progress: null })} disabled={busy}>
             <Icon name="import" />{t("Usar código")}
           </button>
         </div>
@@ -462,7 +479,7 @@
                     <span class="mono">{selected.gameDir || t("(sin carpeta)")}</span>
                     <span class="path-row">
                       <PathBadge status={selected.gameDirStatus} />
-                      <span class="faint">{selected.gameDirStatus.label}</span>
+                      <span class="faint">{tCore(selected.gameDirStatus.label)}</span>
                     </span>
                   </dd>
                   <dt>{t("ID en Next")}</dt>
@@ -527,7 +544,7 @@
       {#if im.result}
         <p>{t("Perfil «{v1}» creado, pero {n} archivos no se pudieron bajar:", { v1: im.result.name, n: im.result.failed.length })}</p>
         <ul class="fails">
-          {#each im.result.failed.slice(0, 8) as f (f)}<li class="mono">{f}</li>{/each}
+          {#each im.result.failed.slice(0, 8) as f, i (i)}<li class="mono">{tCore(f)}</li>{/each}
           {#if im.result.failed.length > 8}<li>… +{im.result.failed.length - 8}</li>{/if}
         </ul>
         <div class="mrow"><button class="secondary" onclick={() => (importer = null)}>{t("Cerrar")}</button></div>
@@ -536,11 +553,21 @@
         <form onsubmit={(e) => { e.preventDefault(); void runImport(); }}>
           <!-- svelte-ignore a11y_autofocus -->
           <input class="codein" inputmode="numeric" maxlength="6" autofocus bind:value={im.code} disabled={im.busy} placeholder="000000" />
-          {#if im.busy}<p class="faint" role="status">{t("Creando el perfil y bajando sus archivos…")}</p>{/if}
+          {#if im.busy}
+            {@const p = im.progress}
+            <p class="faint" role="status">
+              {p?.cancelling
+                ? t("Cancelando…")
+                : p?.total
+                  ? t("Descargando archivos: {v1} de {v2}", { v1: p.done, v2: p.total })
+                  : t("Creando el perfil y bajando sus archivos…")}
+            </p>
+            <progress max={p?.total || 1} value={p?.total ? p.done : undefined}></progress>
+          {/if}
           {#if im.error}<p class="ferr" role="alert">{im.error}</p>{/if}
           <div class="mrow">
             <button class="tinted" style="--c: var(--col-play)" type="submit" disabled={im.busy}>{t("Importar")}</button>
-            <button class="secondary" type="button" onclick={() => (importer = null)} disabled={im.busy}>{t("Cancelar")}</button>
+            <button class="secondary" type="button" onclick={() => void cancelImport()} disabled={im.progress?.cancelling}>{t("Cancelar")}</button>
           </div>
         </form>
       {/if}
@@ -845,6 +872,10 @@
     border-radius: 12px;
     background: var(--bg-card-alt);
     user-select: all;
+  }
+  .modal progress {
+    width: 100%;
+    accent-color: var(--col-play);
   }
   .fails {
     margin: 0;

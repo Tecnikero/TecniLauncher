@@ -48,23 +48,47 @@ fn empty_destination_loads_as_empty_state_without_writing() {
 }
 
 #[test]
-fn lock_is_exclusive_and_only_removes_its_own_file() {
+fn lock_is_exclusive_and_a_leftover_file_does_not_block() {
     let t = TempDir::new("lock");
     let lock = StoreLock::acquire(&t.0).unwrap();
-    assert!(matches!(
-        StoreLock::acquire(&t.0),
-        Err(StoreError::Locked { .. })
-    ));
-    // Si alguien sustituye el archivo, al soltar no se borra el ajeno.
-    fs::write(t.0.join(LOCK_FILE), "pid=otro\n").unwrap();
+    match StoreLock::acquire(&t.0) {
+        Err(StoreError::Locked { owner, .. }) => {
+            assert!(owner.contains(&format!("pid={}", std::process::id())), "{owner}")
+        }
+        other => panic!("{other:?}"),
+    }
     drop(lock);
-    assert_eq!(
-        fs::read_to_string(t.0.join(LOCK_FILE)).unwrap(),
-        "pid=otro\n"
-    );
-    fs::remove_file(t.0.join(LOCK_FILE)).unwrap();
-    drop(StoreLock::acquire(&t.0).unwrap());
     assert!(!t.0.join(LOCK_FILE).exists());
+    // Next se cerró a medias y el archivo quedó (también el de la 0.1.4): no bloquea.
+    fs::write(t.0.join(LOCK_FILE), "pid=1 host=otro\n").unwrap();
+    let lock = StoreLock::acquire(&t.0).unwrap();
+    assert!(matches!(StoreLock::acquire(&t.0), Err(StoreError::Locked { .. })));
+    drop(lock);
+    assert!(!t.0.join(LOCK_FILE).exists());
+}
+
+/// Auxiliar de la prueba siguiente: toma el bloqueo y muere sin soltarlo.
+#[test]
+#[ignore = "la lanza a_killed_process_releases_the_lock"]
+fn child_takes_the_lock_and_dies() {
+    let dir = std::env::var("KERO_LOCK_DIR").unwrap();
+    let _lock = StoreLock::acquire(std::path::Path::new(&dir)).unwrap();
+    // Como cerrar la ventana de Next: sale sin ejecutar ningún `Drop`.
+    std::process::exit(7);
+}
+
+#[test]
+fn a_killed_process_releases_the_lock() {
+    let t = TempDir::new("lock-dead");
+    let st = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "child_takes_the_lock_and_dies"])
+        .env("KERO_LOCK_DIR", &t.0)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(st.code(), Some(7));
+    assert!(t.0.join(LOCK_FILE).exists(), "el archivo queda");
+    drop(StoreLock::acquire(&t.0).unwrap());
 }
 
 #[test]

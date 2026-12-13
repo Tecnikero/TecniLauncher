@@ -34,10 +34,24 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // Complementos de CurseForge (con su sha1).
     "edge.forgecdn.net",
     "mediafilez.forgecdn.net",
+    // Archivos de modpacks `.mrpack` (con su sha1/sha512): los sitios que admite el formato.
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "gitlab.com",
     // Skins de TecniStudio en el juego (`authlib`): el agente (con su sha256) y nuestro servidor.
     "authlib-injector.yushi.moe",
     "kfxffvjakkcjbwkpvxtr.supabase.co",
 ];
+
+/// Únicos servidores de los que se sigue una redirección, y solo hacia [`ALLOWED_HOSTS`].
+const REDIRECTING_HOSTS: &[&str] = &[
+    "edge.forgecdn.net",
+    "mediafilez.forgecdn.net",
+    "github.com",
+    "gitlab.com",
+];
+const MAX_REDIRECTS: usize = 4;
 
 /// Señal de cancelación compartida entre la interfaz y los hilos de descarga.
 #[derive(Debug, Clone, Default)]
@@ -135,8 +149,29 @@ pub fn short(url: &str) -> &str {
     url.rsplit('/').next().unwrap_or(url)
 }
 
-/// Cliente real (ureq + rustls, certificados de webpki-roots). Sin redirecciones: Mojang sirve
-/// los archivos directamente y así no se puede acabar en otro host.
+/// Destino de una redirección de `from`: solo desde [`REDIRECTING_HOSTS`] y hacia un host permitido.
+fn redirect_target(from: &str, location: Option<&str>) -> Result<String, McError> {
+    let host = check_url(from)?;
+    let to = match location {
+        Some(l) if REDIRECTING_HOSTS.contains(&host) => l,
+        _ => {
+            return Err(McError::new(
+                McErrorCode::Network,
+                format!("No se pudo descargar {}: redirección inesperada", short(from)),
+            ))
+        }
+    };
+    let to = if to.starts_with('/') && !to.starts_with("//") {
+        format!("https://{host}{to}")
+    } else {
+        to.to_owned()
+    };
+    check_url(&to)?;
+    Ok(to)
+}
+
+/// Cliente real (ureq + rustls, certificados de webpki-roots). Las redirecciones se siguen a mano
+/// ([`redirect_target`]): así no se puede acabar en un host no permitido.
 pub struct HttpFetcher {
     agent: ureq::Agent,
 }
@@ -157,6 +192,34 @@ impl HttpFetcher {
             .build();
         Self { agent }
     }
+
+    /// GET que repite los fallos pasajeros (corte de red, servidor saturado), hasta 3 intentos.
+    /// Los que ya tardaron mucho (sin respuesta) no se repiten: solo harían esperar más.
+    fn get(&self, url: &str, cancel: &Cancel) -> Result<ureq::Response, Box<ureq::Error>> {
+        let mut tries = 1;
+        loop {
+            let start = std::time::Instant::now();
+            match self.agent.get(url).call() {
+                Err(e)
+                    if tries < 3
+                        && transient(&e)
+                        && start.elapsed() < Duration::from_secs(10)
+                        && !cancel.is_cancelled() =>
+                {
+                    std::thread::sleep(Duration::from_millis(400 * tries));
+                    tries += 1;
+                }
+                r => return r.map_err(Box::new),
+            }
+        }
+    }
+}
+
+fn transient(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::Status(code, _) => *code == 429 || *code >= 500,
+        ureq::Error::Transport(_) => true,
+    }
 }
 
 impl Fetcher for HttpFetcher {
@@ -167,26 +230,79 @@ impl Fetcher for HttpFetcher {
         sink: &mut dyn Write,
         cancel: &Cancel,
     ) -> Result<(), McError> {
-        check_url(url)?;
-        cancel.check()?;
-        let resp = self.agent.get(url).call().map_err(|e| {
-            let detail = match e {
-                ureq::Error::Status(code, _) => format!("el servidor respondió {code}"),
-                ureq::Error::Transport(t) => t.to_string(),
-            };
+        let fail = |detail: String| {
             McError::new(
                 McErrorCode::Network,
                 format!("No se pudo descargar {}: {detail}", short(url)),
             )
-        })?;
-        let mut body = resp.into_reader();
-        copy_limited(url, &mut body, max_bytes, sink, cancel).map(|_| ())
+        };
+        let mut at = url.to_owned();
+        for _ in 0..=MAX_REDIRECTS {
+            check_url(&at)?;
+            cancel.check()?;
+            let resp = self.get(&at, cancel).map_err(|e| {
+                fail(match *e {
+                    ureq::Error::Status(code, _) => format!("el servidor respondió {code}"),
+                    ureq::Error::Transport(t) => t.to_string(),
+                })
+            })?;
+            if (300..400).contains(&resp.status()) {
+                at = redirect_target(&at, resp.header("location"))?;
+                continue;
+            }
+            let mut body = resp.into_reader();
+            return copy_limited(url, &mut body, max_bytes, sink, cancel).map(|_| ());
+        }
+        Err(fail("demasiadas redirecciones".into()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_only_from_and_to_known_hosts() {
+        let edge = "https://edge.forgecdn.net/files/1/2/a.jar";
+        assert_eq!(
+            redirect_target(edge, Some("https://mediafilez.forgecdn.net/files/1/2/a.jar")).unwrap(),
+            "https://mediafilez.forgecdn.net/files/1/2/a.jar"
+        );
+        assert_eq!(
+            redirect_target("https://gitlab.com/a/-/raw/m/x.jar", Some("/b/x.jar")).unwrap(),
+            "https://gitlab.com/b/x.jar"
+        );
+        for to in [
+            "https://evil.example/a.jar",
+            "http://github.com/a.jar",
+            "//evil.example/a.jar",
+            "file:///etc/passwd",
+        ] {
+            assert!(redirect_target(edge, Some(to)).is_err(), "{to}");
+        }
+        assert!(redirect_target(edge, None).is_err());
+        // Mojang no redirige: si lo hace, es un error y no se guarda la respuesta.
+        assert!(redirect_target(
+            "https://piston-data.mojang.com/x",
+            Some("https://github.com/x")
+        )
+        .is_err());
+    }
+
+    /// Descargas reales pequeñas: `cargo test -p kero-minecraft -- --ignored redirects_for_real`.
+    #[test]
+    #[ignore = "usa internet"]
+    fn redirects_for_real() {
+        for url in [
+            "https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_checksums.txt",
+        ] {
+            let mut b = Vec::new();
+            HttpFetcher::new()
+                .fetch(url, 16 * 1024 * 1024, &mut b, &Cancel::new())
+                .unwrap();
+            assert!(b.len() > 500, "{url}: {}", b.len());
+        }
+    }
 
     #[test]
     fn only_https_and_allowed_hosts() {

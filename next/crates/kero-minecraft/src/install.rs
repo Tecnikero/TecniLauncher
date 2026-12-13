@@ -44,6 +44,8 @@ use crate::platform::Platform;
 const WORKERS: usize = 8;
 const MAX_META_BYTES: u64 = 32 * 1024 * 1024;
 pub const LOCK_FILE: &str = "kero-install.lock";
+/// Intentos por archivo.
+const DOWNLOAD_TRIES: u64 = 3;
 const PART_SUFFIX: &str = ".kero-part";
 
 /// Carpeta compartida de archivos del juego (`<datos>/minecraft`).
@@ -175,24 +177,17 @@ fn is_sha1(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Bloqueo de la carpeta `minecraft/` mientras se instala.
-pub(crate) struct InstallLock(PathBuf);
+/// Bloqueo de la carpeta de Minecraft mientras se instala. Lo suelta el sistema si Next se cierra.
+pub(crate) struct InstallLock(#[allow(dead_code)] kero_storage::FileLock);
 
 impl InstallLock {
     pub(crate) fn acquire(layout: &Layout) -> Result<Self, McError> {
         fs::create_dir_all(layout.root())
             .map_err(|e| McError::io("No se pudo crear la carpeta minecraft", &e))?;
         let path = layout.root().join(LOCK_FILE);
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut f) => {
-                let _ = writeln!(f, "pid {}", std::process::id());
-                Ok(Self(path))
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(McError::new(
+        match kero_storage::FileLock::acquire(&path) {
+            Ok(Some(lock)) => Ok(Self(lock)),
+            Ok(None) => Err(McError::new(
                 McErrorCode::InstallLocked,
                 format!(
                     "Otra instalación está usando {} ({LOCK_FILE}).",
@@ -201,12 +196,6 @@ impl InstallLock {
             )),
             Err(e) => Err(McError::io("No se pudo crear el bloqueo", &e)),
         }
-    }
-}
-
-impl Drop for InstallLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
     }
 }
 
@@ -466,6 +455,11 @@ pub fn install(
         }
     }
 
+    // Mojang repite bibliotecas (en 1.15.2, text2speech sale dos veces): dos descargas del mismo
+    // archivo a la vez se pisarían el temporal.
+    let mut dests = std::collections::HashSet::new();
+    entries.retain(|e| dests.insert(e.dest.clone()));
+
     // 5. Comprobar lo que hay.
     let files_total = entries.len();
     let bytes_total: u64 = entries.iter().map(|e| e.size).sum();
@@ -601,7 +595,9 @@ fn worker_loop(
         let k = next.fetch_add(1, Ordering::Relaxed);
         let Some(&i) = missing.get(k) else { return };
         let e = &entries[i];
+        let attempt = std::cell::Cell::new(0u64);
         let progress = |bytes: u64| {
+            attempt.set(attempt.get() + bytes);
             let b = dl_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
             report(Progress {
                 stage: Stage::Downloading,
@@ -612,7 +608,27 @@ fn worker_loop(
                 current: Some(short(&e.url).to_owned()),
             });
         };
-        match download_entry(net, e, stop, &progress) {
+        // Un corte o un archivo que llega dañado se repite antes de dar la instalación por mala.
+        let mut tries = 1;
+        let result = loop {
+            attempt.set(0);
+            match download_entry(net, e, stop, &progress) {
+                Err(err)
+                    if tries < DOWNLOAD_TRIES
+                        && !stop.is_cancelled()
+                        && matches!(
+                            err.code,
+                            McErrorCode::Network | McErrorCode::DownloadCorrupt
+                        ) =>
+                {
+                    dl_bytes.fetch_sub(attempt.get(), Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(250 * tries));
+                    tries += 1;
+                }
+                r => break r,
+            }
+        };
+        match result {
             Ok(()) => {
                 dl_files.fetch_add(1, Ordering::Relaxed);
             }
@@ -653,7 +669,7 @@ fn entry(
 }
 
 /// Nombre de archivo sin carpetas (IDs de índice y de logging).
-fn safe_name(s: &str) -> Result<&str, McError> {
+pub(crate) fn safe_name(s: &str) -> Result<&str, McError> {
     let ok = !s.is_empty()
         && s.len() <= 64
         && s != "."
@@ -711,12 +727,6 @@ fn load_version(layout: &Layout, id: &str, net: &Net<'_>) -> Result<VersionJson,
                 format!("Mojang no tiene ninguna versión llamada «{id}»."),
             )
         })?;
-    if entry.kind != "release" {
-        return Err(McError::new(
-            McErrorCode::UnsupportedVersion,
-            format!("«{id}» es una versión {}; por ahora solo se instalan versiones normales (release).", entry.kind),
-        ));
-    }
     let bytes = net.get_bytes(&entry.url, MAX_META_BYTES)?;
     if hex_sha1(&bytes) != entry.sha1.to_ascii_lowercase() {
         return Err(corrupt(&entry.url));

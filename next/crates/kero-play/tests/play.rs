@@ -626,3 +626,22 @@ fn without_the_skin_server_it_plays_and_says_so() {
         assert!(matches!(wait_end(&s), PlayStatus::Exited { started: true, .. }));
     }
 }
+
+#[test]
+fn an_internal_panic_does_not_leave_it_preparing_forever() {
+    fn broken(_: &LaunchSpec) -> Result<GameProcess, McError> {
+        panic!("fallo a propósito")
+    }
+    let tmp = TempDir::new("panic");
+    let dir = &tmp.0;
+    let id = new_profile(dir, "Panico", LoaderChoice::Vanilla);
+    set_name(dir, "Kero_01");
+    let u = universe(platform(), |_| {});
+    let s = PlaySession::default();
+    match play(&s, dir, &id, &u, broken) {
+        PlayStatus::Failed { profile_id, .. } => assert_eq!(profile_id, id),
+        other => panic!("{other:?}"),
+    }
+    // Se puede volver a jugar.
+    assert!(matches!(play(&s, dir, &id, &u, game_quick), PlayStatus::Exited { .. }));
+}

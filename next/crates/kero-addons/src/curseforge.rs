@@ -286,39 +286,56 @@ pub(crate) fn rescue(mr: Option<&dyn Api>, list: &mut [Version]) {
     let Some(mr) = mr else { return };
     let hashes: Vec<String> = list
         .iter()
-        .filter(|v| v.url.is_empty() && v.sha1.len() == 40)
+        .filter(|v| v.url.is_empty())
         .map(|v| v.sha1.clone())
         .collect();
-    if hashes.is_empty() {
-        return;
-    }
-    let Ok(found) = mr
-        .post_json(
-            &format!("{}/version_files", crate::API),
-            &json!({ "hashes": hashes, "algorithm": "sha1" }),
-        )
-        .and_then(|b| parse(&b))
-    else {
-        return;
-    };
+    let found = modrinth_urls(mr, &hashes);
     for v in list.iter_mut().filter(|v| v.url.is_empty()) {
-        let url = found
-            .get(&v.sha1)
-            .and_then(|x| x.get("files"))
-            .and_then(Value::as_array)
-            .and_then(|fs| {
-                fs.iter().find(|f| {
-                    f.get("hashes")
-                        .and_then(|h| h.get("sha1"))
-                        .and_then(Value::as_str)
-                        .is_some_and(|h| h.eq_ignore_ascii_case(&v.sha1))
-                })
-            })
-            .map(|f| s(f, "url"));
-        if let Some(u) = url.filter(|u| u.starts_with("https://cdn.modrinth.com/")) {
-            v.url = u;
+        if let Some(u) = found.get(&v.sha1.to_ascii_lowercase()) {
+            v.url = u.clone();
         }
     }
+}
+
+/// Dónde está en Modrinth cada archivo, por su sha1 (en minúsculas). Los que no están, o si
+/// Modrinth no responde, simplemente no salen.
+pub fn modrinth_urls(mr: &dyn Api, sha1s: &[String]) -> BTreeMap<String, String> {
+    let hashes: Vec<String> = sha1s
+        .iter()
+        .filter(|h| h.len() == 40)
+        .map(|h| h.to_ascii_lowercase())
+        .collect();
+    let mut out = BTreeMap::new();
+    for chunk in hashes.chunks(200) {
+        let Ok(found) = mr
+            .post_json(
+                &format!("{}/version_files", crate::API),
+                &json!({ "hashes": chunk, "algorithm": "sha1" }),
+            )
+            .and_then(|b| parse(&b))
+        else {
+            continue;
+        };
+        for h in chunk {
+            let url = found
+                .get(h)
+                .and_then(|x| x.get("files"))
+                .and_then(Value::as_array)
+                .and_then(|fs| {
+                    fs.iter().find(|f| {
+                        f.get("hashes")
+                            .and_then(|x| x.get("sha1"))
+                            .and_then(Value::as_str)
+                            .is_some_and(|x| x.eq_ignore_ascii_case(h))
+                    })
+                })
+                .map(|f| s(f, "url"));
+            if let Some(u) = url.filter(|u| u.starts_with("https://cdn.modrinth.com/")) {
+                out.insert(h.clone(), u);
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn title_of(api: &dyn Api, project_id: &str) -> String {

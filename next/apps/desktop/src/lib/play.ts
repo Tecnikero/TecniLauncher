@@ -1,4 +1,4 @@
-import { t } from "./i18n.ts";
+import { t, tCore } from "./i18n.ts";
 // Barra de Jugar sin Svelte, para probarla con `node --test`.
 import type { InstallProgress, LibraryProfile, PlayError, PlayStatus } from "./types";
 
@@ -27,7 +27,7 @@ export function playDisabledReason(
   /** Se juega con una cuenta (Microsoft o TecniStudio): no hace falta nombre offline. */
   hasAccount = false,
 ): string | null {
-  if (profile.playBlock) return profile.playBlock.message;
+  if (profile.playBlock) return tCore(profile.playBlock.message);
   if (isBusy(status)) {
     return statusProfile(status) === profile.id
       ? null
@@ -61,7 +61,7 @@ export function progressText(p: InstallProgress | null): string {
   if (p.stage === "checking") {
     return t("Comprobando archivos: {v1} de {v2}", { v1: p.filesDone, v2: p.filesTotal });
   }
-  if (!p.bytesTotal && p.current) return t("Descargando {v1} · {v2}", { v1: p.current, v2: mb(p.bytesDone) });
+  if (!p.bytesTotal && p.current) return t("Descargando {v1} · {v2}", { v1: tCore(p.current), v2: mb(p.bytesDone) });
   return t("Descargando {v1} de {v2} archivos · {v3} de {v4}", { v1: p.filesDone, v2: p.filesTotal, v3: mb(p.bytesDone), v4: mb(p.bytesTotal) });
 }
 
@@ -134,13 +134,13 @@ export function statusView(s: PlayStatus, profileId: string): StatusView | null 
 }
 
 export function errorView(e: PlayError): StatusView {
-  return { tone: "error", title: e.message, detail: null, steps: e.recovery ?? [], lines: [] };
+  return { tone: "error", title: tCore(e.message), detail: null, steps: (e.recovery ?? []).map(tCore), lines: [] };
 }
 
 export function toPlayError(e: unknown): PlayError {
   if (e && typeof e === "object" && "code" in e && "message" in e) {
     const x = e as PlayError;
-    return { code: x.code, message: x.message, recovery: x.recovery ?? [] };
+    return { code: x.code, message: tCore(x.message), recovery: (x.recovery ?? []).map(tCore) };
   }
   return { code: "io", message: String(e), recovery: [] };
 }

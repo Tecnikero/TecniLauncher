@@ -127,6 +127,7 @@ export type ProfileErrorCode =
   | "not_found"
   | "changed"
   | "locked"
+  | "in_use"
   | "forbidden_destination"
   | "store_corrupt"
   | "store_newer_schema"
@@ -159,6 +160,13 @@ export interface ShareResult {
   shaders: number;
   textures: number;
   skipped: number;
+}
+
+/** Importación por código en marcha. */
+export interface ImportProgress {
+  done: number;
+  total: number;
+  cancelling: boolean;
 }
 
 export interface ImportResult {

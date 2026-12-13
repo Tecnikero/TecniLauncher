@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use kero_core::Settings;
 use kero_minecraft::{McError, McErrorCode};
 use kero_play::cache::{cache_size, clear_cache, CacheSummary};
+use kero_play::game_options::{self, GameOptions};
 use kero_storage::StoredSettings;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Runtime, State};
@@ -66,6 +67,68 @@ pub fn default_memory(prefs: &Prefs) -> u32 {
         .and_then(|f| kero_prefs::load(f).ok().flatten())
         .and_then(|p| p.default_memory_mb)
         .unwrap_or(kero_legacy::store::DEFAULT_MEMORY_MB)
+}
+
+/// Opciones de Minecraft para perfiles nuevos (Ajustes › Minecraft). Vacío si no se eligió ninguna.
+pub fn game_options(prefs: &Prefs) -> GameOptions {
+    prefs
+        .0
+        .as_deref()
+        .and_then(|f| kero_prefs::load(f).ok().flatten())
+        .map(|p| p.game_options)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, v)| game_options::valid(k, v))
+        .collect()
+}
+
+#[tauri::command]
+pub fn game_options_get(prefs: State<'_, Prefs>) -> GameOptions {
+    game_options(&prefs)
+}
+
+/// Guarda el conjunto entero: lo que no viene queda como lo trae Minecraft.
+#[tauri::command]
+pub fn game_options_set(
+    prefs: State<'_, Prefs>,
+    options: GameOptions,
+) -> Result<GameOptions, McError> {
+    if options.iter().any(|(k, v)| !game_options::valid(k, v)) {
+        return Err(McError::new(McErrorCode::NotPlayable, "Opción no válida."));
+    }
+    let file = prefs.0.as_deref().ok_or_else(|| {
+        io("el sistema no indica una carpeta de configuración para la app")
+    })?;
+    kero_prefs::remember_game_options(file, options).map_err(io)?;
+    Ok(game_options(&prefs))
+}
+
+/// Opciones que tiene ahora un perfil, para copiarlas a Ajustes. Solo lee.
+#[tauri::command]
+pub fn game_options_from_profile(
+    library: State<'_, Library>,
+    id: String,
+) -> Result<GameOptions, McError> {
+    let store = kero_legacy::store::load_wpf(&folder(&library)?).map_err(io)?;
+    let profile = store.state.profiles.iter().find(|p| p.id == id).ok_or_else(|| {
+        McError::new(McErrorCode::ProfileNotFound, "El perfil ya no existe.")
+    })?;
+    // Una ruta vacía o relativa leería el `options.txt` de la carpeta de trabajo.
+    let dir = std::path::Path::new(&profile.game_dir.path);
+    let found = if dir.is_absolute() {
+        game_options::read(dir)
+            .map_err(|e| McError::io("No se pudieron leer las opciones del perfil", &e))?
+    } else {
+        None
+    };
+    found
+        .filter(|o| !o.is_empty())
+        .ok_or_else(|| {
+            McError::new(
+                McErrorCode::NotPlayable,
+                "Ese perfil aún no tiene opciones guardadas. Ábrelo una vez, cambia algo y ciérralo.",
+            )
+        })
 }
 
 fn view(folder: &std::path::Path, prefs: &Prefs) -> Result<OptionsView, McError> {
@@ -174,18 +237,7 @@ pub async fn options_cache_size(library: State<'_, Library>) -> Result<CacheSumm
 #[tauri::command]
 pub async fn options_clear_cache<R: Runtime>(app: tauri::AppHandle<R>) -> Result<u64, McError> {
     let folder = folder(&app.state::<Library>())?;
-    let busy = app.state::<Play>().0.status().is_busy()
-        || app
-            .state::<crate::modpacks::Modpacks>()
-            .0
-            .status()
-            .is_busy();
-    if busy {
-        return Err(McError::new(
-            McErrorCode::Busy,
-            "Espera a que termine la partida o la instalación en marcha.",
-        ));
-    }
+    crate::not_busy(&app)?;
     tauri::async_runtime::spawn_blocking(move || clear_cache(&folder, &game_dirs(&folder)))
         .await
         .map_err(io)
@@ -245,6 +297,7 @@ impl PlayWindow {
         app: &tauri::AppHandle<R>,
         status: &kero_play::PlayStatus,
         console: bool,
+        language: &str,
     ) {
         let Some(window) = app.get_webview_window("main") else {
             return;
@@ -252,14 +305,16 @@ impl PlayWindow {
         let started = matches!(status, kero_play::PlayStatus::Running { started: true, .. });
         let hide = started && hide_on_play(&app.state::<Prefs>());
         let _ = match self.opened(started, hide, console) {
-            Some(OnPlay::Hide) => window.hide(),
+            Some(OnPlay::Hide) => {
+                crate::tray::set_visible(app, true, language);
+                window.hide()
+            }
             Some(OnPlay::Minimize) => window.minimize(),
             _ => Ok(()),
         };
         if self.closed(status.is_busy()) {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
+            crate::tray::set_visible(app, false, language);
+            crate::tray::show_main(app);
         }
     }
 }
@@ -291,7 +346,11 @@ pub fn start_background<R: Runtime>(app: tauri::AppHandle<R>) {
                 .as_ref()
                 .and_then(|s| s.state.settings.as_ref())
                 .is_some_and(|s| s.debug_console);
-            play_window.update(&app, &status, console);
+            let language = store
+                .as_ref()
+                .and_then(|s| s.state.settings.as_ref())
+                .map_or("", |s| s.language.as_str());
+            play_window.update(&app, &status, console, language);
             // (nombre, versión, loader) de lo que se juega.
             let what = |id: &str| -> Option<(String, String, String)> {
                 if let Some(cid) = id.strip_prefix("keroclient:") {
@@ -463,6 +522,14 @@ mod tests {
         kero_prefs::remember_hide_on_play(&file, true).unwrap();
         kero_prefs::remember_default_memory(&file, 6144).unwrap();
         assert!(hide_on_play(&prefs), "otra preferencia no la borra");
+        let chosen: GameOptions = [
+            ("guiScale".to_owned(), "3".to_owned()),
+            ("mala".to_owned(), "1".to_owned()),
+        ]
+        .into();
+        kero_prefs::remember_game_options(&file, chosen).unwrap();
+        assert_eq!(game_options(&prefs).len(), 1, "lo que no se conoce no se usa");
+        assert_eq!(default_memory(&prefs), 6144);
         kero_prefs::remember_hide_on_play(&file, false).unwrap();
         assert!(!hide_on_play(&prefs));
         std::fs::remove_dir_all(&dir).ok();

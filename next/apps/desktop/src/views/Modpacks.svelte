@@ -1,6 +1,6 @@
 <script lang="ts">
   import { toast } from "../lib/toast.svelte";
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   // Modpacks: busca en Modrinth o CurseForge, elige versión e instala. La instalación sigue en
   // segundo plano (Rust) y crea un perfil nuevo en Jugar al terminar.
   import { onDestroy } from "svelte";
@@ -146,7 +146,7 @@
         {/if}
       {:else if status.state === "failed"}
         <b>{t("No se pudo instalar {title}.", { title: status.title })}</b>
-        <div>{status.error.message}</div>
+        <div>{tCore(status.error.message)}</div>
       {:else if status.state === "cancelled"}
         <b>{t("Instalación de {title} cancelada.", { title: status.title })}</b> <span class="d">{t("No quedó nada a medias.")}</span>
       {/if}

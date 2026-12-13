@@ -129,6 +129,10 @@ pub struct Accounts {
     store: Box<dyn SecretStore>,
     active_file: Option<PathBuf>,
     cache: Mutex<HashMap<AccountKind, Session>>,
+    /// Una renovación de token a la vez: el de Supabase solo sirve una vez.
+    refreshing: Mutex<()>,
+    /// Guardar o borrar una sesión (almacén y caché) de una vez.
+    saving: Mutex<()>,
     /// Elección hecha en esta ejecución (vale aunque no haya carpeta de configuración).
     chosen: Mutex<Option<Active>>,
     /// Inicio de sesión de Microsoft en curso (código de dispositivo y señal de cancelar).
@@ -194,6 +198,8 @@ impl Accounts {
             store: Box::new(SystemStore),
             active_file: config_dir.map(|d| d.join(ACTIVE_FILE)),
             cache: Mutex::default(),
+            refreshing: Mutex::default(),
+            saving: Mutex::default(),
             chosen: Mutex::default(),
             pending: Mutex::default(),
             anon_key: tecnistudio::ANON_KEY.map(str::to_owned),
@@ -207,6 +213,8 @@ impl Accounts {
             store: Box::new(MemoryStore::default()),
             active_file: None,
             cache: Mutex::default(),
+            refreshing: Mutex::default(),
+            saving: Mutex::default(),
             chosen: Mutex::default(),
             pending: Mutex::default(),
             anon_key: anon_key.map(str::to_owned),
@@ -284,6 +292,17 @@ impl Accounts {
 
     /// Guarda una sesión nueva y la deja en uso.
     pub fn save(&self, s: Session) -> Result<AccountsView, AuthError> {
+        let kind = s.kind;
+        {
+            let _g = self.saving.lock().unwrap();
+            self.store_session(s)?;
+        }
+        self.set_active(kind.into())?;
+        Ok(self.view())
+    }
+
+    /// Guarda la sesión sin cambiar la cuenta en uso. Llamar con `saving` tomado.
+    fn store_session(&self, s: Session) -> Result<(), AuthError> {
         let stored = Stored {
             name: s.name.clone(),
             uuid: s.uuid.clone(),
@@ -293,24 +312,26 @@ impl Accounts {
         self.store
             .set(key(s.kind), &serde_json::to_string(&stored).unwrap())
             .map_err(|m| AuthError::new(AuthErrorCode::Unavailable, m))?;
-        let kind = s.kind;
-        self.cache.lock().unwrap().insert(kind, s);
-        self.set_active(kind.into())?;
-        Ok(self.view())
+        self.cache.lock().unwrap().insert(s.kind, s);
+        Ok(())
     }
 
     pub fn logout(&self, k: AccountKind) -> AccountsView {
-        let cached = self.cache.lock().unwrap().remove(&k);
+        // Primero se borra aquí: avisar al servidor puede tardar.
+        let cached = {
+            let _g = self.saving.lock().unwrap();
+            self.store.delete(key(k));
+            self.cache.lock().unwrap().remove(&k)
+        };
+        if self.active_raw().kind() == Some(k) {
+            let _ = self.set_active(Active::Offline);
+        }
         if let (AccountKind::Tecnistudio, Some(s)) = (k, cached) {
             tecnistudio::logout(
                 self.transport.as_ref(),
                 self.anon_key.as_deref(),
                 &s.access_token,
             );
-        }
-        self.store.delete(key(k));
-        if self.active_raw().kind() == Some(k) {
-            let _ = self.set_active(Active::Offline);
         }
         self.view()
     }
@@ -426,38 +447,49 @@ impl Accounts {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let cached = self.cache.lock().unwrap().get(&k).cloned();
-        let session = match cached {
-            Some(s) if s.valid_for(now, 300) => s,
-            _ => {
-                let stored = self.stored(k).ok_or_else(|| {
-                    AuthError::new(
-                        AuthErrorCode::InvalidCredentials,
-                        "Vuelve a iniciar sesión.",
-                    )
-                })?;
-                let t = self.transport.as_ref();
-                let fresh = match k {
-                    AccountKind::Microsoft => microsoft::refresh(t, &stored.refresh_token),
-                    AccountKind::Tecnistudio => {
-                        tecnistudio::refresh(t, self.anon_key.as_deref(), &stored.refresh_token)
-                    }
-                };
-                let fresh = match fresh {
-                    Ok(s) => s,
-                    Err(e) => {
-                        if e.code == AuthErrorCode::InvalidCredentials {
-                            // Sesión caducada o revocada: se olvida para no reintentar siempre.
-                            self.logout(k);
-                        }
-                        return Err(e);
-                    }
-                };
-                // El refresh token puede cambiar en cada uso (Supabase siempre).
-                self.save(fresh.clone())?;
-                fresh
-            }
+        let cached = || {
+            self.cache
+                .lock()
+                .unwrap()
+                .get(&k)
+                .filter(|s| s.valid_for(now, 300))
+                .cloned()
         };
-        Ok(session)
+        if let Some(s) = cached() {
+            return Ok(s);
+        }
+        let _one = self.refreshing.lock().unwrap();
+        // Quizá la renovó otro mientras se esperaba.
+        if let Some(s) = cached() {
+            return Ok(s);
+        }
+        let again =
+            || AuthError::new(AuthErrorCode::InvalidCredentials, "Vuelve a iniciar sesión.");
+        let used = self.stored(k).ok_or_else(again)?.refresh_token;
+        let t = self.transport.as_ref();
+        let fresh = match k {
+            AccountKind::Microsoft => microsoft::refresh(t, &used),
+            AccountKind::Tecnistudio => tecnistudio::refresh(t, self.anon_key.as_deref(), &used),
+        };
+        // Mientras tanto se pudo cerrar la sesión o entrar con otra: esa decisión manda.
+        let same = || self.stored(k).is_some_and(|s| s.refresh_token == used);
+        match fresh {
+            Ok(fresh) => {
+                let _g = self.saving.lock().unwrap();
+                if !same() {
+                    return Err(again());
+                }
+                // El refresh token puede cambiar en cada uso (Supabase siempre).
+                self.store_session(fresh.clone())?;
+                Ok(fresh)
+            }
+            Err(e) => {
+                if e.code == AuthErrorCode::InvalidCredentials && same() {
+                    // Sesión caducada o revocada: se olvida para no reintentar siempre.
+                    self.logout(k);
+                }
+                Err(e)
+            }
+        }
     }
 }

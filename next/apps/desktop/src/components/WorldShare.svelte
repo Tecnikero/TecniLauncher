@@ -4,7 +4,7 @@
   // esta tarjeta solo sale si hay algo en marcha: compartiendo, conectado o dentro de un mundo.
   // Ver docs/architecture/kero-next-mundos-p2p.md.
   import { onDestroy } from "svelte";
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   import { reloadLibrary, worldHostKick, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
   import { canJoinWorld, parseWorldInvite } from "../lib/invite";
   import { toPlayError } from "../lib/play";
@@ -47,7 +47,7 @@
     try {
       const j = await worldJoinView();
       joined = j.active;
-      if (j.closed) toast.info(t(j.closed));
+      if (j.closed) toast.info(tCore(j.closed));
     } catch {
       // Siguiente ciclo.
     }

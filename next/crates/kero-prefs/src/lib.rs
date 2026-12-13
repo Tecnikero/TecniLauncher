@@ -10,6 +10,7 @@
 //! - Leer no crea nada. Un archivo que falta es «primer inicio», no un error.
 //! - Un archivo de una versión más nueva no se sobrescribe.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -39,6 +40,10 @@ pub struct Preferences {
     /// Ajustes › «RAM predeterminada» para perfiles nuevos (MB). `None` = 4 GB, como el WPF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_memory_mb: Option<u32>,
+    /// Ajustes › Minecraft: opciones de `options.txt` para perfiles nuevos, solo las elegidas. Las
+    /// valida `kero_play::game_options`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_options: BTreeMap<String, String>,
 }
 
 impl Default for Preferences {
@@ -48,6 +53,7 @@ impl Default for Preferences {
             library_folder: None,
             hide_on_play: false,
             default_memory_mb: None,
+            game_options: BTreeMap::new(),
         }
     }
 }
@@ -219,6 +225,20 @@ pub fn remember_hide_on_play(file: &Path, hide: bool) -> Result<(), PrefsError> 
         Err(e) => return Err(e),
     };
     prefs.hide_on_play = hide;
+    save(file, &prefs)
+}
+
+/// Guarda las opciones de Minecraft para perfiles nuevos, conservando el resto de preferencias.
+pub fn remember_game_options(
+    file: &Path,
+    options: BTreeMap<String, String>,
+) -> Result<(), PrefsError> {
+    let mut prefs = match load(file) {
+        Ok(p) => p.unwrap_or_default(),
+        Err(PrefsError::Corrupt { .. }) => Preferences::default(),
+        Err(e) => return Err(e),
+    };
+    prefs.game_options = options;
     save(file, &prefs)
 }
 

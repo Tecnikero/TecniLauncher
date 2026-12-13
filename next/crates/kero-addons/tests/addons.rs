@@ -338,3 +338,50 @@ fn curseforge_identifies_by_fingerprint() {
     let k = curseforge::identify(&api, &list_installed(&dir, Kind::Mod)).unwrap();
     assert_eq!(k["jei.jar"].project_id, "238222");
 }
+
+#[test]
+fn an_update_is_never_an_older_version() {
+    let api = FakeApi::default();
+    api.on(&format!("{API}/project/A/version"), json!([
+        ver("A", "v3", "a-3.jar", b"3", "beta", json!([])),
+        ver("A", "v2", "a-2.jar", b"2", "release", json!([])),
+        ver("A", "v1", "a-1.jar", b"1", "release", json!([]))
+    ]));
+    let list = versions(&api, Source::Modrinth, &MOD, "A").unwrap();
+    let to = |id: &str| update_for(&list, id).map(|v| v.version_id.clone());
+    assert_eq!(to("v1").as_deref(), Some("v2"));
+    assert_eq!(to("v2"), None);
+    assert_eq!(to("v3"), None, "una beta más nueva no baja a la estable");
+    // Instalada una de otra versión de Minecraft: se ofrece la de esta.
+    assert_eq!(to("otra").as_deref(), Some("v2"));
+}
+
+#[test]
+fn updating_never_leaves_the_mod_twice_nor_removes_it() {
+    let api = FakeApi::default();
+    let fake = FakeMojang::default();
+    api.on(&format!("{API}/version/v2"), ver("A", "v2", "a-2.jar", b"2", "release", json!([])));
+    fake.put("https://cdn.modrinth.com/data/A/a-2.jar", b"2".to_vec());
+    let dir = tmp("update");
+    let mods = dir.join("mods");
+    std::fs::create_dir_all(&mods).unwrap();
+    let go = || {
+        let t = MOD;
+        install(&api, Source::Modrinth, &fake, &dir, &t, "A", Some("v2"), &Cancel::new()).unwrap()
+    };
+    // Normal.
+    std::fs::write(mods.join("a-1.jar"), b"1").unwrap();
+    replace_old(&dir, Kind::Mod, "a-1.jar", &go()).unwrap();
+    assert!(mods.join("a-2.jar").exists() && !mods.join("a-1.jar").exists());
+    // La nueva ya estaba (quedaron las dos de antes): se quita la vieja.
+    std::fs::write(mods.join("a-1.jar"), b"1").unwrap();
+    let r = go();
+    assert!(r.installed.is_empty());
+    replace_old(&dir, Kind::Mod, "a-1.jar", &r).unwrap();
+    assert!(mods.join("a-2.jar").exists() && !mods.join("a-1.jar").exists());
+    // El viejo no se puede borrar (Minecraft abierto): se deshace.
+    std::fs::remove_file(mods.join("a-2.jar")).unwrap();
+    let r = go();
+    assert!(replace_old(&dir, Kind::Mod, "no-esta.jar", &r).is_err());
+    assert!(!mods.join("a-2.jar").exists());
+}

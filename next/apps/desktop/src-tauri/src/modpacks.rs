@@ -87,6 +87,7 @@ pub fn modpacks_install<R: Runtime>(
             title,
             icon_url: icon_url.filter(|u| u.starts_with("https://")),
             memory_mb: Some(crate::options::default_memory(&app.state::<crate::Prefs>())),
+            game_options: crate::options::game_options(&app.state::<crate::Prefs>()),
         },
         api,
         Arc::new(HttpFetcher::new()),

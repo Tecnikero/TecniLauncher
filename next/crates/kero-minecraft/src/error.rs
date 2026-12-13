@@ -94,7 +94,6 @@ fn recovery_for(code: McErrorCode) -> Vec<String> {
         ]),
         McErrorCode::InstallLocked => s(&[
             "Espera a que termine la otra instalación o cierra la otra ventana de Next.",
-            "Si no hay ninguna, borra minecraft/kero-install.lock en la carpeta de datos.",
         ]),
         McErrorCode::Cancelled => {
             s(&["Lo ya comprobado se conserva. Puedes volver a pulsar Jugar."])

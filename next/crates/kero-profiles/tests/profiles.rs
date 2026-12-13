@@ -356,3 +356,22 @@ fn deleting_removes_the_profile_and_only_its_instances_folder() {
     assert_eq!(r.json("perfiles.json").as_array().unwrap().len(), n);
     assert!(delete_profile(&r.0, r.revision(), "Para borrar", &opts()).is_err());
 }
+
+#[test]
+fn deleting_keeps_a_folder_that_another_profile_uses() {
+    let r = Root::new("shared");
+    create_profile(&r.0, r.revision(), &input("Uno"), &opts()).unwrap();
+    create_profile(&r.0, r.revision(), &input("Dos"), &opts()).unwrap();
+    let dir = r.0.join("Instances").join("Uno");
+    let mut v = r.json("perfiles.json");
+    for p in v.as_array_mut().unwrap() {
+        if p["Nombre"] == "Dos" {
+            p["RutaCarpeta"] = json!(dir.to_str().unwrap());
+        }
+    }
+    r.put("perfiles.json", &v);
+    delete_profile(&r.0, r.revision(), "Uno", &opts()).unwrap();
+    assert!(dir.is_dir(), "la usa «Dos»");
+    delete_profile(&r.0, r.revision(), "Dos", &opts()).unwrap();
+    assert!(!dir.exists(), "ya no la usa nadie");
+}

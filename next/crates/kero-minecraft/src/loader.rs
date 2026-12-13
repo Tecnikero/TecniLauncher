@@ -392,6 +392,18 @@ fn get(fetcher: &dyn Fetcher, url: &str, max: u64, cancel: &Cancel) -> Result<Ve
     Ok(buf)
 }
 
+/// Nombre completo de una versión de Forge en su Maven. Muchas de 1.7 a 1.12 llevan un sufijo
+/// (`1.8.9-11.15.1.2318-1.8.9`) que KeroClient y los modpacks no ponen.
+fn forge_suffixed(xml: &str, minecraft: &str, v: &str) -> Option<String> {
+    let prefix = format!("{minecraft}-{v}-");
+    xml.split("<version>")
+        .skip(1)
+        .filter_map(|s| s.split("</version>").next())
+        .map(str::trim)
+        .find(|s| s.starts_with(&prefix))
+        .map(|s| s[minecraft.len() + 1..].to_owned())
+}
+
 fn installer_url(loader: CatalogLoader, minecraft: &str, v: &str) -> String {
     match loader {
         CatalogLoader::Forge => format!(
@@ -426,9 +438,19 @@ fn run_installer(
         ));
     }
     step(format!("instalador de {label}"));
-    let url = installer_url(loader, minecraft, loader_version);
-    let expected = get(fetcher, &format!("{url}.sha1"), 1024, cancel).map_err(|e| {
-        if e.code == McErrorCode::Network && e.message.contains("respondió 4") {
+    let missing = |e: &McError| e.code == McErrorCode::Network && e.message.contains("respondió 4");
+    let mut url = installer_url(loader, minecraft, loader_version);
+    let mut hash = get(fetcher, &format!("{url}.sha1"), 1024, cancel);
+    if loader == CatalogLoader::Forge && hash.as_ref().err().map_or(false, missing) {
+        let xml = get(fetcher, crate::catalog::FORGE_METADATA, MAX_META, cancel)?;
+        if let Some(full) = forge_suffixed(&String::from_utf8_lossy(&xml), minecraft, loader_version)
+        {
+            url = installer_url(loader, minecraft, &full);
+            hash = get(fetcher, &format!("{url}.sha1"), 1024, cancel);
+        }
+    }
+    let expected = hash.map_err(|e| {
+        if missing(&e) {
             McError::new(
                 McErrorCode::VersionNotFound,
                 format!("{label} {loader_version} no existe para Minecraft {minecraft}."),
@@ -614,6 +636,21 @@ mod tests {
         );
         assert!(maven_path("bad").is_none());
         assert_eq!(lib_key("org.ow2.asm:asm:9.6"), "org.ow2.asm:asm");
+    }
+
+    #[test]
+    fn old_forge_versions_have_a_suffix() {
+        let xml = "<versions>
+            <version>1.8.9-11.15.1.23180-1.8.9</version>
+            <version>1.8.9-11.15.1.2318-1.8.9</version>
+            <version>1.7.10-10.13.4.1614-1.7.10</version>
+            <version>1.12.2-14.23.5.2860</version></versions>";
+        assert_eq!(
+            forge_suffixed(xml, "1.8.9", "11.15.1.2318").as_deref(),
+            Some("11.15.1.2318-1.8.9")
+        );
+        assert_eq!(forge_suffixed(xml, "1.12.2", "14.23.5.2860"), None);
+        assert_eq!(forge_suffixed(xml, "1.8.9", "11.15.1"), None);
     }
 
     #[test]

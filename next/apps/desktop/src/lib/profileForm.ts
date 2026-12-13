@@ -1,4 +1,4 @@
-import { t } from "./i18n.ts";
+import { t, tCore } from "./i18n.ts";
 // Formulario «Crear perfil» / «Editar perfil», sin Svelte, para probarlo con `node --test`.
 // La validación de verdad está en Rust (`kero-profiles`): aquí solo se arma la entrada y se
 // reparten los errores por campo. El formulario nunca envía rutas.
@@ -139,7 +139,12 @@ export function isDirty(form: FormState, initial: FormState): boolean {
 export function toProfileError(e: unknown): ProfileError {
   if (e && typeof e === "object" && "code" in e && "message" in e) {
     const o = e as Partial<ProfileError> & { code: ProfileErrorCode; message: string };
-    return { code: o.code, message: o.message, fields: o.fields ?? [], recovery: o.recovery ?? [] };
+    return {
+      code: o.code,
+      message: tCore(o.message),
+      fields: (o.fields ?? []).map((f) => ({ ...f, message: tCore(f.message) })),
+      recovery: (o.recovery ?? []).map(tCore),
+    };
   }
   return { code: "io", message: String(e), fields: [], recovery: [] };
 }
@@ -170,20 +175,21 @@ export function withoutField(err: ProfileError | null, field: ProfileField): Pro
 }
 
 const TITLES: Partial<Record<ProfileErrorCode, string>> = {
-  no_folder: t("No hay carpeta .TecniLauncher abierta"),
-  changed: t("Los datos cambiaron mientras editabas"),
-  not_found: t("El perfil ya no existe"),
-  locked: t("La carpeta está bloqueada"),
-  forbidden_destination: t("Carpeta no permitida"),
-  store_corrupt: t("Los datos de perfiles.json o config.json están dañados"),
-  store_newer_schema: t("Datos de una versión más nueva de Next"),
-  store_unexpected_link: t("Archivo de datos no admitido"),
-  write_failed: t("No se pudo guardar"),
-  write_unverified: t("No se pudo comprobar el guardado"),
+  no_folder: "No hay carpeta .TecniLauncher abierta",
+  changed: "Los datos cambiaron mientras editabas",
+  not_found: "El perfil ya no existe",
+  locked: "La carpeta está bloqueada",
+  in_use: "El perfil está en uso",
+  forbidden_destination: "Carpeta no permitida",
+  store_corrupt: "Los datos de perfiles.json o config.json están dañados",
+  store_newer_schema: "Datos de una versión más nueva de Next",
+  store_unexpected_link: "Archivo de datos no admitido",
+  write_failed: "No se pudo guardar",
+  write_unverified: "No se pudo comprobar el guardado",
 };
 
 export function errorTitle(err: ProfileError): string {
-  return TITLES[err.code] ?? t("No se pudo guardar");
+  return t(TITLES[err.code] ?? "No se pudo guardar");
 }
 
 /**

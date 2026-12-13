@@ -7,6 +7,7 @@
   import Icon from "../components/Icon.svelte";
   import OfflineName from "../components/OfflineName.svelte";
   import AccountsPanel from "../components/AccountsPanel.svelte";
+  import MinecraftOptions from "../components/MinecraftOptions.svelte";
   import {
     openLink,
     optionsCacheSize,
@@ -185,15 +186,17 @@
     onLibrary(v);
   }
 
-  type Tab = "launcher" | "personal" | "account";
+  type Tab = "launcher" | "minecraft" | "personal" | "account";
   let tab = $state<Tab>("launcher");
   const tabs: { id: Tab; label: string }[] = [
     { id: "launcher", label: t("Launcher") },
+    { id: "minecraft", label: "Minecraft" },
     { id: "personal", label: t("Personalización") },
     { id: "account", label: t("Cuenta") },
   ];
   const tabEls: Record<Tab, HTMLButtonElement | undefined> = {
     launcher: undefined,
+    minecraft: undefined,
     personal: undefined,
     account: undefined,
   };
@@ -263,7 +266,7 @@
             <label class="row">
               <div class="txt">
                 <div class="t">{t("Ocultar el launcher al jugar")}</div>
-                <div class="d">{t("Si no, se minimiza. Vuelve a aparecer al cerrar el juego.")}</div>
+                <div class="d">{t("Si no, se minimiza. Vuelve al cerrar el juego, o antes desde el icono junto al reloj.")}</div>
               </div>
               <input type="checkbox" checked={options.hideOnPlay} onchange={(e) => save({ hideOnPlay: e.currentTarget.checked })} />
             </label>
@@ -436,6 +439,10 @@
         </div>
       </section>
 
+    </div>
+  {:else if tab === "minecraft"}
+    <div role="tabpanel" id="panel-minecraft" aria-labelledby="tab-minecraft" class="panel">
+      {#if visible}<MinecraftOptions />{/if}
     </div>
   {:else if tab === "personal"}
     <div role="tabpanel" id="panel-personal" aria-labelledby="tab-personal" class="panel">

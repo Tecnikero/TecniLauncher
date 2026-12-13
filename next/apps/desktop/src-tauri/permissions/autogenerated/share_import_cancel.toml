@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-share-import-cancel"
+description = "Enables the share_import_cancel command without any pre-configured scope."
+commands.allow = ["share_import_cancel"]
+
+[[permission]]
+identifier = "deny-share-import-cancel"
+description = "Denies the share_import_cancel command without any pre-configured scope."
+commands.deny = ["share_import_cancel"]

@@ -144,7 +144,10 @@ pub fn build(
     // Solo en el formato antiguo (`minecraftArguments`).
     vars.insert("auth_session", token);
     vars.insert("user_properties", "{}".to_owned());
-    vars.insert("game_assets", path_str(&layout.assets()));
+    vars.insert(
+        "game_assets",
+        path_str(&crate::assets::game_assets(layout, v, &opts.game_dir)),
+    );
     vars.insert("clientid", String::new());
     vars.insert("auth_xuid", xuid);
     vars.insert("user_type", user_type);

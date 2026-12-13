@@ -16,8 +16,10 @@ publish = false
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = [] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.9"
+# Abrir Next otra vez muestra la ventana que ya existe.
+tauri-plugin-single-instance = "2"
 # Avisos del sistema (invitaciones y mensajes con el launcher oculto).
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }

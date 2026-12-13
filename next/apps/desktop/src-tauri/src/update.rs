@@ -148,9 +148,39 @@ pub async fn update_check() -> Option<UpdateInfo> {
     })
 }
 
-/// Baja el instalador, lo comprueba, lo abre y cierra Next.
+/// Página de la versión en GitHub a partir del enlace del instalador de Windows
+/// (`…/releases/download/<etiqueta>/<archivo>` → `…/releases/tag/<etiqueta>`).
+fn release_page(download: &str) -> Option<String> {
+    let parts: Vec<&str> = download.strip_prefix("https://github.com/")?.split('/').collect();
+    let [owner, repo, "releases", "download", tag, _file] = parts[..] else {
+        return None;
+    };
+    let ok = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('.')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    (ok(owner) && ok(repo) && ok(tag))
+        .then(|| format!("https://github.com/{owner}/{repo}/releases/tag/{tag}"))
+}
+
+/// En Windows baja el instalador, lo comprueba, lo abre y cierra Next. `next.json` solo tiene el
+/// instalador de Windows: en Linux y macOS abre la página de la versión y devuelve `true`.
 #[tauri::command]
-pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), McError> {
+pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<bool, McError> {
+    let unexpected =
+        |_| McError::new(McErrorCode::Io, "La actualización terminó de forma inesperada.");
+    if !cfg!(windows) {
+        return tauri::async_runtime::spawn_blocking(|| {
+            let page = release_page(&remote()?.link_descarga)
+                .ok_or_else(|| net("El archivo de versión no es válido."))?;
+            crate::personal::open_url(&page).map(|_| true)
+        })
+        .await
+        .map_err(unexpected)?;
+    }
+    // Al terminar se cierra Next: no puede ser a media descarga ni con una partida abierta.
+    crate::not_busy(&app)?;
     let path = tauri::async_runtime::spawn_blocking(|| -> Result<std::path::PathBuf, McError> {
         let r = remote()?;
         if !newer(&r.version_mas_reciente, env!("CARGO_PKG_VERSION")) {
@@ -170,12 +200,14 @@ pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
         Ok(file)
     })
     .await
-    .map_err(|_| McError::new(McErrorCode::Io, "La actualización terminó de forma inesperada."))??;
+    .map_err(unexpected)??;
+    // Pudo empezar algo mientras bajaba.
+    crate::not_busy(&app)?;
     std::process::Command::new(&path)
         .spawn()
         .map_err(|e| McError::io("No se pudo abrir el instalador", &e))?;
     app.exit(0);
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -189,6 +221,23 @@ mod unit {
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("basura", "0.1.0"));
         assert!(newer("0.1.1-beta", "0.1.0"));
+    }
+
+    #[test]
+    fn pagina_de_la_version() {
+        assert_eq!(
+            release_page("https://github.com/Tecnikero/TecniLauncher/releases/download/next-v0.1.4/a-setup.exe").unwrap(),
+            "https://github.com/Tecnikero/TecniLauncher/releases/tag/next-v0.1.4"
+        );
+        for mal in [
+            "http://github.com/a/b/releases/download/v1/x",
+            "https://evil.com/a/b/releases/download/v1/x",
+            "https://github.com/a/b/releases/download/../x",
+            "https://github.com/a/b/releases/download/v1/x/y",
+            "https://github.com/a/b/raw/x",
+        ] {
+            assert!(release_page(mal).is_none(), "{mal}");
+        }
     }
 
     #[test]

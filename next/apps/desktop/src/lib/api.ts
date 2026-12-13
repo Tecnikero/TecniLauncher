@@ -16,6 +16,7 @@ import type {
   ReportReason,
   SocialUser,
   AddonUpdate,
+  ImportProgress,
   ImportResult,
   ShareResult,
   AccountKind,
@@ -47,12 +48,15 @@ import type {
   StartupLibrary,
   ViewError,
 } from "./types";
+import type { GameOptions } from "./gameOptions";
+import { tCore } from "./i18n";
 import { toProfileError } from "./profileForm";
 import { toPlayError } from "./play";
 
 function toViewError(e: unknown): ViewError {
   if (e && typeof e === "object" && "code" in e && "message" in e) {
-    return e as ViewError;
+    const x = e as ViewError;
+    return { ...x, message: tCore(x.message) };
   }
   return { code: "io", message: String(e) };
 }
@@ -176,8 +180,9 @@ export interface UpdateInfo {
 }
 /** Versión nueva de Next (o `null`). */
 export const updateCheck = () => call<UpdateInfo | null>("update_check");
-/** Baja el instalador, comprueba hash y firma, lo abre y cierra Next. */
-export const updateInstall = () => playCall<null>("update_install");
+/** Windows: baja el instalador, lo comprueba, lo abre y cierra Next. Linux y macOS: abre la página
+ *  de la versión en el navegador y devuelve `true`. */
+export const updateInstall = () => playCall<boolean>("update_install");
 /** ¿Toca mostrar la bienvenida o preguntar por las estadísticas? */
 export const onboardingGet = () => call<{ showWelcome: boolean; askConsent: boolean }>("onboarding_get");
 export const onboardingDone = (welcome: boolean, consent: boolean) => call<null>("onboarding_done", { welcome, consent });
@@ -211,6 +216,11 @@ export const optionsGet = () => playCall<Options>("options_get");
 export const optionsSet = (options: Options) => playCall<Options>("options_set", { options });
 export const optionsCacheSize = () => playCall<CacheSummary>("options_cache_size");
 export const optionsClearCache = () => playCall<number>("options_clear_cache");
+/** Opciones de Minecraft para perfiles nuevos (solo las elegidas). */
+export const gameOptionsGet = () => playCall<GameOptions>("game_options_get");
+export const gameOptionsSet = (options: GameOptions) => playCall<GameOptions>("game_options_set", { options });
+/** Las que tiene ahora un perfil. Solo lee. */
+export const gameOptionsFromProfile = (id: string) => playCall<GameOptions>("game_options_from_profile", { id });
 /** Al abrirse el juego: oculta o minimiza la ventana; Rust la vuelve a mostrar al terminar. */
 /** Consola de depuración: texto nuevo del registro del juego desde `offset`. */
 export const consoleRead = (file: string, offset: number) =>
@@ -230,6 +240,10 @@ export const shareCreate = (profileId: string, mods: boolean, shaders: boolean, 
   playCall<ShareResult>("share_create", { profileId, mods, shaders, textures });
 /** Crea un perfil desde un código de 6 dígitos. */
 export const shareImport = (code: string) => playCall<ImportResult>("share_import", { code });
+/** Avance de la importación; `null` si no hay ninguna. */
+export const shareImportStatus = () => playCall<ImportProgress | null>("share_import_status");
+/** Cancela: se borra el perfil a medias. */
+export const shareImportCancel = () => playCall<ImportProgress | null>("share_import_cancel");
 
 // --- Amigos (cuenta activa Microsoft o TecniStudio; los tokens no salen de Rust) ---
 const friends = <T>(action: string, args?: Record<string, unknown>) =>

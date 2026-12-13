@@ -10,6 +10,7 @@
 //!   usa ni se cambia el Java del sistema.
 //! - Cuenta offline: UUID igual al del launcher WPF; no es una cuenta oficial.
 
+mod assets;
 pub mod authlib;
 pub mod catalog;
 pub mod error;
@@ -23,6 +24,7 @@ pub mod process;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use assets::prepare_named_assets;
 pub use error::{McError, McErrorCode};
 pub use install::{install, Installed, Layout, Progress, Stage};
 pub use launch::{

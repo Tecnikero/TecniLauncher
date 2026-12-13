@@ -212,6 +212,12 @@ pub struct LoggingFile {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AssetIndex {
+    /// 1.6 a 1.7.2: el juego los busca por nombre en `assets/virtual/` (ver `assets`).
+    #[serde(default, rename = "virtual")]
+    pub is_virtual: bool,
+    /// 1.5.2 y anteriores: en `resources/` de la carpeta del juego.
+    #[serde(default)]
+    pub map_to_resources: bool,
     pub objects: BTreeMap<String, AssetObject>,
 }
 

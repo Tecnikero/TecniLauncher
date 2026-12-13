@@ -2,18 +2,22 @@
 //! (`ShareService.cs`). El manifiesto se guarda en Supabase de TecniStudio con el mismo formato,
 //! así que los códigos sirven entre el WPF y Next.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use kero_addons::curseforge;
-use kero_addons::{Kind, ModrinthHttp, Source, Target};
+use kero_addons::{Api, Kind, ModrinthHttp, Source, Target};
 use kero_auth::tecnistudio::{ANON_KEY, SUPABASE_URL};
 use kero_auth::{Body, HttpTransport, Request, Transport};
-use kero_minecraft::{Cancel, HttpFetcher, McError, McErrorCode};
-use kero_profiles::{create_profile, GameInput, IconInput, LoaderChoice, ProfileInput, SaveOptions};
+use kero_minecraft::{Cancel, Fetcher, HttpFetcher, McError, McErrorCode};
+use kero_play::game_options::{self, GameOptions};
+use kero_profiles::{
+    create_profile, delete_profile, GameInput, IconInput, LoaderChoice, ProfileInput, SaveOptions,
+};
 use kero_storage::StoredLoader;
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{Manager, Runtime};
+use tauri::{Manager, Runtime, State};
 
 use crate::addons::{api, blocking};
 use crate::Library;
@@ -319,8 +323,66 @@ pub struct ImportResult {
     pub failed: Vec<String>,
 }
 
+/// Avance de la importación en marcha: archivos del código ya tratados.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    pub done: usize,
+    pub total: usize,
+    pub cancelling: bool,
+}
+
+/// Importación por código en marcha (una a la vez).
+#[derive(Default)]
+pub struct ShareImport(Mutex<Option<(ImportProgress, Cancel)>>);
+
+impl ShareImport {
+    fn begin(&self) -> Result<Cancel, McError> {
+        let mut st = self.0.lock().unwrap();
+        if st.is_some() {
+            return Err(McError::new(McErrorCode::Busy, "Ya se está importando un código."));
+        }
+        let cancel = Cancel::new();
+        *st = Some((ImportProgress::default(), cancel.clone()));
+        Ok(cancel)
+    }
+    fn set(&self, done: usize, total: usize) {
+        if let Some((p, _)) = self.0.lock().unwrap().as_mut() {
+            (p.done, p.total) = (done, total);
+        }
+    }
+    fn end(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+    pub fn is_busy(&self) -> bool {
+        self.0.lock().unwrap().is_some()
+    }
+    fn view(&self) -> Option<ImportProgress> {
+        self.0.lock().unwrap().as_ref().map(|(p, _)| p.clone())
+    }
+    fn cancel(&self) -> Option<ImportProgress> {
+        if let Some((p, c)) = self.0.lock().unwrap().as_mut() {
+            p.cancelling = true;
+            c.cancel();
+        }
+        self.view()
+    }
+}
+
+/// `null` si no se está importando nada.
+#[tauri::command]
+pub fn share_import_status(state: State<'_, ShareImport>) -> Option<ImportProgress> {
+    state.view()
+}
+
+#[tauri::command]
+pub fn share_import_cancel(state: State<'_, ShareImport>) -> Option<ImportProgress> {
+    state.cancel()
+}
+
 /// Crea un perfil desde un código: baja el manifiesto, crea el perfil (nombre libre, 4 GB como el
-/// WPF) y baja cada archivo con su hash. Si falla antes de crear el perfil, no queda nada.
+/// WPF) y baja cada archivo con su hash. Si falla antes de crear el perfil, o se cancela, no queda
+/// nada. El avance se consulta con `share_import_status`.
 #[tauri::command]
 pub async fn share_import<R: Runtime>(
     app: tauri::AppHandle<R>,
@@ -333,8 +395,12 @@ pub async fn share_import<R: Runtime>(
     key()?;
     let dest = library(&app)?;
     let mem = crate::options::default_memory(&app.state::<crate::Prefs>());
-    blocking(move || {
+    let options = crate::options::game_options(&app.state::<crate::Prefs>());
+    let cancel = app.state::<ShareImport>().begin()?;
+    let bg = app.clone();
+    let result = blocking(move || {
         let (status, body) = rpc("obtener_perfil_compartido", json!({ "p_codigo": code }))?;
+        cancel.check()?;
         if !(200..300).contains(&status) {
             return Err(err(format!("El servidor respondió {status}.")));
         }
@@ -342,65 +408,103 @@ pub async fn share_import<R: Runtime>(
         if v.is_null() {
             return Err(McError::new(McErrorCode::ProfileNotFound, "El código no existe o ya expiró."));
         }
-        let m = parse_manifest(&v)?;
-
-        let store = kero_legacy::store::load_wpf(&dest)
-            .map_err(|e| McError::new(McErrorCode::Io, e.to_string()))?;
-        let taken = |n: &str| {
-            kero_legacy::store::instance_dir(&dest, n).exists()
-                || store.state.profiles.iter().any(|p| p.name.eq_ignore_ascii_case(n))
-        };
-        let mut name = m.name.clone();
-        let mut i = 1;
-        while taken(&name) {
-            name = format!("{} ({i})", m.name);
-            i += 1;
-        }
-        let input = ProfileInput {
-            name: name.clone(),
-            game: Some(GameInput {
-                minecraft_version: m.minecraft.clone(),
-                loader: m.loader,
-                loader_version: (!m.loader_version.is_empty()).then(|| m.loader_version.clone()),
-            }),
-            memory_mb: Some(mem),
-            icon: IconInput::Default,
-        };
-        let saved = create_profile(&dest, store.state.revision, &input, &SaveOptions::default())
-            .map_err(|e| McError::new(McErrorCode::Rejected, e.message))?;
-        let game_dir = kero_legacy::store::instance_dir(&dest, &saved.profile_id);
-        let loader = match m.loader {
-            LoaderChoice::Vanilla => None,
-            LoaderChoice::Fabric => Some("fabric"),
-            LoaderChoice::Forge => Some("forge"),
-            LoaderChoice::NeoForge => Some("neoforge"),
-            LoaderChoice::Quilt => Some("quilt"),
-        };
-        let fetcher = HttpFetcher::new();
-        let mut installed = 0;
-        let mut failed = vec![];
-        for (kind, e) in &m.files {
-            let t = Target { kind: *kind, minecraft: &m.minecraft, loader };
-            let r = api(e.source).and_then(|a| {
-                kero_addons::install(
-                    a.as_ref(),
-                    e.source,
-                    &fetcher,
-                    &game_dir,
-                    &t,
-                    &e.project_id,
-                    Some(&e.version_id),
-                    &Cancel::new(),
-                )
-            });
-            match r {
-                Ok(rep) => installed += rep.installed.len(),
-                Err(x) => failed.push(format!("{} ({})", e.project_id, x.message)),
-            }
-        }
-        Ok(ImportResult { profile_id: saved.profile_id, name, installed, failed })
+        let state = bg.state::<ShareImport>();
+        fill(&dest, &parse_manifest(&v)?, mem, &options, &api, &HttpFetcher::new(), &cancel, &|d, t| {
+            state.set(d, t)
+        })
     })
-    .await
+    .await;
+    app.state::<ShareImport>().end();
+    result
+}
+
+/// Crea el perfil del manifiesto y baja sus archivos. Si se cancela, borra el perfil y su carpeta.
+fn fill(
+    dest: &Path,
+    m: &Manifest,
+    mem: u32,
+    options: &GameOptions,
+    api: &dyn Fn(Source) -> Result<Box<dyn Api>, McError>,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+    on: &dyn Fn(usize, usize),
+) -> Result<ImportResult, McError> {
+    let store = kero_legacy::store::load_wpf(dest)
+        .map_err(|e| McError::new(McErrorCode::Io, e.to_string()))?;
+    let taken = |n: &str| {
+        kero_legacy::store::instance_dir(dest, n).exists()
+            || store.state.profiles.iter().any(|p| p.name.eq_ignore_ascii_case(n))
+    };
+    let mut name = m.name.clone();
+    let mut i = 1;
+    while taken(&name) {
+        name = format!("{} ({i})", m.name);
+        i += 1;
+    }
+    let input = ProfileInput {
+        name: name.clone(),
+        game: Some(GameInput {
+            minecraft_version: m.minecraft.clone(),
+            loader: m.loader,
+            loader_version: (!m.loader_version.is_empty()).then(|| m.loader_version.clone()),
+        }),
+        memory_mb: Some(mem),
+        icon: IconInput::Default,
+    };
+    let saved = create_profile(dest, store.state.revision, &input, &SaveOptions::default())
+        .map_err(|e| McError::new(McErrorCode::Rejected, e.message))?;
+    let game_dir = kero_legacy::store::instance_dir(dest, &saved.profile_id);
+    let _ = game_options::write_new(&game_dir, &m.minecraft, options);
+    let loader = match m.loader {
+        LoaderChoice::Vanilla => None,
+        LoaderChoice::Fabric => Some("fabric"),
+        LoaderChoice::Forge => Some("forge"),
+        LoaderChoice::NeoForge => Some("neoforge"),
+        LoaderChoice::Quilt => Some("quilt"),
+    };
+    let total = m.files.len();
+    let mut installed = 0;
+    let mut failed = vec![];
+    for (n, (kind, e)) in m.files.iter().enumerate() {
+        if cancel.is_cancelled() {
+            break;
+        }
+        on(n, total);
+        let t = Target { kind: *kind, minecraft: &m.minecraft, loader };
+        let r = api(e.source).and_then(|a| {
+            kero_addons::install(
+                a.as_ref(),
+                e.source,
+                fetcher,
+                &game_dir,
+                &t,
+                &e.project_id,
+                Some(&e.version_id),
+                cancel,
+            )
+        });
+        match r {
+            Ok(rep) => installed += rep.installed.len(),
+            Err(x) => failed.push(format!("{} ({})", e.project_id, x.message)),
+        }
+    }
+    on(total, total);
+    if let Err(cancelled) = cancel.check() {
+        // El perfil lo acabamos de crear aquí: borrarlo no toca nada del usuario.
+        let revision = kero_legacy::store::load_wpf(dest)
+            .map_err(|e| McError::new(McErrorCode::Io, e.to_string()))?
+            .state
+            .revision;
+        delete_profile(dest, revision, &saved.profile_id, &SaveOptions::default())
+            .map_err(|e| McError::new(McErrorCode::Io, e.message))?;
+        // `delete_profile` solo borra la carpeta si el perfil ya la tenía apuntada.
+        if game_dir.exists() {
+            std::fs::remove_dir_all(&game_dir)
+                .map_err(|e| McError::io("No se pudo borrar la carpeta", &e))?;
+        }
+        return Err(cancelled);
+    }
+    Ok(ImportResult { profile_id: saved.profile_id, name, installed, failed })
 }
 
 #[cfg(test)]
@@ -430,5 +534,74 @@ mod unit {
         assert!(parse_manifest(&json!({"Formato": 2})).is_err());
         assert!(parse_manifest(&json!({"Formato": 1, "VersionMinecraft": "1.20", "Loader": "rift"})).is_err());
         assert!(valid_code("012345") && !valid_code("12a456") && !valid_code("1234567"));
+    }
+
+    struct NoApi;
+    impl Api for NoApi {
+        fn get(&self, _: &str) -> Result<Vec<u8>, McError> {
+            Err(err("404"))
+        }
+        fn post_json(&self, _: &str, _: &Value) -> Result<Vec<u8>, McError> {
+            Err(err("404"))
+        }
+    }
+    impl Fetcher for NoApi {
+        fn fetch(&self, _: &str, _: u64, _: &mut dyn std::io::Write, _: &Cancel) -> Result<(), McError> {
+            Err(err("404"))
+        }
+    }
+
+    #[test]
+    fn avance_y_cancelar_sin_dejar_nada() {
+        let dir = std::env::temp_dir().join(format!("kero-share-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Data")).unwrap();
+        let m = parse_manifest(&json!({
+            "Formato": 1, "Nombre": "Pack", "VersionMinecraft": "1.21.1", "Loader": "fabric",
+            "VersionLoader": "0.16.5",
+            "Mods": [
+                {"ProjectId": "a", "VersionId": "11111111"},
+                {"ProjectId": "b", "VersionId": "22222222"},
+                {"ProjectId": "c", "VersionId": "33333333"}
+            ]
+        }))
+        .unwrap();
+        let api = |_: Source| Ok(Box::new(NoApi) as Box<dyn Api>);
+        let seen = Mutex::new(vec![]);
+        let cancel = Cancel::new();
+        // Se cancela al empezar el segundo archivo.
+        let e = fill(&dir, &m, 4096, &GameOptions::new(), &api, &NoApi, &cancel, &|d, t| {
+            seen.lock().unwrap().push((d, t));
+            if d == 1 {
+                cancel.cancel();
+            }
+        })
+        .unwrap_err();
+        assert_eq!(e.code, McErrorCode::Cancelled, "{}", e.message);
+        assert_eq!(seen.lock().unwrap()[..2], [(0, 3), (1, 3)]);
+        assert!(kero_legacy::store::load_wpf(&dir).unwrap().state.profiles.is_empty());
+        assert!(!kero_legacy::store::instance_dir(&dir, "Pack").exists());
+
+        // Sin cancelar: el perfil queda y los que fallan se cuentan.
+        let options = [("guiScale".to_owned(), "3".to_owned())].into();
+        let r = fill(&dir, &m, 4096, &options, &api, &NoApi, &Cancel::new(), &|_, _| {}).unwrap();
+        assert_eq!((r.name.as_str(), r.failed.len()), ("Pack", 3));
+        let game_dir = kero_legacy::store::instance_dir(&dir, "Pack");
+        assert_eq!(game_options::read(&game_dir).unwrap(), Some(options));
+        assert_eq!(kero_legacy::store::load_wpf(&dir).unwrap().state.profiles.len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn una_importacion_a_la_vez() {
+        let s = ShareImport::default();
+        assert_eq!(s.view(), None);
+        let c = s.begin().unwrap();
+        assert_eq!(s.begin().unwrap_err().code, McErrorCode::Busy);
+        s.set(2, 5);
+        assert_eq!(s.cancel().unwrap(), ImportProgress { done: 2, total: 5, cancelling: true });
+        assert!(c.is_cancelled());
+        s.end();
+        assert!(s.begin().is_ok());
     }
 }

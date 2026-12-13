@@ -1,6 +1,6 @@
 <script lang="ts">
   import { toast } from "../lib/toast.svelte";
-  import { t } from "../lib/i18n";
+  import { t, tCore } from "../lib/i18n";
   // Barra de Jugar: nombre offline guardado, JUGAR, avance de la descarga, cancelar y errores.
   // El estado vive en Rust (`play_status`) y se consulta cada poco mientras hay algo en marcha:
   // la app no concede permisos de eventos. Al abrirse la ventana del juego y al cerrarse,
@@ -141,7 +141,7 @@
   <div class="state">
     {#if blocked}
       <div class="t">{t("Este perfil no se puede jugar")}</div>
-      <p class="s">{blocked.message}</p>
+      <p class="s">{tCore(blocked.message)}</p>
     {:else if account}
       <div class="account">
         <span class="who">{t("Jugarás como")} <b>{account.name}</b></span>

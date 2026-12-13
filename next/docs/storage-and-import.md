@@ -92,19 +92,12 @@ Al leer se acepta un BOM UTF-8 inicial (como `File.ReadAllText`); al guardar se 
   sobre el archivo. Solo hay una copia: la del guardado anterior.
 - Un `*.tmp` huérfano (corte de energía) no se usa; se puede borrar a mano.
 
-### ¿Bloqueo activo o abandonado?
+### Bloqueo
 
-El bloqueo **no caduca solo**: romper un bloqueo vivo podría permitir dos escrituras a la vez.
-`kero-store.lock` contiene `pid=<n> host=<equipo> created_unix_nanos=<hora>`. Antes de borrarlo:
-
-1. Si `host` es otro equipo (carpeta en red), compruébalo en ese equipo. Si no puedes, no lo borres.
-2. En ese equipo, mira si el proceso existe y es KeroLauncher Next:
-   - Windows: `tasklist /FI "PID eq <n>"`
-   - Linux/macOS: `ps -p <n> -o comm=`
-3. Es **abandonado** solo si ese proceso no existe (o es otro programa, porque el PID se
-   reutilizó), o si el equipo se reinició después de la hora del bloqueo.
-4. Si sigue vivo o hay dudas, **no lo borres**: espera a que termine.
-5. Solo entonces borra `kero-store.lock` y vuelve a guardar.
+`kero-store.lock` (y `Global/kero-install.lock` al instalar Minecraft) lo tiene el **sistema
+operativo**, no el archivo: si Next se cierra o se cuelga a medias, se suelta solo. Si el archivo
+queda en la carpeta no impide nada; no hace falta borrarlo. Dentro pone quién lo tiene
+(`pid=<n> host=<equipo>`), solo como información.
 
 ## Qué no se lee ni se toca
 
