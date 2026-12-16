@@ -270,6 +270,13 @@
               </div>
               <input type="checkbox" checked={options.hideOnPlay} onchange={(e) => save({ hideOnPlay: e.currentTarget.checked })} />
             </label>
+            <label class="row">
+              <div class="txt">
+                <div class="t">{t("Recibir versiones beta")}</div>
+                <div class="d">{t("Novedades antes que nadie, pero pueden tener errores. Se aplica la próxima vez que abras Next.")}</div>
+              </div>
+              <input type="checkbox" checked={options.betaUpdates} onchange={(e) => save({ betaUpdates: e.currentTarget.checked })} />
+            </label>
             <div class="row">
               <div class="txt">
                 <div class="t">{t("RAM predeterminada")}</div>

@@ -45,6 +45,9 @@ p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 base64 = "0.22"
 iroh = "1.7"
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "sync", "time"] }
+tauri-plugin-updater = "2"
+semver = "1"
+url = "2"
 
 # Refresh tokens en el almacén de credenciales del sistema.
 [target.'cfg(windows)'.dependencies]

@@ -9,8 +9,24 @@
 #   KERO_SUPABASE_ANON_KEY   -> cuentas TecniStudio y códigos de perfil
 # Si faltan, se compila igual pero esas funciones salen desactivadas.
 #
-# macOS: sin certificado de Apple, la app no va firmada (clic derecho › Abrir la primera vez).
-# El `-setup.exe` de Windows hay que firmarlo aparte (clave del WPF) para `next.json`; aquí se
+# Actualizaciones firmadas (plugin oficial de Tauri, clave propia de Next):
+#   TAURI_SIGNING_PRIVATE_KEY           (secreto) clave privada de `tauri signer generate`
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (secreto) su contraseña
+#   KERO_UPDATER_PUBKEY                 (variable, no secreto) la clave pública que va dentro de Next
+# Con la clave, Windows (`-setup.exe`) y Linux (AppImage) suben también su `.sig`. Al publicar el
+# Release, `kero-next-canales.yml` arma `stable.json` / `beta.json` en TecniLauncher-Data.
+# Sin la clave se compila igual, sin `.sig` (y Next usa `next.json`, como la 0.1).
+#
+# macOS: sin certificado de Apple, la app no va firmada (clic derecho › Abrir la primera vez) y no
+# lleva actualización firmada: Next abre la página de la versión. Cuando haya cuenta de Apple, poner
+# `updater: true` en su fila de la matriz y añadir `darwin-*` en scripts/canal.mjs.
+#
+# Firma de código de Windows (SignPath): todavía no. Iría en `bundle.windows.signCommand` de
+# src-tauri/tauri.conf.json (o un `tauri.signpath.conf.json` pasado con --config), que el bundler
+# ejecuta ANTES de crear el `.sig` del actualizador: así la firma de Tauri cubre el exe ya firmado.
+# No firmar el `-setup.exe` después de compilar: cambiaría sus bytes y el `.sig` dejaría de valer.
+#
+# Para `next.json` (versiones 0.1.x) el `-setup.exe` se firma aparte con la clave del WPF; aquí se
 # muestra su sha256 en el resumen del job.
 name: KeroLauncher Next · instaladores
 
@@ -41,18 +57,24 @@ jobs:
           - name: Windows
             os: windows-latest
             args: ""
+            updater: true
           - name: Linux
             os: ubuntu-22.04
             args: ""
+            updater: true
+          # Sin actualización firmada hasta tener cuenta de Apple (ver arriba).
           - name: macOS (Intel y Apple Silicon)
             os: macos-latest
             args: "--target universal-apple-darwin"
+            updater: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       KERO_CURSEFORGE_API_KEY: ${{ secrets.KERO_CURSEFORGE_API_KEY }}
       KERO_SUPABASE_ANON_KEY: ${{ secrets.KERO_SUPABASE_ANON_KEY }}
+      # Pública: se mete en Next al compilar (`update.rs`).
+      KERO_UPDATER_PUBKEY: ${{ vars.KERO_UPDATER_PUBKEY }}
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
@@ -86,10 +108,32 @@ jobs:
         working-directory: next/apps/desktop
         run: npm ci
 
+      - name: Actualización firmada
+        id: updater
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "${{ matrix.updater }}" != "true" ]; then
+            echo "Sin actualización firmada en este sistema."
+            echo "args=" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::Falta el secreto TAURI_SIGNING_PRIVATE_KEY: se compila sin actualización firmada."
+            echo "args=" >> "$GITHUB_OUTPUT"
+          elif [ -z "$KERO_UPDATER_PUBKEY" ]; then
+            echo "::error::Falta la variable KERO_UPDATER_PUBKEY (la clave pública del mismo par)."
+            exit 1
+          else
+            echo "args=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Compilar y subir al release (borrador)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Solo donde se firma la actualización: con la clave, el bundler crea los `.sig`.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.updater && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.updater && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         with:
           projectPath: next/apps/desktop
           tagName: ${{ env.TAG }}
@@ -101,7 +145,9 @@ jobs:
             - macOS: `.dmg` (sin firmar: clic derecho › Abrir la primera vez).
           releaseDraft: true
           prerelease: true
-          args: ${{ matrix.args }}
+          # Los canales los arma kero-next-canales.yml, no el `latest.json` de tauri-action.
+          includeUpdaterJson: false
+          args: ${{ matrix.args }} ${{ steps.updater.outputs.args }}
 
       - name: sha256 del instalador de Windows (para next.json)
         if: runner.os == 'Windows'

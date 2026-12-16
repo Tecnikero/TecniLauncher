@@ -1,0 +1,95 @@
+# Canales del actualizador de KeroLauncher Next (Stable y Beta).
+#
+# Al PUBLICAR un Release `next-v*` (el borrador que crea «KeroLauncher Next · instaladores»), arma
+# el archivo del canal con las firmas `.sig` del Release y lo sube a TecniLauncher-Data:
+#   LauncherUpdate/next/stable.json   versiones sin sufijo (next-v0.2.0)
+#   LauncherUpdate/next/beta.json     versiones con sufijo (next-v0.2.0-beta.1) y también las estables
+# Nunca pone una versión más vieja que la que ya está en el canal. También se lanza a mano
+# (Actions › «KeroLauncher Next · canales» › Run workflow) para repetirlo o marcarla como crítica.
+#
+# Configuración (Settings › Secrets and variables › Actions):
+#   KERO_UPDATER_PUBKEY  (variable) clave pública del actualizador: se comprueba que las firmas son suyas
+#   KERO_DATA_TOKEN      (secreto) token con permiso de escritura SOLO en Tecnikero/TecniLauncher-Data
+# Sin KERO_DATA_TOKEN no se sube nada: el archivo queda en el Release (`canal.json`) para subirlo a mano.
+#
+# Crítica: marca la casilla al lanzarlo a mano, o escribe <!-- critica --> en el texto del Release.
+# Next abre entonces la ventana de actualizar solo.
+name: KeroLauncher Next · canales
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag del release (por ejemplo next-v0.2.0)"
+        required: true
+      critica:
+        description: "Actualización crítica (Next abre la ventana solo)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kero-next-canales
+  cancel-in-progress: false
+
+jobs:
+  canales:
+    if: startsWith(github.event.release.tag_name || inputs.tag, 'next-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      CRITICA: ${{ inputs.critica && 'true' || 'false' }}
+      KERO_UPDATER_PUBKEY: ${{ vars.KERO_UPDATER_PUBKEY }}
+      DATA_REPO: Tecnikero/TecniLauncher-Data
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Armar el canal
+        run: |
+          mkdir -p out sigs
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName,body,assets > out/release.json
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.sig' -D sigs || true
+          node next/apps/desktop/scripts/canal.mjs out/release.json sigs out "$CRITICA"
+          cat out/canal.json
+
+      - name: Publicar en TecniLauncher-Data
+        env:
+          DATA_TOKEN: ${{ secrets.KERO_DATA_TOKEN }}
+        run: |
+          version=$(jq -r .version out/canal.json)
+          if [ -z "$DATA_TOKEN" ]; then
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" out/canal.json --clobber
+            {
+              echo "### Falta KERO_DATA_TOKEN"
+              echo "No se subió nada a TecniLauncher-Data. \`canal.json\` quedó en el Release:"
+              echo "súbelo como \`LauncherUpdate/next/<canal>.json\` para: $(paste -sd, out/canales.txt)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          content=$(base64 -w0 out/canal.json)
+          for ch in $(cat out/canales.txt); do
+            path="LauncherUpdate/next/$ch.json"
+            current=$(GH_TOKEN="$DATA_TOKEN" gh api "repos/$DATA_REPO/contents/$path" 2>/dev/null || echo '{}')
+            sha=$(jq -r '.sha // empty' <<<"$current")
+            old=$(jq -r '.content // empty' <<<"$current" | base64 -d 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+            if ! node --input-type=module -e "import { replaces } from './next/apps/desktop/scripts/canal.mjs'; process.exit(replaces(process.argv[1] || null, process.argv[2]) ? 0 : 1)" "$old" "$version"; then
+              echo "$ch ya tiene la $old: no se cambia por la $version." | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            jq -n --arg m "Next $version en $ch" --arg c "$content" --arg s "$sha" \
+              '{message: $m, content: $c} + (if $s == "" then {} else {sha: $s} end)' > out/put.json
+            GH_TOKEN="$DATA_TOKEN" gh api -X PUT "repos/$DATA_REPO/contents/$path" --input out/put.json > /dev/null
+            echo "$ch → $version" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

@@ -44,6 +44,9 @@ pub struct Preferences {
     /// valida `kero_play::game_options`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub game_options: BTreeMap<String, String>,
+    /// Ajustes › «Recibir versiones beta»: el actualizador mira el canal Beta además de Stable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beta_updates: bool,
 }
 
 impl Default for Preferences {
@@ -54,6 +57,7 @@ impl Default for Preferences {
             hide_on_play: false,
             default_memory_mb: None,
             game_options: BTreeMap::new(),
+            beta_updates: false,
         }
     }
 }
@@ -239,6 +243,17 @@ pub fn remember_game_options(
         Err(e) => return Err(e),
     };
     prefs.game_options = options;
+    save(file, &prefs)
+}
+
+/// Guarda si se reciben las versiones beta de Next.
+pub fn remember_beta_updates(file: &Path, beta: bool) -> Result<(), PrefsError> {
+    let mut prefs = match load(file) {
+        Ok(p) => p.unwrap_or_default(),
+        Err(PrefsError::Corrupt { .. }) => Preferences::default(),
+        Err(e) => return Err(e),
+    };
+    prefs.beta_updates = beta;
     save(file, &prefs)
 }
 

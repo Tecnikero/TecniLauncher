@@ -40,6 +40,57 @@ impl Drop for TempDir {
     }
 }
 
+/// Clave y firma de PRUEBA (`tauri signer generate`, clave privada desechable que no está en el
+/// repo). Firma `PAQUETE` ligado a la versión 0.9.0.
+const TEST_UPDATER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZCNzQ0RjNGN0RCRDAyRjEKUldUeEFyMTlQMDkwYTZxTFVtWldKOHpQaTdPSTlFK0V5d1N6QVZmR2hIaWRuSS9KZ2s0bEg0L2sK";
+const TEST_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeEFyMTlQMDkwYTJBOFc3K2ZnWUhSZEtnbXRUTUlCSWFJakJlQzlJQml2NWhqUGh0d3k4UjhEczJMbmJ1NXUvREJ3TUJxKzhuaDl4Y3dGMnpYSHdJMXFES2krTDhMQ3d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDM3NzczCWZpbGU6cGFxdWV0ZS5iaW4JdmVyc2lvbjowLjkuMAp0NjJ6eGFaNnR0OXZXMDdwMjhJLzVFVHFWSFlkUXRpbU5NaFpuS3RhdTI0d3RpWlZ5dXN1bFVPQXJ5QXJuNkphUUJ1QmJCZjlhbTNiV3hodEgxeWdBZz09Cg==";
+const PAQUETE: &[u8] = b"instalador de prueba de KeroLauncher Next\n";
+
+fn canal(version: &str) -> Value {
+    let p = json!({ "url": "https://github.com/Tecnikero/TecniLauncher/releases/download/x/y", "signature": TEST_SIGNATURE });
+    json!({
+        "version": version,
+        "notes": "- Uno",
+        "platforms": {
+            "windows-x86_64": p, "windows-x86_64-nsis": p, "linux-x86_64": p, "linux-x86_64-appimage": p,
+            "darwin-aarch64": p, "darwin-x86_64": p
+        },
+        "kero": { "critical": false, "page": "https://github.com/Tecnikero/TecniLauncher/releases/tag/x" }
+    })
+}
+
+#[test]
+fn el_actualizador_solo_acepta_la_firma_de_next_y_su_version() {
+    use tauri_plugin_updater::UpdaterExt;
+    let app = builder(mock_builder())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .build(context())
+        .unwrap();
+    let updater = |key: &str| {
+        app.updater_builder()
+            .pubkey(key)
+            .endpoints(vec!["https://raw.githubusercontent.com/x/stable.json".parse().unwrap()])
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let up = updater(TEST_UPDATER_PUBKEY).restore_update(canal("0.9.0")).unwrap().expect("0.9.0 es más nueva");
+    up.verify(PAQUETE).expect("firma buena");
+    // Un byte cambiado: no se instala.
+    let mut malo = PAQUETE.to_vec();
+    malo[0] ^= 1;
+    assert!(up.verify(&malo).is_err());
+    // La firma de la 0.9.0 anunciada como 0.9.5 (para colar una vieja): no.
+    let up = updater(TEST_UPDATER_PUBKEY).restore_update(canal("0.9.5")).unwrap().unwrap();
+    assert!(up.verify(PAQUETE).is_err());
+    // Con otra clave válida (otra de prueba): no.
+    let otra = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDODIyMDkzNDY1MTJERUUKUldUdUxWRkdreUNDM0dQOVR0UHVSSkhlOUZZQmpHN3RNU3d3dkNBdi96ZllDR2I1bndPRTZKMHcK";
+    let up = updater(otra).restore_update(canal("0.9.0")).unwrap().unwrap();
+    assert!(up.verify(PAQUETE).is_err());
+    // Lo que no es más nuevo que la versión instalada no es una actualización.
+    assert!(updater(TEST_UPDATER_PUBKEY).restore_update(canal("0.1.0")).unwrap().is_none());
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for e in fs::read_dir(from).unwrap() {

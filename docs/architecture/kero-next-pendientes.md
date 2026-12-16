@@ -186,7 +186,11 @@ su estructura a propósito.
 
 ## Actualizaciones de Next
 
-Hecho, sin probar de verdad: al abrir, Next lee
+**Desde la 0.2: plugin oficial de Tauri, canales Stable y Beta.** Ver
+[kero-next-actualizaciones.md](kero-next-actualizaciones.md). Lo de abajo es el sistema de la 0.1
+(`next.json`), que siguen usando las versiones viejas.
+
+Hecho en la 0.1: al abrir, Next lee
 `TecniLauncher-Data/LauncherUpdate/next.json` (archivo nuevo, solo de Next; el WPF sigue con
 `versionV2.json`). Si hay versión mayor que la de `src-tauri/Cargo.toml`, sale un botón verde
 junto a Discord y GitHub; abre una ventana con las notas. «Actualizar ahora» baja el instalador

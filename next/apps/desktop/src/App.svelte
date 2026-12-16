@@ -301,7 +301,10 @@
   <div class="u-overlay" role="presentation" onclick={(e) => { if (e.target === e.currentTarget && !updating) updateOpen = false; }}>
     <div class="u-modal" role="dialog" aria-modal="true" aria-label={t("Actualización disponible")}>
       <h2>{t("Actualización disponible")}</h2>
-      <p class="faint">{t("Tienes la {a}. Se actualiza a la {b}.", { a: update.current, b: update.version })}</p>
+      <p class="faint">
+        {t("Tienes la {a}. Se actualiza a la {b}.", { a: update.current, b: update.version })}
+        {#if update.channel === "beta"}<span class="badge">{t("Beta")}</span>{/if}
+      </p>
       {#if update.notes.length}
         <h3>{t("Cambios")}</h3>
         <ul>{#each update.notes as n, i (i)}<li>{n}</li>{/each}</ul>
