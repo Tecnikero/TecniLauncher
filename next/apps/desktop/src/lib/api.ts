@@ -177,11 +177,13 @@ export interface UpdateInfo {
   version: string;
   critical: boolean;
   notes: string[];
+  /** `stable`, `beta` o `legacy` (`next.json` de la 0.1). */
+  channel: "stable" | "beta" | "legacy";
 }
 /** Versión nueva de Next (o `null`). */
 export const updateCheck = () => call<UpdateInfo | null>("update_check");
-/** Windows: baja el instalador, lo comprueba, lo abre y cierra Next. Linux y macOS: abre la página
- *  de la versión en el navegador y devuelve `true`. */
+/** Windows (`-setup.exe`) y Linux (AppImage): baja la actualización, comprueba la firma, la instala
+ *  y reinicia Next. En el resto abre la página de la versión en el navegador y devuelve `true`. */
 export const updateInstall = () => playCall<boolean>("update_install");
 /** ¿Toca mostrar la bienvenida o preguntar por las estadísticas? */
 export const onboardingGet = () => call<{ showWelcome: boolean; askConsent: boolean }>("onboarding_get");

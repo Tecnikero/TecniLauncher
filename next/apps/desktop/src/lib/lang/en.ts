@@ -235,6 +235,8 @@ const en: Record<string, string> = {
   "Cuenta": "Account",
   "Opciones del juego, privacidad, skin, cuentas y nombre offline.": "Game options, privacy, skin, accounts and offline name.",
   "Idioma de la interfaz": "Interface language",
+  "Recibir versiones beta": "Receive beta versions",
+  "Novedades antes que nadie, pero pueden tener errores. Se aplica la próxima vez que abras Next.": "New features before anyone else, but they may have bugs. Applies the next time you open Next.",
   "Ocultar el launcher al jugar": "Hide the launcher while playing",
   "Si no, se minimiza. Vuelve al cerrar el juego, o antes desde el icono junto al reloj.": "Otherwise it's minimized. It comes back when you close the game, or sooner from the icon next to the clock.",
   "Se abrió la página de descarga en tu navegador. Baja ahí el instalador de tu sistema.": "The download page opened in your browser. Get the installer for your system there.",

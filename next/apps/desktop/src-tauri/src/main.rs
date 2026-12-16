@@ -703,11 +703,14 @@ fn main() {
     builder(base)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // Solo desde Rust (`update.rs`): la interfaz no tiene permisos del plugin.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let prefs = Prefs::in_config_dir(app);
             app.manage(prefs);
             app.manage(DefaultFolder(default_library_folder()));
             app.manage(p2p::Worlds::default());
+            app.manage(update::Pending::default());
             app.manage(Accounts::system(app.path().app_config_dir().ok()));
             app.manage(stats::Stats::system(app));
             tray::setup(app.handle());

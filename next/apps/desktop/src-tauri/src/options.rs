@@ -32,6 +32,9 @@ pub struct OptionsView {
     pub language: String,
     /// RAM para perfiles nuevos, en MB (preferencias de Next).
     pub default_memory_mb: u32,
+    /// Recibir versiones beta de Next (preferencias de Next).
+    #[serde(default)]
+    pub beta_updates: bool,
 }
 
 fn folder(library: &Library) -> Result<PathBuf, McError> {
@@ -57,6 +60,14 @@ fn hide_on_play(prefs: &Prefs) -> bool {
         .as_deref()
         .and_then(|f| kero_prefs::load(f).ok().flatten())
         .is_some_and(|p| p.hide_on_play)
+}
+
+fn beta_updates(prefs: &Prefs) -> bool {
+    prefs
+        .0
+        .as_deref()
+        .and_then(|f| kero_prefs::load(f).ok().flatten())
+        .is_some_and(|p| p.beta_updates)
 }
 
 /// RAM predeterminada para perfiles nuevos (4 GB si no se eligió, como el WPF).
@@ -149,6 +160,7 @@ fn view(folder: &std::path::Path, prefs: &Prefs) -> Result<OptionsView, McError>
         debug_console: s.debug_console,
         language: s.language,
         default_memory_mb: default_memory(prefs),
+        beta_updates: beta_updates(prefs),
     })
 }
 
@@ -207,6 +219,9 @@ pub fn options_set(
         }
         if hide_on_play(&prefs) != options.hide_on_play {
             kero_prefs::remember_hide_on_play(file, options.hide_on_play).map_err(io)?;
+        }
+        if beta_updates(&prefs) != options.beta_updates {
+            kero_prefs::remember_beta_updates(file, options.beta_updates).map_err(io)?;
         }
     }
     view(&folder, &prefs)

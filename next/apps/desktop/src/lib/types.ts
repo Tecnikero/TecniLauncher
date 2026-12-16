@@ -402,6 +402,8 @@ export interface Options {
   language: string;
   /** RAM para perfiles nuevos (MB). */
   defaultMemoryMb: number;
+  /** Recibir versiones beta de Next. */
+  betaUpdates: boolean;
 }
 
 /** Bytes que liberaría «Limpiar caché». */
