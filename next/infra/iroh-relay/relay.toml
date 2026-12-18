@@ -1,0 +1,29 @@
+# Configuración de iroh-relay 1.7 para el relay propio de KeroLauncher Next. Sin desplegar.
+# Ver README.md de esta carpeta.
+
+enable_relay = true
+# HTTP solo para el reto de Let's Encrypt; el relay va por HTTPS (443).
+http_bind_addr = "[::]:80"
+# Descubrimiento de la IP pública por QUIC (UDP 7842): ayuda al hole punching.
+enable_quic_addr_discovery = true
+enable_metrics = false
+# Protocolo v3: la firma del cliente queda atada a esta URL.
+relay_urls = ["https://relay.tecnistudio.online/"]
+
+[tls]
+https_bind_addr = "[::]:443"
+quic_bind_addr = "[::]:7842"
+hostname = "relay.tecnistudio.online"
+cert_mode = "LetsEncrypt"
+cert_dir = "/var/lib/iroh-relay/certs"
+prod_tls = true
+contact = "CAMBIAR@tecnistudio.online"
+
+[limits]
+accept_conn_limit = 20.0
+accept_conn_burst = 50
+
+[limits.client.rx]
+# 1 MB/s por cliente, ráfagas de 4 MB. Minecraft usa mucho menos.
+bytes_per_second = 1048576
+max_burst_bytes = 4194304

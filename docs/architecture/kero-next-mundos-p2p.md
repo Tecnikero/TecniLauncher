@@ -141,11 +141,41 @@ su propio túnel local: no es una IP pública y solo sirve con Next abierto y la
   bloquea), usa la dirección numérica de siempre.
 - `_` pasa a `-` y todo va en minúsculas.
 
+## 6d. Amigos en otra red (2026-12-18, rama `kero-next/mundos-otra-red`)
+
+Lo que fallaba o no se veía cuando el amigo está en otra casa o con datos móviles:
+
+- **La invitación era una foto** tomada 1,5 s después de compartir. Si el relay tardaba más de 6 s
+  (o el router tardaba en abrir el puerto por UPnP), salía solo con IP de la red de casa y desde
+  otra red no entraba nadie, ni con invitaciones posteriores. Si el relay de casa cambiaba, las
+  invitaciones seguían con el viejo. Ahora **cada invitación se calcula al pedirla** (`live_invite`):
+  secreto vigente, relay de casa de ese momento y direcciones actuales (con la IP pública y el
+  puerto del router si ya los hay).
+- El anfitrión ve un aviso si su invitación **solo sirve en su red** (`reach = "lan"`: sin relay ni
+  IP pública), con la explicación de qué hacer.
+- **El invitado espera a su propio relay** (como mucho 6 s) antes de conectar: así iroh sabe su IP
+  pública y el anfitrión puede contestar al hole punching; antes el primer intento solía quedarse en
+  el relay.
+- **Ruta real**: `JoinView.path` decía siempre `direct`. Ahora el invitado ve «Conexión directa» o
+  «Por el servidor de respaldo (puede ir más lento)», con el ping, y el anfitrión lo ve por cada
+  invitado (`Connection::paths()` de iroh, la ruta elegida). Se actualiza cada 4 s con Amigos
+  abierto; iroh sigue intentando pasar a directo mientras juegan.
+- **Mensajes de error según la causa**: invitación que solo sirve en casa (pedir otra), relay que
+  este Next no conoce (actualizar) o el de siempre.
+- **Relay propio opcional** al compilar (`KERO_RELAY_URL`, código `kero` en la invitación). Sin la
+  variable todo sigue igual (solo n0). Diseño y configuración en `next/infra/iroh-relay/`, sin
+  desplegar. Un relay desconocido en la invitación nunca se usa: solo se aceptan los de n0 y el de
+  la propia compilación. Next 0.1.7 y anteriores rechazan invitaciones con `kero`; las versiones
+  nuevas las leen y prueban las direcciones directas.
+
+Sin cambios en el formato de la invitación ni en Supabase, sin llamadas nuevas al servidor.
+
 ## 7. Futuro: relay de respaldo
 
-Hecho en 0.1.3: relays públicos de n0. Siguiente paso: `iroh-relay` propio (MIT/Apache) en un
-VPS (~5 USD/mes) o en un plan gratis (p. ej. Oracle Cloud Always Free), con aprobación. Cambio:
-`RelayMode::Custom(<mapa>)` en `p2p::endpoint` y aceptar sus códigos en `relay_url`.
+Hecho en 0.1.3: relays públicos de n0. Preparado (2026-12-18, §6d): `iroh-relay` propio con
+`KERO_RELAY_URL` al compilar; servidor, DNS y pasos en `next/infra/iroh-relay/README.md`. Falta
+la aprobación para crear el servidor (VPS de ~5 USD/mes o Oracle Cloud Always Free en Santiago) y
+activarlo una versión después, cuando casi todos tengan un Next que entienda el código `kero`.
 
 ## 8. Dependencias nuevas (app de escritorio)
 
@@ -164,6 +194,10 @@ Hechas (automáticas, `cargo test p2p`, mismo equipo, direcciones de LAN reales)
   pérdidas; secreto equivocado rechazado; expulsión (el expulsado lo sabe y el otro sigue);
   cierre del anfitrión detectado.
 - `join_args`: formatos de 1.20+ y anteriores, rechazo de direcciones peligrosas.
+- (§6d) Ruta directa detectada en el túnel local, para el invitado y el anfitrión; alcance de la
+  invitación (`lan`/`internet`), redes de casa (privadas, CGNAT, enlace local, IPv6 ULA) frente a
+  públicas; relay propio solo si la compilación lo trae; relays desconocidos nunca se usan;
+  mensajes de error según la causa.
 
 **Pendientes (no se puede afirmar que funcionen hasta hacerlas):**
 - Minecraft real: anfitrión y invitado, 1.20+ y una versión antigua (p. ej. 1.16.5), Vanilla,

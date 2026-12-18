@@ -11,6 +11,7 @@
   import type { LibraryProfile, WorldJoin } from "../lib/types";
   import { worlds, kickGuest, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
   import Icon from "./Icon.svelte";
+  import { pathLabel, pingText } from "../lib/connection";
 
   let {
     visible,
@@ -138,6 +139,7 @@
       <span class="t">{t("Mundos con amigos")}</span>
       {#if joined}
         <span class="d">{t("Conectado al mundo de tu amigo")} · <b>{joined.version}</b> · {loaderName(joined.loader)}</span>
+        <span class="d small" class:slow={joined.path === "relay"}>{t(pathLabel(joined.path))}{pingText(joined.rttMs) ? ` · ${pingText(joined.rttMs)}` : ""}</span>
       {:else if host}
         <span class="d">{t("Compartiendo")} · {lan?.profile} · {lan?.version}</span>
       {:else if lan?.port}
@@ -175,12 +177,16 @@
       {#each host.guests as g (g.id)}
         <div class="line">
           <span class="name">{g.name}</span>
+          <span class="d small" class:slow={g.path === "relay"}>{t(pathLabel(g.path))}{pingText(g.rttMs) ? ` · ${pingText(g.rttMs)}` : ""}</span>
           <span class="sp"></span>
           <button class="danger" disabled={busy} onclick={() => run(() => kickGuest(g.id))}>{t("Expulsar")}</button>
         </div>
       {:else}
         <p class="d">{t("Nadie ha entrado todavía.")}</p>
       {/each}
+      {#if host.reach === "lan"}
+        <p class="warn" role="alert">⚠ {t("Solo pueden entrar amigos de tu misma red: tu Next aún no conecta con el servidor de respaldo. Revisa tu internet; las invitaciones que envíes cuando vuelva sí servirán desde otra red.")}</p>
+      {/if}
       {#if whoCanJoin}<p class="d small">{whoCanJoin}</p>{/if}
       <button class="ghost" disabled={busy} onclick={() => run(stopSharing)}>{t("Dejar de compartir")}</button>
     </div>
@@ -224,6 +230,9 @@
   }
   .small {
     font-size: 12px;
+  }
+  .slow {
+    color: var(--warning);
   }
   .block {
     display: flex;
