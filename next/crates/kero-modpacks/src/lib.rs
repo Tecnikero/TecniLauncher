@@ -8,6 +8,10 @@
 //!
 //! Los mods que no se pudieron bajar (p. ej. CurseForge con descarga bloqueada por el autor) se
 //! devuelven en la lista `manual`, con su página para bajarlos a mano.
+//!
+//! Cada perfil creado desde un modpack guarda de dónde viene en `.kero-modpack.json` (ver
+//! [`PackOrigin`]). Con eso se puede cambiar de versión más tarde ([`update`]) sin tocar los
+//! mundos, las opciones ni los mods que añadió el usuario.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -263,7 +267,11 @@ pub struct Manual {
     pub sha1: String,
 }
 
+pub mod details;
 pub mod manual;
+pub mod update;
+
+pub use update::{installed, origin_of, profile_title, update, InstalledPack, PackOrigin, ORIGIN_FILE};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -277,6 +285,8 @@ pub enum PackStatus {
         done: u64,
         total: u64,
         cancelling: bool,
+        /// `true` si se está cambiando de versión un perfil (no instalando uno nuevo).
+        updating: bool,
     },
     #[serde(rename_all = "camelCase")]
     Done {
@@ -284,6 +294,8 @@ pub enum PackStatus {
         profile_id: String,
         profile_name: String,
         manual: Vec<Manual>,
+        /// `true` si se cambió de versión un perfil que ya existía (no se creó uno nuevo).
+        updated: bool,
     },
     #[serde(rename_all = "camelCase")]
     Failed {
@@ -307,6 +319,8 @@ pub struct InstallRequest {
     pub source: Source,
     pub pack_id: String,
     pub version_id: String,
+    /// Nombre de la versión elegida (para mostrar luego qué versión tiene el perfil).
+    pub version_name: String,
     pub title: String,
     pub icon_url: Option<String>,
     /// RAM del perfil nuevo (Ajustes › RAM predeterminada). `None` = 4 GB.
@@ -315,11 +329,20 @@ pub struct InstallRequest {
     pub game_options: GameOptions,
 }
 
-/// Instalación en segundo plano (una a la vez).
+/// Cambiar de versión un perfil que se creó desde un modpack.
+pub struct UpdateRequest {
+    pub profile_id: String,
+    pub version_id: String,
+    pub version_name: String,
+}
+
+/// Instalación o cambio de versión en segundo plano (una cosa a la vez).
 #[derive(Default)]
 pub struct PackSession {
     status: Arc<Mutex<PackStatus>>,
     cancel: Mutex<Option<Cancel>>,
+    /// Perfil que se está cambiando de versión: no se puede jugar con él mientras tanto.
+    updating: Arc<Mutex<Option<String>>>,
 }
 
 impl Default for PackStatus {
@@ -331,6 +354,11 @@ impl Default for PackStatus {
 impl PackSession {
     pub fn status(&self) -> PackStatus {
         self.status.lock().unwrap().clone()
+    }
+
+    /// Perfil que se está cambiando de versión ahora mismo, si hay uno.
+    pub fn busy_profile(&self) -> Option<String> {
+        self.updating.lock().unwrap().clone()
     }
 
     pub fn cancel(&self) -> PackStatus {
@@ -352,6 +380,45 @@ impl PackSession {
         api: Box<dyn Api>,
         fetcher: Arc<dyn Fetcher>,
     ) -> Result<PackStatus, McError> {
+        let title = req.title.clone();
+        self.begin(title, None, move |cancel, status| {
+            install(&data_folder, &req, api.as_ref(), fetcher.as_ref(), cancel, status)
+                .map(|(id, name, manual)| (id, name, manual, false))
+        })
+    }
+
+    /// Cambia de versión, en un hilo, un perfil creado desde un modpack. `profile_busy` dice si
+    /// Jugar lo está usando (partida o descarga): entonces no se empieza.
+    pub fn start_update(
+        &self,
+        data_folder: PathBuf,
+        req: UpdateRequest,
+        api: Box<dyn Api>,
+        fetcher: Arc<dyn Fetcher>,
+        profile_busy: bool,
+    ) -> Result<PackStatus, McError> {
+        if profile_busy {
+            return Err(McError::new(
+                McErrorCode::Busy,
+                "Este perfil está en uso. Cierra Minecraft o cancela la descarga y vuelve a intentarlo.",
+            ));
+        }
+        let title = profile_title(&data_folder, &req.profile_id)?;
+        let pid = req.profile_id.clone();
+        self.begin(title, Some(pid), move |cancel, status| {
+            update(&data_folder, &req, api.as_ref(), fetcher.as_ref(), cancel, status)
+                .map(|(id, name, manual)| (id, name, manual, true))
+        })
+    }
+
+    fn begin(
+        &self,
+        title: String,
+        updating: Option<String>,
+        job: impl FnOnce(&Cancel, &Mutex<PackStatus>) -> Result<(String, String, Vec<Manual>, bool), McError>
+            + Send
+            + 'static,
+    ) -> Result<PackStatus, McError> {
         let mut st = self.status.lock().unwrap();
         if st.is_busy() {
             return Err(McError::new(
@@ -362,34 +429,31 @@ impl PackSession {
         let cancel = Cancel::new();
         *self.cancel.lock().unwrap() = Some(cancel.clone());
         *st = PackStatus::Working {
-            title: req.title.clone(),
+            title: title.clone(),
             step: "pack".into(),
             done: 0,
             total: 0,
             cancelling: false,
+            updating: updating.is_some(),
         };
+        *self.updating.lock().unwrap() = updating;
         let first = st.clone();
         drop(st);
         let status = self.status.clone();
+        let busy = self.updating.clone();
         std::thread::spawn(move || {
-            let title = req.title.clone();
-            let end = match install(
-                &data_folder,
-                &req,
-                api.as_ref(),
-                fetcher.as_ref(),
-                &cancel,
-                &status,
-            ) {
-                Ok((profile_id, profile_name, manual)) => PackStatus::Done {
+            let end = match job(&cancel, &status) {
+                Ok((profile_id, profile_name, manual, updated)) => PackStatus::Done {
                     title,
                     profile_id,
                     profile_name,
                     manual,
+                    updated,
                 },
                 Err(e) if e.code == McErrorCode::Cancelled => PackStatus::Cancelled { title },
                 Err(error) => PackStatus::Failed { title, error },
             };
+            *busy.lock().unwrap() = None;
             *status.lock().unwrap() = end;
         });
         Ok(first)
@@ -450,36 +514,16 @@ pub fn install(
     let zip_path = instances.join(format!(".kero-modpack-{stamp}.zip"));
     let result = (|| {
         // 1. El paquete.
-        let (url, sha1) = pack_file(api, req)?;
-        let mut file = fs::File::create(&zip_path)
-            .map_err(|e| McError::io("No se pudo crear el archivo", &e))?;
-        {
-            let mut w = HashWriter {
-                inner: &mut file,
-                sha1: Sha1::new(),
-                sha512: None,
-                done: 0,
-                on: &|d| progress(status, "pack", d, 0),
-            };
-            fetcher.fetch(&url, MAX_PACK, &mut w, cancel)?;
-            if hex(&w.sha1.clone().finalize()) != sha1 {
-                return Err(McError::new(
-                    McErrorCode::DownloadCorrupt,
-                    "El modpack descargado no coincide con su hash.",
-                ));
-            }
-        }
-        drop(file);
-        cancel.check()?;
-        let mut zip = zip::ZipArchive::new(
-            fs::File::open(&zip_path).map_err(|e| McError::io("No se pudo abrir", &e))?,
-        )
-        .map_err(|e| {
-            McError::new(
-                McErrorCode::DownloadCorrupt,
-                format!("El modpack no es un zip válido: {e}"),
-            )
-        })?;
+        let mut zip = download_pack(
+            api,
+            req.source,
+            &req.pack_id,
+            &req.version_id,
+            &zip_path,
+            fetcher,
+            cancel,
+            status,
+        )?;
 
         // 2. La receta.
         let recipe = match req.source {
@@ -489,15 +533,16 @@ pub fn install(
         fs::create_dir_all(&staging).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
 
         // 3. Overrides (configuración del modpack).
+        let mut extracted = Vec::new();
         for prefix in &recipe.overrides {
-            extract_prefix(&mut zip, prefix, &staging)?;
+            extracted.extend(extract_prefix(&mut zip, prefix, &staging)?);
         }
         // Sin ellas el modpack funciona igual: un fallo aquí no para la instalación.
         let _ = game_options::write_new(&staging, &recipe.minecraft, &req.game_options);
         cancel.check()?;
 
         // 4. Archivos, en paralelo, con hash.
-        let manual = download_all(&recipe.files, &staging, fetcher, cancel, status)?;
+        let manual = download_all(&recipe.files, &staging, None, fetcher, cancel, status)?;
         cancel.check()?;
 
         // 5. Carpeta definitiva y perfil.
@@ -506,6 +551,18 @@ pub fn install(
         let dest = instances.join(&name);
         // Lo que falta queda anotado en la carpeta: se puede completar después (ver `manual`).
         manual::save(&staging, &manual)?;
+        // De dónde viene: sin esto no se podrá cambiar de versión, pero el perfil sirve igual.
+        let _ = PackOrigin::new(
+            req.source,
+            &req.pack_id,
+            &req.version_id,
+            &req.version_name,
+            &req.title,
+            req.icon_url.clone(),
+            &recipe,
+            extracted,
+        )
+        .save(&staging);
         fs::rename(&staging, &dest)
             .map_err(|e| McError::io("No se pudo mover la carpeta del modpack", &e))?;
         let profile = StoredProfile {
@@ -554,11 +611,60 @@ pub fn install(
     result
 }
 
+/// Baja el archivo del modpack a `zip_path`, comprueba su hash y lo abre.
+#[allow(clippy::too_many_arguments)]
+fn download_pack(
+    api: &dyn Api,
+    source: Source,
+    pack_id: &str,
+    version_id: &str,
+    zip_path: &Path,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+    status: &Mutex<PackStatus>,
+) -> Result<zip::ZipArchive<fs::File>, McError> {
+    let (url, sha1) = pack_file(api, source, pack_id, version_id)?;
+    let mut file =
+        fs::File::create(zip_path).map_err(|e| McError::io("No se pudo crear el archivo", &e))?;
+    {
+        let mut w = HashWriter {
+            inner: &mut file,
+            sha1: Sha1::new(),
+            sha512: None,
+            done: 0,
+            on: &|d| progress(status, "pack", d, 0),
+        };
+        fetcher.fetch(&url, MAX_PACK, &mut w, cancel)?;
+        if hex(&w.sha1.clone().finalize()) != sha1 {
+            return Err(McError::new(
+                McErrorCode::DownloadCorrupt,
+                "El modpack descargado no coincide con su hash.",
+            ));
+        }
+    }
+    drop(file);
+    cancel.check()?;
+    zip::ZipArchive::new(
+        fs::File::open(zip_path).map_err(|e| McError::io("No se pudo abrir", &e))?,
+    )
+    .map_err(|e| {
+        McError::new(
+            McErrorCode::DownloadCorrupt,
+            format!("El modpack no es un zip válido: {e}"),
+        )
+    })
+}
+
 /// URL y sha1 del archivo del modpack.
-fn pack_file(api: &dyn Api, req: &InstallRequest) -> Result<(String, String), McError> {
-    match req.source {
+fn pack_file(
+    api: &dyn Api,
+    source: Source,
+    pack_id: &str,
+    version_id: &str,
+) -> Result<(String, String), McError> {
+    match source {
         Source::Modrinth => {
-            let v = parse(&api.get(&format!("{MR}/version/{}", enc(&req.version_id)))?)?;
+            let v = parse(&api.get(&format!("{MR}/version/{}", enc(version_id)))?)?;
             let files = v
                 .get("files")
                 .and_then(Value::as_array)
@@ -579,8 +685,8 @@ fn pack_file(api: &dyn Api, req: &InstallRequest) -> Result<(String, String), Mc
         Source::Curseforge => {
             let f = cf_data(&api.get(&format!(
                 "{CF}/mods/{}/files/{}",
-                enc(&req.pack_id),
-                enc(&req.version_id)
+                enc(pack_id),
+                enc(version_id)
             ))?)?;
             let url = st(&f, "downloadUrl");
             if url.is_empty() {
@@ -818,12 +924,14 @@ fn cf_recipe(api: &dyn Api, zip: &mut zip::ZipArchive<fs::File>) -> Result<Recip
     })
 }
 
-/// Extrae las entradas bajo `prefix` en `dest`, sin salir de `dest`.
+/// Extrae las entradas bajo `prefix` en `dest`, sin salir de `dest`. Devuelve las rutas
+/// relativas (con `/`) de los archivos extraídos.
 fn extract_prefix(
     zip: &mut zip::ZipArchive<fs::File>,
     prefix: &str,
     dest: &Path,
-) -> Result<(), McError> {
+) -> Result<Vec<String>, McError> {
+    let mut written = Vec::new();
     for i in 0..zip.len() {
         let mut e = zip
             .by_index(i)
@@ -835,7 +943,8 @@ fn extract_prefix(
         if rel.is_empty() {
             continue;
         }
-        let rel = safe_rel(rel.trim_end_matches('/'))
+        let rel_text = rel.trim_end_matches('/').to_owned();
+        let rel = safe_rel(&rel_text)
             .ok_or_else(|| bad(format!("Ruta no permitida en el modpack: {name}")))?;
         let out = dest.join(rel);
         if e.is_dir() {
@@ -847,13 +956,19 @@ fn extract_prefix(
         }
         let mut f = fs::File::create(&out).map_err(|e| McError::io("No se pudo extraer", &e))?;
         io::copy(&mut e, &mut f).map_err(|e| McError::io("No se pudo extraer", &e))?;
+        if !written.contains(&rel_text) {
+            written.push(rel_text);
+        }
     }
-    Ok(())
+    Ok(written)
 }
 
+/// Baja todos los archivos a `dest`. Con `reuse` (la carpeta del perfil al cambiar de versión), un
+/// archivo que ya está allí con el mismo sha1 se copia en vez de bajarse otra vez.
 fn download_all(
     files: &[Entry],
     dest: &Path,
+    reuse: Option<&Path>,
     fetcher: &dyn Fetcher,
     cancel: &Cancel,
     status: &Mutex<PackStatus>,
@@ -872,7 +987,7 @@ fn download_all(
                 if cancel.is_cancelled() || fatal.lock().unwrap().is_some() {
                     break;
                 }
-                match fetch_one(e, dest, fetcher, cancel) {
+                match fetch_one(e, dest, reuse, fetcher, cancel) {
                     Ok(true) => {}
                     Ok(false) => manual.lock().unwrap().push(Manual {
                         name: e
@@ -909,10 +1024,22 @@ fn download_all(
 fn fetch_one(
     e: &Entry,
     dest: &Path,
+    reuse: Option<&Path>,
     fetcher: &dyn Fetcher,
     cancel: &Cancel,
 ) -> Result<bool, McError> {
     let out = dest.join(&e.path);
+    if e.sha1.len() == 40 {
+        if let Some(old) = reuse.map(|r| r.join(&e.path)) {
+            if old.is_file() && manual::sha1_of(&old).as_deref() == Some(e.sha1.as_str()) {
+                if let Some(p) = out.parent() {
+                    fs::create_dir_all(p).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
+                }
+                fs::copy(&old, &out).map_err(|e| McError::io("No se pudo copiar", &e))?;
+                return Ok(true);
+            }
+        }
+    }
     if e.urls.is_empty() {
         return Ok(false);
     }

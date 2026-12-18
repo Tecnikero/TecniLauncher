@@ -69,7 +69,7 @@ fn destination(game_dir: &Path, m: &Manual) -> Option<PathBuf> {
     safe_rel(&format!("{}/{}", m.folder, m.name)).map(|rel| game_dir.join(rel))
 }
 
-fn sha1_of(path: &Path) -> Option<String> {
+pub(crate) fn sha1_of(path: &Path) -> Option<String> {
     let mut f = fs::File::open(path).ok()?;
     let mut h = Sha1::new();
     let mut buf = vec![0u8; 64 * 1024];

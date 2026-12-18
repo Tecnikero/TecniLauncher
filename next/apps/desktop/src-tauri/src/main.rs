@@ -282,7 +282,9 @@ pub(crate) fn not_busy<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), McEr
 
 /// Con Minecraft abierto (o descargando) no se puede borrar ni mover la carpeta del perfil.
 fn not_in_use<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) -> Result<(), ProfileError> {
-    if app.state::<Play>().0.status().busy_profile() == Some(id) {
+    if app.state::<Play>().0.status().busy_profile() == Some(id)
+        || app.state::<modpacks::Modpacks>().0.busy_profile().as_deref() == Some(id)
+    {
         return Err(ProfileError::new(
             ProfileErrorCode::InUse,
             "Este perfil está en uso. Cierra Minecraft o cancela la descarga y vuelve a intentarlo.",
@@ -388,6 +390,12 @@ pub(crate) async fn start_play<R: Runtime>(
                 "Elige primero la carpeta .TecniLauncher en Jugar.",
             )
         })?;
+    if app.state::<modpacks::Modpacks>().0.busy_profile().as_deref() == Some(profile_id.as_str()) {
+        return Err(McError::new(
+            McErrorCode::Busy,
+            "Este perfil se está cambiando de versión. Espera a que termine.",
+        ));
+    }
     // Cuenta en uso (Ajustes › Cuenta). Renovar el token puede necesitar red.
     let handle = app.clone();
     let account =
@@ -677,6 +685,9 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             modpacks::modpacks_missing,
             modpacks::modpacks_open_page,
             modpacks::modpacks_collect,
+            modpacks::modpacks_details,
+            modpacks::modpacks_installed,
+            modpacks::modpacks_update,
             options::options_get,
             options::options_set,
             options::options_cache_size,

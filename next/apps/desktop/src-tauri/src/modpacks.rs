@@ -7,7 +7,10 @@ use kero_addons::curseforge::{self, CurseHttp};
 use kero_addons::{Api, ModrinthHttp};
 use kero_minecraft::{HttpFetcher, McError, McErrorCode};
 use kero_modpacks::manual::{self, Collected};
-use kero_modpacks::{InstallRequest, Manual, Pack, PackSession, PackStatus, PackVersion, Source};
+use kero_modpacks::details::PackDetails;
+use kero_modpacks::{
+    InstallRequest, InstalledPack, Manual, Pack, PackSession, PackStatus, PackVersion, Source, UpdateRequest,
+};
 use tauri::{Manager, Runtime, State};
 
 use crate::Library;
@@ -56,6 +59,52 @@ pub async fn modpacks_versions(
     blocking(move || kero_modpacks::versions(api.as_ref(), source, &pack_id)).await
 }
 
+/// Descripción completa (como texto) y galería de un modpack.
+#[tauri::command]
+pub async fn modpacks_details(source: Source, pack_id: String) -> Result<PackDetails, McError> {
+    let api = api(source)?;
+    blocking(move || kero_modpacks::details::details(api.as_ref(), source, &pack_id)).await
+}
+
+fn library<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<std::path::PathBuf, McError> {
+    app.state::<Library>().0.lock().unwrap().clone().ok_or_else(|| {
+        McError::new(
+            McErrorCode::ProfileNotFound,
+            "Elige primero la carpeta .TecniLauncher en Jugar.",
+        )
+    })
+}
+
+/// Perfiles creados desde un modpack que se pueden cambiar de versión.
+#[tauri::command]
+pub async fn modpacks_installed<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<InstalledPack>, McError> {
+    let Ok(folder) = library(&app) else { return Ok(vec![]) };
+    blocking(move || Ok(kero_modpacks::installed(&folder))).await
+}
+
+/// Cambia de versión el modpack de un perfil, en segundo plano (ver `modpacks_status`). Se
+/// conservan mundos, opciones y los mods que añadió el usuario.
+#[tauri::command]
+pub fn modpacks_update<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    profile_id: String,
+    version_id: String,
+    version_name: String,
+) -> Result<PackStatus, McError> {
+    let folder = library(&app)?;
+    // La fuente sale del perfil, no de la interfaz.
+    let origin = kero_modpacks::origin_of(&folder, &profile_id)?;
+    let api = api(origin.source)?;
+    let in_use = app.state::<crate::Play>().0.status().busy_profile() == Some(profile_id.as_str());
+    app.state::<Modpacks>().0.start_update(
+        folder,
+        UpdateRequest { profile_id, version_id, version_name },
+        api,
+        Arc::new(HttpFetcher::new()),
+        in_use,
+    )
+}
+
 /// Empieza a instalar. Crea `Instances/<Nombre>` y su perfil al terminar.
 #[tauri::command]
 pub fn modpacks_install<R: Runtime>(
@@ -63,21 +112,11 @@ pub fn modpacks_install<R: Runtime>(
     source: Source,
     pack_id: String,
     version_id: String,
+    version_name: String,
     title: String,
     icon_url: Option<String>,
 ) -> Result<PackStatus, McError> {
-    let folder = app
-        .state::<Library>()
-        .0
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or_else(|| {
-            McError::new(
-                McErrorCode::ProfileNotFound,
-                "Elige primero la carpeta .TecniLauncher en Jugar.",
-            )
-        })?;
+    let folder = library(&app)?;
     let api = api(source)?;
     app.state::<Modpacks>().0.start(
         folder,
@@ -85,6 +124,7 @@ pub fn modpacks_install<R: Runtime>(
             source,
             pack_id,
             version_id,
+            version_name,
             title,
             icon_url: icon_url.filter(|u| u.starts_with("https://")),
             memory_mb: Some(crate::options::default_memory(&app.state::<crate::Prefs>())),

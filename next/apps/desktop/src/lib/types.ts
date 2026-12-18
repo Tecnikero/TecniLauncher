@@ -374,6 +374,24 @@ export interface PackVersion {
   versionType: string;
 }
 
+/** Ficha completa de un modpack, ya pasada a texto (sin HTML). */
+export interface PackDetails {
+  blocks: { kind: "h" | "p" | "li"; text: string }[];
+  gallery: { url: string; thumb: string; title: string }[];
+}
+
+/** Perfil creado desde un modpack (se puede cambiar de versión). */
+export interface InstalledPack {
+  profileId: string;
+  profileName: string;
+  source: AddonSource;
+  packId: string;
+  versionId: string;
+  versionName: string;
+  title: string;
+  iconUrl: string | null;
+}
+
 export interface ManualFile {
   name: string;
   url: string | null;
@@ -388,8 +406,8 @@ export interface CollectedFiles {
 
 export type PackStatus =
   | { state: "idle" }
-  | { state: "working"; title: string; step: "pack" | "files" | "finishing"; done: number; total: number; cancelling: boolean }
-  | { state: "done"; title: string; profileId: string; profileName: string; manual: ManualFile[] }
+  | { state: "working"; title: string; step: "pack" | "files" | "finishing"; done: number; total: number; cancelling: boolean; updating: boolean }
+  | { state: "done"; title: string; profileId: string; profileName: string; manual: ManualFile[]; updated: boolean }
   | { state: "failed"; title: string; error: PlayError }
   | { state: "cancelled"; title: string };
 
