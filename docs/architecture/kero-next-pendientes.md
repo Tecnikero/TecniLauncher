@@ -28,6 +28,23 @@ Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza
   copiar por hash con pruebas automáticas. **Falta**: bajar un archivo bloqueado de verdad con el
   navegador y pulsar «Listo» (lo tiene que hacer el usuario), y probarlo en Linux y macOS.
 
+## Mundos con un amigo en otra red (2026-12-18, rama `kero-next/mundos-otra-red`)
+
+Detalle en `kero-next-mundos-p2p.md` §6d. Resumen:
+
+- La invitación se calcula al pedirla (relay y direcciones del momento): ya no sale una que solo
+  sirve en casa porque el relay tardó al compartir, y si el relay de casa cambia, las nuevas lo saben.
+- El anfitrión ve un aviso si su invitación solo sirve en su red. El invitado espera a su relay
+  antes de conectar (mejor hole punching).
+- Se ve la ruta real («Conexión directa» o «Por el servidor de respaldo») con el ping, para el
+  invitado y para cada invitado en el anfitrión. Antes decía «directa» siempre.
+- Errores claros: invitación solo para la misma red, relay desconocido (actualizar) o el de siempre.
+- Relay propio preparado (`KERO_RELAY_URL`, `next/infra/iroh-relay/`), **sin desplegar ni
+  contratar**. Sin cambios en Supabase ni en `next.json`.
+- Probado con pruebas automáticas (Rust en el CI; `node --test` en local). **Falta**: probar con
+  dos PCs en casas distintas, una con datos móviles o CGNAT, y mirar que la ruta pase a directa
+  cuando el router lo permite.
+
 ## Revisión general (2026-12-13, en la 0.1.5)
 
 Meta: launcher listo antes de la segunda semana de enero de 2027.

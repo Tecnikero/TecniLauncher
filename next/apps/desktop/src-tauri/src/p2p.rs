@@ -3,6 +3,10 @@
 //! - Túnel QUIC cifrado de iroh. Primero directo (LAN, IP pública, UPnP/PCP/NAT-PMP, hole
 //!   punching); si no se puede, por los **relays públicos de n0** (solo ven tráfico cifrado).
 //!   Sin el servicio de direcciones de n0 (pkarr/DNS): el relay del anfitrión va en la invitación.
+//! - Otra red: la invitación se calcula de nuevo cada vez que se pide (relay y direcciones del
+//!   momento), así que una invitación nueva siempre trae cómo llegar aunque al compartir aún no
+//!   hubiera relay o el router tardara en abrir el puerto. Se puede compilar con un relay propio
+//!   (`KERO_RELAY_URL`, ver `next/infra/iroh-relay`); sin él, solo los de n0.
 //! - El anfitrión solo reenvía a `127.0.0.1:<puerto LAN de Minecraft>`. Ningún otro puerto.
 //! - Cada invitado se presenta con el secreto de la invitación; iroh autentica la clave pública
 //!   de ambos extremos (TLS con clave cruda), y el invitado comprueba que habla con el anfitrión
@@ -32,6 +36,11 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(6);
 const USE_RELAY: bool = !cfg!(test);
 /// Dominio de los relays de n0; en la invitación solo va la primera parte (`euc1-1`).
 const N0_RELAY_DOMAIN: &str = ".relay.n0.iroh.link.";
+/// Relay propio de TecniStudio (`iroh-relay`), si esta compilación lo trae:
+/// `KERO_RELAY_URL=https://relay.ejemplo.com` al compilar. Sin él, solo los de n0.
+const OWN_RELAY: Option<&str> = option_env!("KERO_RELAY_URL");
+/// Código del relay propio en la invitación. Next 0.1.7 y anteriores no lo conocen.
+const OWN_RELAY_CODE: &str = "kero";
 /// Cerrado por el anfitrión (expulsión).
 const CODE_KICKED: u32 = 4;
 /// Rechazado (secreto malo, lleno, bloqueado).
@@ -71,17 +80,61 @@ fn host_dot(url: &RelayUrl) -> Option<String> {
     Some(if h.ends_with('.') { h.to_string() } else { format!("{h}.") })
 }
 
-/// Código corto del relay (`euc1-1`) si es uno de los de n0.
+/// Relay propio de esta compilación, si lo tiene y la URL es válida.
+fn own_relay() -> Option<RelayUrl> {
+    parse_relay(OWN_RELAY?)
+}
+
+/// Solo `https://` con nombre de servidor (sin IP suelta ni usuario).
+fn parse_relay(text: &str) -> Option<RelayUrl> {
+    let url: RelayUrl = text.trim().parse().ok()?;
+    let ok = url.scheme() == "https" && url.username().is_empty() && url.domain().is_some();
+    ok.then_some(url)
+}
+
+/// Relays que usa Next: los de n0 y, si lo hay, el propio.
+fn relay_mode() -> RelayMode {
+    if !USE_RELAY {
+        return RelayMode::Disabled;
+    }
+    relay_mode_with(own_relay())
+}
+
+fn relay_mode_with(own: Option<RelayUrl>) -> RelayMode {
+    match own {
+        Some(own) => {
+            let n0: Vec<RelayUrl> = RelayMode::Default.relay_map().urls();
+            RelayMode::custom(n0.into_iter().chain([own]))
+        }
+        None => RelayMode::Default,
+    }
+}
+
+/// Código corto del relay (`euc1-1`, o `kero` para el propio) si es uno de los conocidos.
 fn relay_code(url: &RelayUrl) -> Option<String> {
+    relay_code_with(url, own_relay().as_ref())
+}
+
+fn relay_code_with(url: &RelayUrl, own: Option<&RelayUrl>) -> Option<String> {
     let host = host_dot(url)?;
+    if own.and_then(host_dot).as_deref() == Some(host.as_str()) {
+        return Some(OWN_RELAY_CODE.into());
+    }
     let code = host.strip_suffix(N0_RELAY_DOMAIN)?;
     relay_url(code).map(|_| code.to_string())
 }
 
-/// URL del relay a partir del código; solo se aceptan los relays oficiales de n0.
+/// URL del relay a partir del código; solo se aceptan los de n0 y el propio de esta compilación.
 fn relay_url(code: &str) -> Option<RelayUrl> {
+    relay_url_with(code, own_relay())
+}
+
+fn relay_url_with(code: &str, own: Option<RelayUrl>) -> Option<RelayUrl> {
     if !clean(code) {
         return None;
+    }
+    if code == OWN_RELAY_CODE {
+        return own;
     }
     let want = format!("{code}{N0_RELAY_DOMAIN}");
     RelayMode::Default
@@ -137,7 +190,9 @@ impl Invite {
             [i, s, v, l, a, c, r] => (i, s, v, l, a, c, r),
             _ => return Err(bad()),
         };
-        if (!account.is_empty() && !clean(account)) || (!relay.is_empty() && relay_url(relay).is_none()) {
+        // Un relay que este Next no conoce (de una versión más nueva) no se usa, pero la invitación
+        // vale: se intenta por las direcciones directas y, si no, se explica por qué no se pudo.
+        if (!account.is_empty() && !clean(account)) || (!relay.is_empty() && !clean(relay)) {
             return Err(bad());
         }
         let host: EndpointId = id.parse().map_err(|_| bad())?;
@@ -244,21 +299,24 @@ async fn pipe(tcp: TcpStream, mut send: iroh::endpoint::SendStream, mut recv: ir
 }
 
 async fn endpoint(host: bool) -> Result<Endpoint, String> {
-    // Minimal: sin el servicio de direcciones de n0. Relays: los de n0 (respaldo).
-    let mode = if USE_RELAY { RelayMode::Default } else { RelayMode::Disabled };
-    let mut b = Endpoint::builder(presets::Minimal).relay_mode(mode);
+    // Minimal: sin el servicio de direcciones de n0. Relays: los de n0 (y el propio, si hay).
+    let mut b = Endpoint::builder(presets::Minimal).relay_mode(relay_mode());
     if host {
         b = b.alpns(vec![ALPN.to_vec()]);
     }
     b.bind().await.map_err(|e| err(format!("No se pudo abrir la conexión P2P: {e}")))
 }
 
-/// Espera a tener relay (si se usan) y devuelve su código.
-async fn home_relay(ep: &Endpoint) -> String {
-    if !USE_RELAY {
-        return String::new();
+/// Espera a tener relay (si se usan), como mucho [`RELAY_TIMEOUT`]. Con relay, iroh también sabe
+/// su IP pública y puede coordinar el hole punching.
+async fn wait_online(ep: &Endpoint) {
+    if USE_RELAY {
+        let _ = tokio::time::timeout(RELAY_TIMEOUT, ep.online()).await;
     }
-    let _ = tokio::time::timeout(RELAY_TIMEOUT, ep.online()).await;
+}
+
+/// Código del relay de casa ahora mismo (vacío si no hay o no es uno conocido).
+fn current_relay(ep: &Endpoint) -> String {
     ep.addr()
         .addrs
         .iter()
@@ -332,6 +390,10 @@ impl LanScan {
 pub struct GuestView {
     pub id: String,
     pub name: String,
+    /// Ruta hasta ese invitado: `direct`, `relay` o `unknown` (ver [`PathInfo`]).
+    pub path: String,
+    /// Ping en milisegundos por esa ruta, si se sabe.
+    pub rtt_ms: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -341,6 +403,58 @@ pub struct HostView {
     pub invite: String,
     pub addrs: Vec<String>,
     pub guests: Vec<GuestView>,
+    /// `internet`: la invitación trae relay o una IP pública, sirve desde otra red.
+    /// `lan`: solo direcciones de la red de casa; un amigo de otra red no podrá entrar.
+    pub reach: String,
+}
+
+/// Ruta que usa una conexión ahora mismo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathInfo {
+    /// `direct` (IP a IP: misma red, UPnP o hole punching), `relay` (por el relay) o `unknown`.
+    pub kind: &'static str,
+    pub rtt_ms: Option<u32>,
+}
+
+/// La ruta elegida para enviar datos; si aún no hay una elegida, `unknown`.
+fn path_info(conn: &Connection) -> PathInfo {
+    let paths = conn.paths();
+    let Some(p) = paths.iter().find(|p| p.is_selected()) else {
+        return PathInfo { kind: "unknown", rtt_ms: None };
+    };
+    let kind = if p.is_relay() {
+        "relay"
+    } else if p.is_ip() {
+        "direct"
+    } else {
+        "unknown"
+    };
+    let rtt = p.rtt().as_millis();
+    PathInfo { kind, rtt_ms: (rtt > 0).then(|| rtt.min(u128::from(u32::MAX)) as u32) }
+}
+
+/// ¿Sirve solo dentro de la misma casa? Privada, de enlace local, CGNAT (100.64/10) o el propio PC.
+fn only_local(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let [a, b, ..] = v.octets();
+            v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v) => {
+            let first = v.segments()[0];
+            v.is_loopback() || v.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// `internet` si la invitación trae relay o alguna IP pública; si no, `lan`.
+fn reach(inv: &Invite) -> &'static str {
+    if !inv.relay.is_empty() || inv.addrs.iter().any(|a| !only_local(a.ip())) {
+        "internet"
+    } else {
+        "lan"
+    }
 }
 
 struct Guest {
@@ -362,8 +476,10 @@ pub struct Host {
 impl Host {
     pub async fn start(port: u16, version: &str, loader: &str, account: &str) -> Result<Self, String> {
         let ep = endpoint(true).await?;
-        // Da tiempo a que el router conceda el puerto (UPnP/PCP/NAT-PMP) y a tener relay.
-        let (relay, ()) = tokio::join!(home_relay(&ep), tokio::time::sleep(Duration::from_millis(1500)));
+        // Da tiempo a que el router conceda el puerto (UPnP/PCP/NAT-PMP) y a tener relay. Si tarda
+        // más, no pasa nada: cada invitación se calcula de nuevo con lo que haya en ese momento.
+        tokio::join!(wait_online(&ep), tokio::time::sleep(Duration::from_millis(1500)));
+        let relay = current_relay(&ep);
         let mut secret = [0u8; 16];
         getrandom(&mut secret)?;
         let invite = Invite {
@@ -401,17 +517,40 @@ impl Host {
         Ok(host)
     }
 
-    pub fn view(&self) -> HostView {
-        let guests = self.guests.lock().unwrap();
+    /// Invitación con lo que se sabe ahora: el secreto vigente, el relay de casa de este momento
+    /// (puede llegar o cambiar después de compartir) y las direcciones directas actuales (la IP
+    /// pública y el puerto del router pueden aparecer más tarde). Si ahora no hay nada, se queda lo
+    /// de antes.
+    fn live_invite(&self) -> Invite {
         let secret = *self.secret.lock().unwrap();
+        let mut inv = Invite { secret, ..self.invite.clone() };
+        let relay = current_relay(&self.ep);
+        if !relay.is_empty() {
+            inv.relay = relay;
+        }
+        let addrs = direct_addrs(&self.ep);
+        if !addrs.is_empty() {
+            inv.addrs = addrs;
+        }
+        fit_in_chat(&mut inv);
+        inv
+    }
+
+    pub fn view(&self) -> HostView {
+        let invite = self.live_invite();
+        let guests = self.guests.lock().unwrap();
         HostView {
             port: self.port,
-            invite: Invite { secret, ..self.invite.clone() }.encode(),
-            addrs: self.invite.addrs.iter().map(|a| a.to_string()).collect(),
+            invite: invite.encode(),
+            addrs: invite.addrs.iter().map(|a| a.to_string()).collect(),
             guests: guests
                 .iter()
-                .map(|(id, g)| GuestView { id: id.to_string(), name: g.name.clone() })
+                .map(|(id, g)| {
+                    let p = path_info(&g.conn);
+                    GuestView { id: id.to_string(), name: g.name.clone(), path: p.kind.into(), rtt_ms: p.rtt_ms }
+                })
                 .collect(),
+            reach: reach(&invite).into(),
         }
     }
 
@@ -570,8 +709,10 @@ pub struct JoinView {
     pub shown_address: String,
     pub version: String,
     pub loader: String,
-    /// `direct` si la ruta es directa; `unknown` si aún no se sabe.
+    /// `direct` (IP a IP), `relay` (por el relay, más lento) o `unknown` si aún no se sabe.
     pub path: String,
+    /// Ping hasta el anfitrión en milisegundos, si se sabe.
+    pub rtt_ms: Option<u32>,
     /// Cuenta del anfitrión (vacío si no se sabe).
     pub host_account: String,
     /// Tu cuenta en uso ahora.
@@ -587,15 +728,19 @@ pub struct Join {
 impl Join {
     pub async fn start(invite: &Invite, my_name: &str) -> Result<Self, String> {
         let ep = endpoint(false).await?;
+        // Con su propio relay listo, iroh sabe la IP pública de este lado y el anfitrión puede
+        // contestar al hole punching. Sin esperar, el primer intento suele ir solo por el relay.
+        wait_online(&ep).await;
         let relay = relay_url(&invite.relay).filter(|_| USE_RELAY).map(TransportAddr::Relay);
         let addr = EndpointAddr::from_parts(
             invite.host,
             invite.addrs.iter().map(|a| TransportAddr::Ip(*a)).chain(relay),
         );
+        let no_route = || err(no_route_reason(invite));
         let conn = tokio::time::timeout(CONNECT_TIMEOUT, ep.connect(addr, ALPN))
             .await
-            .map_err(|_| err(NO_ROUTE))?
-            .map_err(|_| err(NO_ROUTE))?;
+            .map_err(|_| no_route())?
+            .map_err(|_| no_route())?;
         // iroh ya comprobó la clave: es el anfitrión de la invitación.
         if conn.remote_id() != invite.host {
             return Err(err("El anfitrión no coincide con la invitación."));
@@ -640,7 +785,8 @@ impl Join {
                 shown_address: short_address(&local.to_string()),
                 version: invite.version.clone(),
                 loader: invite.loader.clone(),
-                path: "direct".into(),
+                path: "unknown".into(),
+                rtt_ms: None,
                 host_account: invite.account.clone(),
                 my_account: String::new(),
             },
@@ -661,7 +807,8 @@ impl Join {
         if self.conn.close_reason().is_some() {
             return None;
         }
-        Some(self.view.clone())
+        let p = path_info(&self.conn);
+        Some(JoinView { path: p.kind.into(), rtt_ms: p.rtt_ms, ..self.view.clone() })
     }
 
     /// Motivo de cierre para la interfaz, si se cerró.
@@ -683,6 +830,23 @@ impl Join {
 }
 
 pub const NO_ROUTE: &str = "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.";
+
+/// La invitación no trae relay ni IP pública: solo sirve dentro de la red de tu amigo.
+pub const NO_ROUTE_LAN: &str = "No se pudo conectar: esta invitación solo sirve en la misma red que tu amigo, porque cuando la envió su Next aún no tenía conexión con el servidor de respaldo. Pídele que te invite otra vez.";
+
+/// El relay de la invitación no lo conoce este Next (por ejemplo, el propio de una versión más nueva).
+pub const NO_ROUTE_OLD: &str = "No se pudo conectar: tu amigo usa un servidor de respaldo que esta versión de Next no conoce. Actualiza Next.";
+
+/// Por qué no se pudo conectar, según lo que trae la invitación.
+fn no_route_reason(inv: &Invite) -> &'static str {
+    if !inv.relay.is_empty() && relay_url(&inv.relay).is_none() {
+        NO_ROUTE_OLD
+    } else if reach(inv) == "lan" {
+        NO_ROUTE_LAN
+    } else {
+        NO_ROUTE
+    }
+}
 
 // --- Comandos de la app -------------------------------------------------------------------------------
 
@@ -997,9 +1161,18 @@ mod tests {
         assert_eq!(Invite::decode(v011).unwrap().account, "");
         assert!(Invite::decode(&format!("{text};extra")).is_err());
         assert!(Invite::decode(&text.replace(";microsoft", ";<x>")).is_err());
-        // Solo relays de n0: uno inventado no vale.
-        assert!(Invite::decode(&text.replace(";euc1-1", ";evil")).is_err());
-        assert!(Invite::decode(&text.replace(";euc1-1", ";euc1-1.evil.com")).is_err());
+        // Solo se usan los relays de n0 (y el propio de la compilación): uno desconocido no se
+        // usa nunca, aunque la invitación se lea para poder explicar el fallo.
+        let mut unknown_codes = vec!["evil", "euc1-1.evil.com"];
+        if own_relay().is_none() {
+            unknown_codes.push("kero");
+        }
+        for unknown in unknown_codes {
+            let inv = Invite::decode(&text.replace(";euc1-1", &format!(";{unknown}"))).unwrap();
+            assert!(relay_url(&inv.relay).is_none(), "{unknown}");
+        }
+        assert!(Invite::decode(&text.replace(";euc1-1", ";evil/x")).is_err());
+        assert!(Invite::decode(&text.replace(";euc1-1", ";https:x")).is_err());
         for code in ["use1-1", "usw1-1", "euc1-1", "aps1-1"] {
             let url = relay_url(code).unwrap_or_else(|| panic!("relay de n0: {code}"));
             assert_eq!(relay_code(&url).as_deref(), Some(code));
@@ -1022,6 +1195,71 @@ mod tests {
         assert!(Invite::decode(&text.replace("1.21.1", "1.21;1")).is_err());
         assert!(Invite::decode(&text.replace("fabric", "<b>")).is_err());
         ep.close().await;
+    }
+
+    #[test]
+    fn relay_propio_solo_si_la_compilacion_lo_trae() {
+        let own = parse_relay("https://relay.tecnistudio.online").unwrap();
+        // Con relay propio: código `kero` de ida y vuelta, y los de n0 siguen.
+        assert_eq!(relay_url_with("kero", Some(own.clone())).as_ref(), Some(&own));
+        assert_eq!(relay_code_with(&own, Some(&own)).as_deref(), Some("kero"));
+        let n0 = relay_url_with("euc1-1", Some(own.clone())).unwrap();
+        assert_eq!(relay_code_with(&n0, Some(&own)).as_deref(), Some("euc1-1"));
+        let map: Vec<RelayUrl> = relay_mode_with(Some(own.clone())).relay_map().urls();
+        assert!(map.contains(&own) && map.contains(&n0), "{map:?}");
+        // Sin relay propio: `kero` no lleva a ningún sitio y el mapa es el de n0.
+        assert_eq!(relay_url_with("kero", None), None);
+        assert_eq!(relay_code_with(&own, None), None);
+        assert!(matches!(relay_mode_with(None), RelayMode::Default));
+        // Solo https con nombre: nada de http, IP suelta ni usuario.
+        for bad in ["http://relay.x.com", "https://1.2.3.4", "https://u:p@relay.x.com", "relay", ""] {
+            assert!(parse_relay(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn redes_de_casa_y_alcance_de_la_invitacion() {
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        for local in ["192.168.1.5", "10.0.0.2", "172.16.4.1", "100.64.0.1", "100.127.255.1", "169.254.1.1", "127.0.0.1", "fd12::1", "fe80::1", "::1"] {
+            assert!(only_local(ip(local)), "{local}");
+        }
+        for public in ["181.43.10.2", "8.8.8.8", "100.128.0.1", "2800:150::1"] {
+            assert!(!only_local(ip(public)), "{public}");
+        }
+        let id = test_id();
+        let inv = |addrs: &[&str], relay: &str| Invite {
+            host: id,
+            secret: [1; 16],
+            version: "1.21.1".into(),
+            loader: "fabric".into(),
+            addrs: addrs.iter().map(|a| a.parse().unwrap()).collect(),
+            account: "microsoft".into(),
+            relay: relay.into(),
+        };
+        assert_eq!(reach(&inv(&["192.168.1.5:5000"], "")), "lan");
+        assert_eq!(reach(&inv(&["192.168.1.5:5000"], "use1-1")), "internet");
+        assert_eq!(reach(&inv(&["192.168.1.5:5000", "181.43.10.2:5000"], "")), "internet");
+        // El mensaje dice por qué: solo en casa, relay desconocido o lo de siempre.
+        assert_eq!(no_route_reason(&inv(&["192.168.1.5:5000"], "")), NO_ROUTE_LAN);
+        assert_eq!(no_route_reason(&inv(&["192.168.1.5:5000"], "evil")), NO_ROUTE_OLD);
+        assert_eq!(no_route_reason(&inv(&["192.168.1.5:5000"], "use1-1")), NO_ROUTE);
+    }
+
+    /// Clave fija para pruebas, sin abrir ningún endpoint.
+    fn test_id() -> EndpointId {
+        iroh::SecretKey::from_bytes(&[7u8; 32]).public()
+    }
+
+    /// Espera (como mucho 3 s) a que la conexión tenga una ruta elegida.
+    async fn path_of(j: &Join) -> String {
+        for _ in 0..30 {
+            let p = j.view().unwrap().path;
+            if p != "unknown" {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        "unknown".into()
     }
 
     /// Servidor TCP falso (como Minecraft): devuelve lo que recibe en mayúsculas.
@@ -1066,6 +1304,23 @@ mod tests {
         let b = Join::start(&invite, "Steve").await.unwrap();
         let va = a.view().unwrap();
         assert!(va.address.starts_with("127.0.0.1:"));
+        // En el mismo equipo y sin relay, la ruta es directa, y el anfitrión lo ve igual.
+        assert_eq!(path_of(&a).await, "direct");
+        assert_eq!(path_of(&b).await, "direct");
+        let mut guests = host.view().guests;
+        for _ in 0..30 {
+            if guests.iter().all(|g| g.path == "direct") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            guests = host.view().guests;
+        }
+        assert!(guests.iter().all(|g| g.path == "direct"), "{guests:?}");
+        // Sin relay (pruebas): `lan` con solo direcciones de casa, `internet` si el equipo tiene IP pública.
+        let v = host.view();
+        let live = Invite::decode(&v.invite).unwrap();
+        assert!(live.relay.is_empty());
+        assert_eq!(v.reach, if live.addrs.iter().all(|a| only_local(a.ip())) { "lan" } else { "internet" });
         assert_eq!(roundtrip(&va.address, b"hola mundo").await, b"HOLA MUNDO");
         assert_eq!(roundtrip(&va.address, b"otra").await, b"OTRA");
         assert_eq!(roundtrip(&b.view().unwrap().address, b"steve").await, b"STEVE");

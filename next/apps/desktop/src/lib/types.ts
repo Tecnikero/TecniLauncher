@@ -493,7 +493,10 @@ export interface WorldHost {
   /** Texto de la invitación (`kero-world:1;…`): vale solo mientras el mundo está abierto. */
   invite: string;
   addrs: string[];
-  guests: { id: string; name: string }[];
+  /** `path`: direct | relay | unknown; `rttMs`: ping si se sabe. */
+  guests: { id: string; name: string; path: string; rttMs: number | null }[];
+  /** `internet`: la invitación sirve desde otra red; `lan`: solo en tu misma red. */
+  reach: "internet" | "lan";
 }
 export interface WorldJoin {
   /** `127.0.0.1:<puerto>` para Minecraft. */
@@ -502,7 +505,10 @@ export interface WorldJoin {
   shownAddress: string;
   version: string;
   loader: string;
+  /** direct (IP a IP) | relay (por el servidor de respaldo) | unknown (aún no se sabe). */
   path: string;
+  /** Ping hasta el anfitrión, si se sabe. */
+  rttMs: number | null;
   /** Cuenta del anfitrión: microsoft | tecnistudio | offline; vacío si no se sabe. */
   hostAccount: string;
   /** Tu cuenta en uso ahora. */

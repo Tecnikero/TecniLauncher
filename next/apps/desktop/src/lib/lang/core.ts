@@ -93,6 +93,8 @@ const core: Record<string, [string, string]> = {
   "Se perdió la conexión con el anfitrión.": ["The connection to the host was lost.", "A conexão com o anfitrião foi perdida."],
   "No se pudo conectar con tu amigo. Revisa que su mundo siga abierto y que los dos tengan internet.": ["Couldn't connect to your friend. Check that their world is still open and that you both have internet.", "Não foi possível conectar ao seu amigo. Confira se o mundo continua aberto e se os dois têm internet."],
   "Primero únete al mundo de tu amigo.": ["Join your friend's world first.", "Primeiro entre no mundo do seu amigo."],
+  "No se pudo conectar: esta invitación solo sirve en la misma red que tu amigo, porque cuando la envió su Next aún no tenía conexión con el servidor de respaldo. Pídele que te invite otra vez.": ["Couldn't connect: this invitation only works on your friend's network, because when they sent it their Next wasn't connected to the backup server yet. Ask them to invite you again.", "Não foi possível conectar: este convite só funciona na mesma rede do seu amigo, porque quando ele o enviou o Next dele ainda não estava conectado ao servidor de reserva. Peça que ele convide você de novo."],
+  "No se pudo conectar: tu amigo usa un servidor de respaldo que esta versión de Next no conoce. Actualiza Next.": ["Couldn't connect: your friend uses a backup server this version of Next doesn't know. Update Next.", "Não foi possível conectar: seu amigo usa um servidor de reserva que esta versão do Next não conhece. Atualize o Next."],
 
   // --- Complementos ---
   "El perfil ya no existe.": ["The profile no longer exists.", "O perfil não existe mais."],

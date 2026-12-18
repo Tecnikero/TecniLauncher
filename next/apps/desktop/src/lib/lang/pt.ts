@@ -647,5 +647,9 @@ const pt: Record<string, string> = {
   "Sin cambiar": "Sem alterar",
   "Dejar como Minecraft": "Deixar como no Minecraft",
   "Dejar como Minecraft: {v1}": "Deixar como no Minecraft: {v1}",
+  "Conexión directa": "Conexão direta",
+  "Por el servidor de respaldo (puede ir más lento)": "Pelo servidor de reserva (pode ficar mais lento)",
+  "Buscando la mejor ruta…": "Procurando a melhor rota…",
+  "Solo pueden entrar amigos de tu misma red: tu Next aún no conecta con el servidor de respaldo. Revisa tu internet; las invitaciones que envíes cuando vuelva sí servirán desde otra red.": "Só amigos da sua rede podem entrar: seu Next ainda não se conectou ao servidor de reserva. Verifique sua internet; os convites que você enviar quando ela voltar vão funcionar de outras redes.",
 };
 export default pt;
