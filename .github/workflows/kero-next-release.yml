@@ -124,7 +124,10 @@ jobs:
             echo "::error::Falta la variable KERO_UPDATER_PUBKEY (la clave pública del mismo par)."
             exit 1
           else
-            echo "args=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+            # El bundler comprueba los `.sig` con la clave pública de la configuración: sin ella falla
+            # con «Missing comment in public key». Se añade aquí, junto a createUpdaterArtifacts.
+            node -e "require('fs').writeFileSync(process.argv[1], JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.KERO_UPDATER_PUBKEY}}}))" next/apps/desktop/src-tauri/tauri.updater.ci.json
+            echo "args=--config src-tauri/tauri.updater.ci.json" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compilar y subir al release (borrador)
