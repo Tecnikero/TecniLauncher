@@ -5,10 +5,10 @@
   // Ver docs/architecture/kero-next-mundos-p2p.md.
   import { onDestroy } from "svelte";
   import { t, tCore } from "../lib/i18n";
-  import { reloadLibrary, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
-  import { canJoinWorld, parseWorldInvite } from "../lib/invite";
+  import { clientList, reloadLibrary, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
+  import { canJoinWorld, joinChoices, parseWorldInvite, type JoinChoice } from "../lib/invite";
   import { toPlayError } from "../lib/play";
-  import type { LibraryProfile, WorldJoin } from "../lib/types";
+  import type { WorldJoin } from "../lib/types";
   import { worlds, kickGuest, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
   import Icon from "./Icon.svelte";
 
@@ -25,7 +25,8 @@
   } = $props();
 
   let joined = $state<WorldJoin | null>(null);
-  let profiles = $state<LibraryProfile[]>([]);
+  /** Perfiles y clientes de KeroClient con los que se puede entrar (misma versión). */
+  let profiles = $state<JoinChoice[]>([]);
   let pick = $state("");
   let busy = $state(false);
   /** Qué se está haciendo (sale mientras `busy`). */
@@ -82,14 +83,14 @@
   }
 
   async function loadProfiles(version: string, loader: string) {
-    const lib = await reloadLibrary().catch(() => null);
-    const all = lib?.profiles ?? [];
-    const same = all.filter((p) => p.minecraftVersion === version && !p.playBlock);
-    const lo = (p: LibraryProfile) => (p.loader || "vanilla").toLowerCase();
-    same.sort((a, b) => Number(lo(b) === loader) - Number(lo(a) === loader));
-    profiles = same;
-    pick = same[0]?.id ?? "";
+    // La lista de KeroClient se baja una vez por sesión (GitHub, no Supabase); sin ella, solo perfiles.
+    const [lib, cl] = await Promise.all([reloadLibrary().catch(() => null), clientList(false).catch(() => null)]);
+    const clients = cl ? [...cl.pvp, ...cl.events] : [];
+    profiles = joinChoices(version, loader, lib?.profiles ?? [], clients);
+    pick = profiles[0]?.id ?? "";
   }
+  const own = $derived(profiles.filter((p) => !p.keroclient));
+  const kero = $derived(profiles.filter((p) => p.keroclient));
 
   const join = (r: { invite: string; name: string }) =>
     run(async () => {
@@ -157,16 +158,36 @@
       {#if profiles.length}
         <div class="line">
           <select bind:value={pick} aria-label={t("Perfil")}>
-            {#each profiles as p (p.id)}
-              <option value={p.id}>{p.name} · {p.loader || "Vanilla"}</option>
-            {/each}
+            {#if kero.length}
+              <optgroup label="KeroClient">
+                {#each kero as p (p.id)}
+                  <option value={p.id}>{p.name} · {loaderName(p.loader)}</option>
+                {/each}
+              </optgroup>
+              {#if own.length}
+                <optgroup label={t("Perfiles")}>
+                  {#each own as p (p.id)}
+                    <option value={p.id}>{p.name} · {loaderName(p.loader)}</option>
+                  {/each}
+                </optgroup>
+              {/if}
+            {:else}
+              {#each own as p (p.id)}
+                <option value={p.id}>{p.name} · {loaderName(p.loader)}</option>
+              {/each}
+            {/if}
           </select>
           <button class="primary" disabled={busy || !pick} onclick={play}>{t("Jugar y entrar")}</button>
           <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
         </div>
-        <p class="d small">{t("Usa los mismos mods que tu amigo.")} <code>{joined.shownAddress}</code></p>
+        <p class="d small">
+          {kero.some((p) => p.id === pick)
+            ? t("Si tu amigo juega con KeroClient, elige el mismo cliente.")
+            : t("Usa los mismos mods que tu amigo.")}
+          <code>{joined.shownAddress}</code>
+        </p>
       {:else}
-        <p class="d">{t("No tienes un perfil de Minecraft {v}. Créalo en Jugar.").replace("{v}", joined.version)}</p>
+        <p class="d">{t("No tienes un perfil ni un cliente de KeroClient de Minecraft {v}. Crea el perfil en Jugar.").replace("{v}", joined.version)}</p>
         <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
       {/if}
     </div>

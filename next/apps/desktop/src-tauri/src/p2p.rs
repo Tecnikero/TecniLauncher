@@ -736,7 +736,7 @@ pub fn world_lan<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<LanView>
         return None;
     }
     let port = st.port;
-    if let Some(id) = profile_id.strip_prefix("keroclient:") {
+    if let Some(id) = profile_id.strip_prefix(crate::clients::RUN_PREFIX) {
         let clients = app.state::<crate::clients::Clients>();
         let list = clients.0.lock().unwrap();
         let c = list.iter().find(|c| c.id == id)?;
@@ -859,6 +859,7 @@ pub async fn world_join_stop(worlds: tauri::State<'_, Worlds>) -> Result<(), Str
 }
 
 /// Abre el perfil elegido y entra directo al mundo del amigo (por el túnel local).
+/// `profile_id` puede ser un perfil o un cliente de KeroClient (`keroclient:<id>`).
 #[tauri::command]
 pub async fn world_play<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -876,7 +877,10 @@ pub async fn world_play<R: tauri::Runtime>(
             "Primero únete al mundo de tu amigo.",
         ));
     };
-    crate::start_play(app, profile_id, Some(address)).await
+    match profile_id.strip_prefix(crate::clients::RUN_PREFIX) {
+        Some(client_id) => crate::clients::play_client(app, client_id.to_owned(), Some(address)).await,
+        None => crate::start_play(app, profile_id, Some(address)).await,
+    }
 }
 
 #[cfg(test)]

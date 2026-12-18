@@ -159,12 +159,25 @@ fn loader(name: &str) -> Result<StoredLoader, McError> {
     })
 }
 
+/// Prefijo del id de partida de un cliente: `play_status` y Amigos lo ven como `keroclient:<id>`.
+pub const RUN_PREFIX: &str = "keroclient:";
+
 /// Instala o actualiza el cliente (si hace falta) y lo abre con la cuenta en uso. El estado se
 /// consulta con `play_status` (el id es `keroclient:<id>`).
 #[tauri::command]
 pub async fn client_play<R: Runtime>(
     app: tauri::AppHandle<R>,
     client_id: String,
+) -> Result<PlayStatus, McError> {
+    play_client(app, client_id, None).await
+}
+
+/// Como `client_play`; con `join` (`host:puerto`), entra directo a ese mundo al abrirse. Lo usa
+/// «Jugar y entrar» de Amigos cuando el invitado elige un cliente de KeroClient.
+pub(crate) async fn play_client<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    client_id: String,
+    join: Option<String>,
 ) -> Result<PlayStatus, McError> {
     let data = folder(&app)?;
     let client = app
@@ -211,12 +224,12 @@ pub async fn client_play<R: Runtime>(
                     ),
                 )
             })?;
-    let config = play_config()?;
+    let config = kero_play::PlayConfig { join, ..play_config()? };
     let fetcher = config.fetcher.clone();
     let prep_data = data.clone();
     let prep_client = client.clone();
     let run = FixedRun {
-        id: format!("keroclient:{}", client.id),
+        id: format!("{RUN_PREFIX}{}", client.id),
         name: client.name.clone(),
         minecraft_version: client.minecraft_version.clone(),
         loader,
