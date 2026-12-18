@@ -13,6 +13,7 @@
     modpacksVersions,
   } from "../lib/api";
   import Icon from "../components/Icon.svelte";
+  import MissingFiles from "../components/MissingFiles.svelte";
   import { toPlayError } from "../lib/play";
   import type { AddonSource, Pack, PackStatus, PackVersion } from "../lib/types";
 
@@ -134,16 +135,7 @@
       {:else if status.state === "done"}
         <b>{t("{title} instalado.", { title: status.title })}</b>
         <div class="d">{t("Perfil «{name}» creado en Jugar.", { name: status.profileName })}</div>
-        {#if status.manual.length}
-          <div class="warn">
-            {t("Baja estos archivos a mano y ponlos en la carpeta del perfil:")}
-            <ul>
-              {#each status.manual as m}
-                <li>{m.name} → <code>{m.folder}/</code>{#if m.url} · <span class="d">{m.url}</span>{/if}</li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
+        <MissingFiles profileId={status.profileId} files={status.manual} />
       {:else if status.state === "failed"}
         <b>{t("No se pudo instalar {title}.", { title: status.title })}</b>
         <div>{tCore(status.error.message)}</div>
@@ -317,10 +309,6 @@
   }
   .status.done {
     border-left-color: var(--success);
-  }
-  .warn ul {
-    margin: 6px 0 0;
-    padding-left: 18px;
   }
   .err {
     color: var(--danger);

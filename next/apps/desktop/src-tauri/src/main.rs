@@ -94,7 +94,7 @@ struct StartupLibrary {
 }
 
 /// Abre el diálogo nativo de carpetas. `None` si el usuario cancela.
-async fn pick_folder<R: Runtime>(window: &WebviewWindow<R>, title: &str) -> Option<PathBuf> {
+pub(crate) async fn pick_folder<R: Runtime>(window: &WebviewWindow<R>, title: &str) -> Option<PathBuf> {
     let builder = window.dialog().file().set_title(title).set_parent(window);
     tauri::async_runtime::spawn_blocking(move || builder.blocking_pick_folder())
         .await
@@ -674,6 +674,9 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             modpacks::modpacks_install,
             modpacks::modpacks_status,
             modpacks::modpacks_cancel,
+            modpacks::modpacks_missing,
+            modpacks::modpacks_open_page,
+            modpacks::modpacks_collect,
             options::options_get,
             options::options_set,
             options::options_cache_size,

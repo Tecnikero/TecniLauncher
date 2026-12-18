@@ -575,6 +575,68 @@ pub fn install(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Solo el Java de Mojang `component` (sin versión de Minecraft). Lo usa el instalador de Forge
+/// 1.13.x, que con el Java 8 de su versión genera jars que no pasan su propia comprobación.
+/// Quien llama ya tiene el bloqueo de instalación.
+pub(crate) fn runtime_java(
+    layout: &Layout,
+    component: &str,
+    platform: Platform,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+) -> Result<PathBuf, McError> {
+    let net = Net {
+        fetcher,
+        cancel,
+        requests: AtomicUsize::new(0),
+    };
+    let key = platform.runtime_key().ok_or_else(|| no_java(component, platform))?;
+    let (runtime, _) = load_runtime(layout, component, key, platform, &net)?;
+    let runtime_dir = layout.runtime_dir(component, key);
+    let mut links = Vec::new();
+    for (rel, f) in &runtime.files {
+        let dest = safe_join(&runtime_dir, rel)?;
+        match f {
+            RuntimeFile::File { downloads, executable } => {
+                let d = &downloads.raw;
+                let e = entry(&d.url, &d.sha1, d.size, dest, *executable)?;
+                if file_ok(&e.dest, e.size, &e.sha1) {
+                    continue;
+                }
+                let mut tries = 1;
+                loop {
+                    cancel.check()?;
+                    match download_entry(&net, &e, cancel, &|_| {}) {
+                        Err(err)
+                            if tries < DOWNLOAD_TRIES
+                                && matches!(err.code, McErrorCode::Network | McErrorCode::DownloadCorrupt) =>
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(250 * tries));
+                            tries += 1;
+                        }
+                        r => break r?,
+                    }
+                }
+            }
+            RuntimeFile::Directory => {
+                fs::create_dir_all(&dest).map_err(|e| McError::io("No se pudo crear una carpeta de Java", &e))?
+            }
+            RuntimeFile::Link { target } => links.push((rel.clone(), dest, target.clone())),
+        }
+    }
+    for (rel, dest, target) in &links {
+        make_link(&runtime_dir, rel, dest, target)?;
+    }
+    let java = safe_join(&runtime_dir, platform.java_relative_path())?;
+    if !java.is_file() {
+        return Err(McError::new(
+            McErrorCode::JavaUnavailable,
+            format!("El Java de Mojang descargado no tiene {}.", platform.java_relative_path()),
+        ));
+    }
+    Ok(java)
+}
+
 fn worker_loop(
     next: &AtomicUsize,
     missing: &[usize],

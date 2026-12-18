@@ -34,6 +34,8 @@ import type {
   Options,
   Pack,
   PackStatus,
+  ManualFile,
+  CollectedFiles,
   PackVersion,
   ClientsView,
   DeviceCode,
@@ -212,6 +214,12 @@ export const modpacksInstall = (
 ) => playCall<PackStatus>("modpacks_install", { source, packId, versionId, title, iconUrl });
 export const modpacksStatus = () => playCall<PackStatus>("modpacks_status");
 export const modpacksCancel = () => playCall<PackStatus>("modpacks_cancel");
+/** Archivos que le faltan a un perfil de modpack (descarga bloqueada en CurseForge). */
+export const modpacksMissing = (profileId: string) => playCall<ManualFile[]>("modpacks_missing", { profileId });
+export const modpacksOpenPage = (profileId: string, sha1: string) => playCall<void>("modpacks_open_page", { profileId, sha1 });
+/** Busca en Descargas (o en otra carpeta si `pick`); `null` si se canceló la elección. */
+export const modpacksCollect = (profileId: string, pick: boolean) =>
+  playCall<CollectedFiles | null>("modpacks_collect", { profileId, pick });
 
 /** Ajustes › Launcher (se guardan en `Data/config.json`, como el WPF). */
 export const optionsGet = () => playCall<Options>("options_get");

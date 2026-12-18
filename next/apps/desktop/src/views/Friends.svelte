@@ -4,7 +4,8 @@
   // solicitudes, lista con en línea / última vez, bloqueo y privacidad. Se refresca cada 60 s
   // mientras la sección está abierta.
   import { onDestroy, untrack } from "svelte";
-  import { CHAT_MIN, nextChat, REFRESH_MIN } from "../lib/pace";
+  import { CHAT_MIN, nextChat, OVERVIEW_EVERY, REFRESH_MIN } from "../lib/pace";
+  import { page } from "../lib/page.svelte";
   import { t } from "../lib/i18n";
   import {
     friendsBlock,
@@ -26,7 +27,7 @@
   import Icon from "../components/Icon.svelte";
   import WorldShare from "../components/WorldShare.svelte";
   import { canJoinWorld, isInside, parseWorldInvite } from "../lib/invite";
-  import { social, markSeen, unreadOf } from "../lib/social.svelte";
+  import { social, markSeen, rememberNames, unreadOf } from "../lib/social.svelte";
   import { worlds, inviteToWorld } from "../lib/worlds.svelte";
 
   let {
@@ -189,6 +190,7 @@
       // Llegó tarde: hay otra carga más nueva o se cambió de cuenta.
       if (turn !== loadTurn) return;
       data = got;
+      rememberNames(got.friends);
       error = null;
       if (chatWith && !data.friends.some((f) => f.id === chatWith?.id)) closeChat();
     } catch (e) {
@@ -229,15 +231,29 @@
       found = null;
     }
     void opened;
-    if (visible && online) {
+    if (visible && online && page.visible) {
       // Sin `untrack`, `load()` lee y cambia `data` y el efecto se relanzaría sin parar.
       untrack(() => void load());
-      timer ??= setInterval(() => void load(), 60_000);
-    } else if (timer) {
-      clearInterval(timer);
+      timer ??= setInterval(() => void load(), OVERVIEW_EVERY);
+    } else {
+      if (timer) clearInterval(timer);
       timer = null;
-      closeChat();
+      if (!visible || !online) untrack(closeChat);
     }
+  });
+  // Con la ventana oculta o minimizada no se lee el chat; al volver, se pone al día.
+  $effect(() => {
+    const on = visible && page.visible;
+    untrack(() => {
+      if (!chatWith) return;
+      if (on) {
+        void pull();
+        schedulePull(true);
+      } else if (chatTimer) {
+        clearTimeout(chatTimer);
+        chatTimer = null;
+      }
+    });
   });
   onDestroy(() => {
     if (timer) clearInterval(timer);

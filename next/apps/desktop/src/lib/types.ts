@@ -378,6 +378,12 @@ export interface ManualFile {
   name: string;
   url: string | null;
   folder: string;
+  sha1: string;
+}
+
+export interface CollectedFiles {
+  found: string[];
+  missing: ManualFile[];
 }
 
 export type PackStatus =

@@ -214,6 +214,11 @@ const core: Record<string, [string, string]> = {
   // --- Jugar: instalar y abrir ---
   "Este sistema no está soportado para jugar desde Next.": ["This system isn't supported for playing from Next.", "Este sistema não é compatível para jogar pelo Next."],
   "No se pudo crear la carpeta": ["Couldn't create the folder", "Não foi possível criar a pasta"],
+  "Java para el instalador de Forge": ["Java for the Forge installer", "Java para o instalador do Forge"],
+  "No se pudo copiar el archivo": ["Couldn't copy the file", "Não foi possível copiar o arquivo"],
+  "No se pudo guardar la lista de archivos que faltan": ["Couldn't save the list of missing files", "Não foi possível salvar a lista de arquivos que faltam"],
+  "No hay página para ese archivo.": ["There's no page for that file.", "Não há página para esse arquivo."],
+  "Elige la carpeta donde bajaste los archivos": ["Choose the folder where you downloaded the files", "Escolha a pasta onde você baixou os arquivos"],
   "No se pudo abrir la carpeta": ["Couldn't open the folder", "Não foi possível abrir a pasta"],
   "No se pudo leer la lista de versiones.": ["Couldn't read the version list.", "Não foi possível ler a lista de versões."],
   "El perfil no indica la versión del loader.": ["The profile doesn't say the loader version.", "O perfil não informa a versão do loader."],

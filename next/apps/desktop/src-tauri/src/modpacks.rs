@@ -6,7 +6,8 @@ use std::sync::Arc;
 use kero_addons::curseforge::{self, CurseHttp};
 use kero_addons::{Api, ModrinthHttp};
 use kero_minecraft::{HttpFetcher, McError, McErrorCode};
-use kero_modpacks::{InstallRequest, Pack, PackSession, PackStatus, PackVersion, Source};
+use kero_modpacks::manual::{self, Collected};
+use kero_modpacks::{InstallRequest, Manual, Pack, PackSession, PackStatus, PackVersion, Source};
 use tauri::{Manager, Runtime, State};
 
 use crate::Library;
@@ -102,4 +103,62 @@ pub fn modpacks_status(m: State<'_, Modpacks>) -> PackStatus {
 #[tauri::command]
 pub fn modpacks_cancel(m: State<'_, Modpacks>) -> PackStatus {
     m.0.cancel()
+}
+
+// --- Archivos que el modpack no pudo bajar (descarga bloqueada en CurseForge) -------------------
+
+/// Carpeta del perfil, leída de `perfiles.json` (nunca una ruta que mande la interfaz).
+fn profile_dir<R: Runtime>(app: &tauri::AppHandle<R>, profile_id: &str) -> Result<std::path::PathBuf, McError> {
+    let not_found = || McError::new(McErrorCode::ProfileNotFound, "El perfil ya no existe.");
+    let folder = app.state::<Library>().0.lock().unwrap().clone().ok_or_else(not_found)?;
+    let store = kero_legacy::store::load_wpf(&folder).map_err(|e| McError::new(McErrorCode::Io, e.to_string()))?;
+    let p = store.state.profiles.iter().find(|p| p.id == profile_id).ok_or_else(not_found)?;
+    let dir = std::path::PathBuf::from(&p.game_dir.path);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(not_found());
+    }
+    Ok(dir)
+}
+
+/// Lo que le falta a un perfil creado desde un modpack.
+#[tauri::command]
+pub fn modpacks_missing<R: Runtime>(app: tauri::AppHandle<R>, profile_id: String) -> Result<Vec<Manual>, McError> {
+    Ok(manual::pending(&profile_dir(&app, &profile_id)?))
+}
+
+/// Abre en el navegador la página de un archivo que falta. La dirección sale de la lista guardada
+/// del perfil y solo puede ser de CurseForge.
+#[tauri::command]
+pub fn modpacks_open_page<R: Runtime>(app: tauri::AppHandle<R>, profile_id: String, sha1: String) -> Result<(), McError> {
+    let wanted = manual::pending(&profile_dir(&app, &profile_id)?);
+    let url = wanted
+        .iter()
+        .find(|m| m.sha1 == sha1)
+        .and_then(|m| m.url.clone())
+        .filter(|u| manual::page_ok(u))
+        .ok_or_else(|| McError::new(McErrorCode::NotPlayable, "No hay página para ese archivo."))?;
+    crate::personal::open_url(&url)
+}
+
+/// «Listo»: busca en Descargas (y, si `pick`, en otra carpeta elegida) los archivos que faltan y
+/// copia a la carpeta del perfil los que coinciden por hash. No toca la carpeta buscada.
+#[tauri::command]
+pub async fn modpacks_collect<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    profile_id: String,
+    pick: bool,
+) -> Result<Option<Collected>, McError> {
+    let dir = profile_dir(&app, &profile_id)?;
+    let mut dirs = Vec::new();
+    if pick {
+        match crate::pick_folder(&window, "Elige la carpeta donde bajaste los archivos").await {
+            Some(p) => dirs.push(p),
+            None => return Ok(None),
+        }
+    }
+    if let Ok(d) = app.path().download_dir() {
+        dirs.push(d);
+    }
+    blocking(move || manual::collect(&dir, &dirs)).await.map(Some)
 }

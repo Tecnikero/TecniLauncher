@@ -172,7 +172,10 @@ pub fn install_loader(
     let mut downloaded = 0usize;
     let mut downloaded_bytes = 0u64;
 
-    let child: ChildJson = match read_json::<ChildJson>(&json_path).filter(|c| c.id == id) {
+    let child: ChildJson = match read_json::<ChildJson>(&json_path)
+        .filter(|c| c.id == id)
+        .filter(|c| forge_complete(layout, loader, minecraft, loader_version, c))
+    {
         Some(c) => c,
         None => match loader {
             CatalogLoader::Fabric | CatalogLoader::Quilt => {
@@ -211,6 +214,7 @@ pub fn install_loader(
                     loader,
                     minecraft,
                     loader_version,
+                    platform,
                     fetcher,
                     cancel,
                     &step,
@@ -415,6 +419,20 @@ fn installer_url(loader: CatalogLoader, minecraft: &str, v: &str) -> String {
     }
 }
 
+/// Forge moderno (1.13 en adelante) solo está instalado si su instalador terminó y generó el jar
+/// `-client`. Un intento que falló a medias dejaba la versión escrita y el juego no arrancaba
+/// («Missing minecraft resource»): así se vuelve a instalar.
+fn forge_complete(layout: &Layout, loader: CatalogLoader, minecraft: &str, v: &str, c: &ChildJson) -> bool {
+    if loader != CatalogLoader::Forge || c.main_class == "net.minecraft.launchwrapper.Launch" {
+        return true;
+    }
+    let full = format!("{minecraft}-{v}");
+    layout
+        .libraries()
+        .join(format!("net/minecraftforge/forge/{full}/forge-{full}-client.jar"))
+        .is_file()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_installer(
     layout: &Layout,
@@ -422,6 +440,7 @@ fn run_installer(
     loader: CatalogLoader,
     minecraft: &str,
     loader_version: &str,
+    platform: Platform,
     fetcher: &dyn Fetcher,
     cancel: &Cancel,
     step: &dyn Fn(String),
@@ -497,8 +516,24 @@ fn run_installer(
         _ => "--install-client",
     };
     let log_path = dir.join(format!("{}-{loader_version}.log", label.to_lowercase()));
-    let (ok, tail) = run_java(&base.java, &jar, flag, layout.root(), &log_path, cancel)?;
+    // Forge 1.13.x: con el Java 8 de Mojang (8u51) sus jars no pasan su propia comprobación
+    // («Processor failed, invalid outputs»); con Java 16 sí. Solo el instalador usa ese Java.
+    let installer_java = if loader == CatalogLoader::Forge && (minecraft == "1.13" || minecraft.starts_with("1.13.")) {
+        step("Java para el instalador de Forge".to_owned());
+        // Si Mojang no publica ese Java para este sistema, se intenta con el de la versión.
+        match crate::install::runtime_java(layout, "java-runtime-alpha", platform, fetcher, cancel) {
+            Ok(j) => j,
+            Err(e) if e.code == McErrorCode::Cancelled => return Err(e),
+            Err(_) => base.java.clone(),
+        }
+    } else {
+        base.java.clone()
+    };
+    let (ok, tail) = run_java(&installer_java, &jar, flag, layout.root(), &log_path, cancel)?;
     if !ok {
+        // El instalador escribe la versión antes de sus procesos: si falla a medias, se borra para
+        // que el próximo intento vuelva a instalar en vez de arrancar un Forge roto.
+        let _ = fs::remove_file(layout.version_json(&child_id(loader, minecraft, loader_version)));
         return Err(McError::new(
             McErrorCode::LaunchFailed,
             format!(

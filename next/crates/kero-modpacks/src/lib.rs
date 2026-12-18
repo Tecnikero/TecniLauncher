@@ -250,7 +250,7 @@ fn strs(v: Option<&Value>) -> Vec<String> {
 // --- estado de la instalación -------------------------------------------------------------------
 
 /// Un archivo que hay que bajar a mano.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manual {
     pub name: String,
@@ -258,7 +258,12 @@ pub struct Manual {
     pub url: Option<String>,
     /// Carpeta del perfil donde ponerlo (`mods`, `resourcepacks`…).
     pub folder: String,
+    /// sha1 del modpack: solo se copia el archivo que coincide.
+    #[serde(default)]
+    pub sha1: String,
 }
+
+pub mod manual;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -499,6 +504,8 @@ pub fn install(
         progress(status, "finishing", 0, 0);
         let name = unique_name(data_folder, &req.title)?;
         let dest = instances.join(&name);
+        // Lo que falta queda anotado en la carpeta: se puede completar después (ver `manual`).
+        manual::save(&staging, &manual)?;
         fs::rename(&staging, &dest)
             .map_err(|e| McError::io("No se pudo mover la carpeta del modpack", &e))?;
         let profile = StoredProfile {
@@ -879,6 +886,7 @@ fn download_all(
                             .parent()
                             .map(|p| p.to_string_lossy().replace('\\', "/"))
                             .unwrap_or_default(),
+                        sha1: e.sha1.clone(),
                     }),
                     Err(err) => {
                         fatal.lock().unwrap().get_or_insert(err);

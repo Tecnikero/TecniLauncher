@@ -28,6 +28,7 @@
   import PathBadge from "../components/PathBadge.svelte";
   import ProfileForm from "../components/ProfileForm.svelte";
   import LaunchBar from "../components/LaunchBar.svelte";
+  import MissingFiles from "../components/MissingFiles.svelte";
   import Console from "./Console.svelte";
 
   /** Ajustes › «Consola de depuración»: se muestra bajo el perfil. */
@@ -471,6 +472,8 @@
               </div>
               {#if actionError}<p class="ferr" role="alert">{actionError}</p>{/if}
               {#if folderError}<p class="ferr" role="alert">{folderError}</p>{/if}
+              <!-- Modpack con archivos bloqueados en CurseForge: se completan desde aquí. -->
+              {#key selected.id}<MissingFiles profileId={selected.id} files={[]} />{/key}
               <details class="more">
                 <summary>{t("Detalles técnicos")}</summary>
                 <dl class="tech">

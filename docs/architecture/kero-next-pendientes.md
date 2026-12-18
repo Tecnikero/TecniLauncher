@@ -2,6 +2,32 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## Después de la 0.1.5 (2026-12-18)
+
+- **Amigos gasta menos Supabase** (hoy ~225 llamadas al día a `social`). Con la ventana oculta o
+  minimizada (por ejemplo jugando) no se leen ni el chat ni la lista; al volver se ponen al día.
+  Lista cada 2 min (antes 1), latido cada 90 s con amigos en línea (antes 60), chat entre 5 y 30 s
+  (antes 4 y 20). Los avisos de mensajes piden solo los nuevos y reutilizan los nombres de la lista
+  en vez de volver a pedirla. Sin cambios en el servidor. Probado con pruebas automáticas; falta
+  mirarlo en la app con dos cuentas.
+- **Forge 1.13 a 1.20 probado de verdad** (instala y abre la ventana, carpeta temporal): 1.13.2,
+  1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.4 y 1.20.6. Dos arreglos:
+  - 1.13.2 fallaba con «Processor failed, invalid outputs»: su instalador no funciona con el Java 8
+    de Mojang. Ahora Next baja `java-runtime-alpha` (Java 16) solo para el instalador.
+  - Un instalador que fallaba a medias dejaba la versión escrita y el juego no arrancaba nunca
+    («Missing minecraft resource»). Ahora se borra al fallar, y un Forge 1.13+ sin su jar `-client`
+    se vuelve a instalar.
+  - Sin probar: NeoForge, y Forge en Linux y macOS.
+- **Modpacks con archivos bloqueados en CurseForge** (como el WPF): lo que no se pudo bajar queda en
+  `<perfil>/.kero-pendientes.json` con su sha1. En Modpacks al terminar y en Jugar (perfil
+  seleccionado) sale la lista con «Abrir página» (solo `https://www.curseforge.com/…`), «Abrir todas
+  las páginas», «Listo, ya los bajé» (busca en la carpeta Descargas del sistema; en Windows, Linux y
+  macOS) y «Están en otra carpeta…». Solo se copia un archivo cuyo sha1 coincide, aunque el
+  navegador lo haya renombrado. No se toca la carpeta de Descargas.
+  Probado: RLCraft real (177 mods, 2 bloqueados: SRParasites y RTG) con su lista y sus páginas;
+  copiar por hash con pruebas automáticas. **Falta**: bajar un archivo bloqueado de verdad con el
+  navegador y pulsar «Listo» (lo tiene que hacer el usuario), y probarlo en Linux y macOS.
+
 ## Revisión general (2026-12-13, en la 0.1.5)
 
 Meta: launcher listo antes de la segunda semana de enero de 2027.
@@ -98,7 +124,7 @@ Hecho: versiones antiguas (natives en jar y `minecraftArguments`) y Forge antigu
 `install_profile.json` del instalador, sin ejecutarlo). Probado de verdad: Forge 1.8.9
 (11.15.1.2318) se instala y abre la ventana.
 
-- Forge entre 1.13 y 1.20 no está probado de verdad (usa el instalador moderno).
+- Forge entre 1.13 y 1.20: probado de verdad el 2026-12-18 en Windows (ver arriba).
 - KeroPvP 1.8.9 desde la app: sin probar (usa el mismo camino).
 - Forge y NeoForge bajan su instalador de sus propios servidores. No está probado fuera de
   Windows.
@@ -147,8 +173,7 @@ cada archivo, cosa que el WPF no hace) y crear el perfil. Si falla o se cancela,
   todavía. Falta que diga qué cambiar.
 - Instalados de verdad (sin abrir el juego): Fabulously Optimized (Modrinth, 38 mods) y dos de
   CurseForge: 396246 (38 mods) y 542763 (135 mods, 1 a mano). Falta jugar con ellos.
-- Lo que tampoco está en Modrinth se lista con su página para bajarlo a mano. No hay ventana de
-  descargas manuales como en el WPF.
+- Lo que tampoco está en Modrinth se completa como en el WPF: abrir páginas y «Listo» (ver arriba).
 - No se muestra la descripción completa del modpack (Markdown/HTML) ni su galería.
 - Actualizar un modpack ya instalado a otra versión.
 - Modpacks con Forge antiguo o versiones viejas: mismos límites que Jugar.

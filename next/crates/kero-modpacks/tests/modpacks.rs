@@ -301,5 +301,12 @@ fn real_pack() {
         .count();
     println!("{which} {v:?}: {mods} mods, {} a mano: {manual:?}", manual.len());
     assert!(mods > 0);
+    // Lo que falta queda anotado en el perfil, con su hash y una página de CurseForge.
+    let pending = kero_modpacks::manual::pending(&dir.join("Instances").join(&name));
+    assert_eq!(pending.len(), manual.len());
+    for m in &pending {
+        assert_eq!(m.sha1.len(), 40);
+        assert!(m.url.as_deref().map_or(true, kero_modpacks::manual::page_ok), "{:?}", m.url);
+    }
     std::fs::remove_dir_all(&dir).ok();
 }

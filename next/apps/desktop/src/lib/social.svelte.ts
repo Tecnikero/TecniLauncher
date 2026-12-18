@@ -47,6 +47,13 @@ export function dismiss(key: string) {
 
 let names: Record<string, string> = {};
 let baseline: Record<string, number> | null = null;
+/** Último mensaje ya leído para avisos, por amigo: así se piden solo los nuevos. */
+let seenUpTo: Record<string, number> = {};
+
+/** Nombres que ya trajo la lista de Amigos: el aviso no vuelve a pedirla. */
+export function rememberNames(friends: { id: string; name: string }[]) {
+  for (const f of friends) names[f.id] = f.name;
+}
 
 async function nameOf(id: string): Promise<string> {
   if (!names[id]) {
@@ -82,8 +89,9 @@ async function notice(now: Record<string, number>) {
   for (const [id, n] of Object.entries(now)) {
     const grew = n - (before[id] ?? 0);
     if (grew <= 0 || id === social.chatOpen) continue;
-    const got = await chatList(id, 0).catch(() => null);
+    const got = await chatList(id, seenUpTo[id] ?? 0).catch(() => null);
     if (!got) continue;
+    seenUpTo = { ...seenUpTo, [id]: got.reduce((m, x) => Math.max(m, x.id), seenUpTo[id] ?? 0) };
     const fresh = got.filter((m) => !m.mine).slice(-grew);
     social.extraUnread = { ...social.extraUnread, [id]: (social.extraUnread[id] ?? 0) + n };
     social.unread = { ...social.unread, [id]: 0 };
@@ -112,6 +120,7 @@ export const pokeSocial = () => beatNow?.();
 export function watchSocial(): () => void {
   names = {};
   baseline = null;
+  seenUpTo = {};
   social.notices = [];
   social.unread = {};
   social.extraUnread = {};
