@@ -1,7 +1,7 @@
 // Invitaciones a mundos en el chat: formato de 0.1.2 (con cuenta) y de 0.1.1 (sin cuenta).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseWorldInvite, isInside } from "../src/lib/invite.ts";
+import { parseWorldInvite, isInside, joinChoices } from "../src/lib/invite.ts";
 
 const base = "kero-world:1;4e1443d5704f95f042e6;7dRZGBL0DNdklzFhosrm8A;26.3;fabric;192.168.100.139:57070";
 
@@ -35,4 +35,28 @@ test("sabe si un amigo ya está dentro de tu mundo", () => {
   assert.ok(!isInside(guests, "Pepe"));
   assert.ok(!isInside(guests, "??"));
   assert.ok(!isInside([], "Pepe_01"));
+});
+
+test("al unirse se puede elegir un cliente de KeroClient de la misma versión", () => {
+  const profiles = [
+    { id: "p1", name: "Mi 1.8.9", minecraftVersion: "1.8.9", loader: "Vanilla", playBlock: null },
+    { id: "p2", name: "Forge viejo", minecraftVersion: "1.8.9", loader: "Forge", playBlock: null },
+    { id: "p3", name: "Externo", minecraftVersion: "1.8.9", loader: "Forge", playBlock: { code: "external_folder" } },
+    { id: "p4", name: "Otra versión", minecraftVersion: "1.21.1", loader: "Fabric", playBlock: null },
+  ];
+  const clients = [
+    { id: "kero-pvp-189", name: "KeroPvP 1.8.9", minecraftVersion: "1.8.9", loader: "forge" },
+    { id: "kero-pvp-121", name: "KeroPvP 1.21", minecraftVersion: "1.21.1", loader: "fabric" },
+  ];
+  const got = joinChoices("1.8.9", "forge", profiles, clients);
+  assert.deepEqual(got.map((c) => c.id), ["keroclient:kero-pvp-189", "p2", "p1"]);
+  assert.deepEqual(got[0], { id: "keroclient:kero-pvp-189", name: "KeroPvP 1.8.9", loader: "forge", keroclient: true });
+});
+
+test("un cliente de otro loader va después de los perfiles del loader del anfitrión", () => {
+  const profiles = [{ id: "p", name: "Fabric", minecraftVersion: "1.21.1", loader: "Fabric", playBlock: null }];
+  const clients = [{ id: "c", name: "Evento", minecraftVersion: "1.21.1", loader: "NeoForge" }];
+  assert.deepEqual(joinChoices("1.21.1", "fabric", profiles, clients).map((c) => c.id), ["p", "keroclient:c"]);
+  assert.deepEqual(joinChoices("1.21.1", "", [], [{ ...clients[0], loader: "" }])[0].loader, "vanilla");
+  assert.deepEqual(joinChoices("1.20.1", "forge", profiles, clients), []);
 });

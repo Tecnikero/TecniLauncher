@@ -99,9 +99,11 @@ Riesgos conocidos:
 - Relays de n0 sin garantías: si están caídos o limitados, solo funciona lo directo.
 - El anfitrión tiene que volver a Next para pulsar Compartir (si «Ocultar al jugar» está activo,
   abrir Next desde la bandeja/barra).
-- Solo partidas lanzadas desde Next (se lee su registro). KeroClient no comparte (perfiles fijos).
-- El invitado necesita un perfil con la **misma versión** (y los mismos mods); se prefieren los de
-  igual loader. No se crean perfiles automáticamente.
+- Solo partidas lanzadas desde Next (se lee su registro), con perfiles o con clientes de KeroClient.
+- El invitado necesita un perfil o un cliente de KeroClient con la **misma versión** (y los mismos
+  mods); se prefieren los de igual loader y, entre ellos, los de KeroClient. Un cliente que falta se
+  instala al pulsar «Jugar y entrar». No se crean perfiles automáticamente. La invitación no dice qué
+  cliente usa el anfitrión (para no romper las versiones anteriores).
 - **Cuentas**: un mundo LAN de un anfitrión con cuenta Microsoft exige invitados con cuenta
   Microsoft (online-mode). Mezclas con TecniStudio u offline pueden fallar. Sin probar.
 - Windows puede pedir permiso del firewall la primera vez que se comparte.

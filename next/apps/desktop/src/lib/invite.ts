@@ -28,3 +28,40 @@ export function canJoinWorld(host: string, guest: string): boolean {
   if (!host || !guest || host === guest) return true;
   return host === "tecnistudio" && guest === "microsoft";
 }
+
+/** Con qué se puede entrar al mundo de un amigo: un perfil o un cliente de KeroClient. */
+export interface JoinChoice {
+  /** Id para `worldPlay`: el del perfil, o `keroclient:<id>` para un cliente. */
+  id: string;
+  name: string;
+  /** Loader en minúsculas (`vanilla` si no tiene). */
+  loader: string;
+  keroclient: boolean;
+}
+
+const lower = (l: string | null | undefined) => (l || "vanilla").trim().toLowerCase() || "vanilla";
+
+/**
+ * Perfiles y clientes de KeroClient de la misma versión que el mundo, primero los del mismo loader.
+ * Con el mismo loader va antes KeroClient: si el anfitrión juega con un cliente, el tuyo trae los
+ * mismos mods. Los perfiles que no se pueden jugar (`playBlock`) no salen.
+ */
+export function joinChoices(
+  version: string,
+  loader: string,
+  profiles: { id: string; name: string; minecraftVersion: string; loader?: string | null; playBlock?: unknown }[],
+  clients: { id: string; name: string; minecraftVersion: string; loader: string }[],
+): JoinChoice[] {
+  const want = lower(loader);
+  const all: JoinChoice[] = [
+    ...clients
+      .filter((c) => c.minecraftVersion === version)
+      .map((c) => ({ id: `keroclient:${c.id}`, name: c.name, loader: lower(c.loader), keroclient: true })),
+    ...profiles
+      .filter((p) => p.minecraftVersion === version && !p.playBlock)
+      .map((p) => ({ id: p.id, name: p.name, loader: lower(p.loader), keroclient: false })),
+  ];
+  // sort es estable: dentro de cada grupo se respeta el orden de la lista.
+  const rank = (c: JoinChoice) => (c.loader === want ? 0 : 2) + (c.keroclient ? 0 : 1);
+  return all.sort((a, b) => rank(a) - rank(b));
+}

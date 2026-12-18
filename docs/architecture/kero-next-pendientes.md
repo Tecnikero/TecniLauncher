@@ -2,6 +2,25 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## Invitar desde KeroClient (2026-12-18, rama `kero-next/invitar-keroclient`)
+
+- **Anfitrión**: con un cliente de KeroClient abierto desde Next y el mundo en LAN, Amigos ya
+  mostraba «🌍 Invitar al mundo» (Next reconoce la partida `keroclient:<id>` y manda la versión y el
+  loader del cliente). Sin cambios.
+- **Invitado**: al unirse ya puede elegir uno de sus clientes de KeroClient de la misma versión,
+  además de sus perfiles. «Jugar y entrar» instala o actualiza el cliente si hace falta y lo abre
+  directo en el mundo del amigo (`world_play` acepta `keroclient:<id>`). Con el mismo loader del
+  anfitrión salen primero los clientes de KeroClient y después los perfiles.
+- La invitación no cambia de formato: las versiones anteriores de Next la siguen aceptando. Por eso
+  no dice qué cliente usa el anfitrión; si juega con uno, el invitado elige el mismo de la lista.
+- Sin cambios en Supabase ni llamadas nuevas a `social`. La lista de KeroClient se baja una vez por
+  sesión desde GitHub.
+- Probado con pruebas automáticas (`tests/invite.test.ts`) y `svelte-check`. **Falta**: probarlo en
+  el juego con dos PCs (anfitrión y amigo con el mismo cliente, por ejemplo KeroPvP 1.8.9), y
+  compilar la app (lo hace el CI).
+- Sigue pendiente aparte: el mod «Kero Companion» para invitar desde el menú de pausa sin volver a
+  Next.
+
 ## Después de la 0.1.5 (2026-12-18)
 
 - **Amigos gasta menos Supabase** (hoy ~225 llamadas al día a `social`). Con la ventana oculta o
@@ -68,8 +87,8 @@ Arreglado, con pruebas automáticas salvo donde se dice:
 
 Falta para enero:
 
-- Invitar desde un cliente de KeroClient: ya se detecta el mundo, falta probarlo en el juego. El
-  invitado todavía no puede elegir su KeroClient al unirse, solo un perfil de la misma versión.
+- Invitar desde un cliente de KeroClient: ya se detecta el mundo y el invitado puede entrar con su
+  KeroClient (ver arriba, 2026-12-18). Falta probarlo en el juego.
 - Mundos con un amigo en otra red. Actualización real con `next.json` y firma. Linux y macOS.
 - Mejoras de Modpacks (pendiente de lo que diga el usuario).
 
