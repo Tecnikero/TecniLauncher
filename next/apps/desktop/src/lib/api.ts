@@ -37,6 +37,8 @@ import type {
   ManualFile,
   CollectedFiles,
   PackVersion,
+  PackDetails,
+  InstalledPack,
   ClientsView,
   DeviceCode,
   ActiveAccount,
@@ -204,14 +206,25 @@ export const modpacksSearch = (source: AddonSource, query: string, offset: numbe
   playCall<Pack[]>("modpacks_search", { source, query, offset });
 export const modpacksVersions = (source: AddonSource, packId: string) =>
   playCall<PackVersion[]>("modpacks_versions", { source, packId });
+/** Descripción completa (en bloques de texto) y galería. */
+export const modpacksDetails = (source: AddonSource, packId: string) =>
+  playCall<PackDetails>("modpacks_details", { source, packId });
+/** Abre en el navegador el enlace `index` de la última ficha abierta. */
+export const modpacksOpenLink = (index: number) => playCall<void>("modpacks_open_link", { index });
+/** Perfiles creados desde un modpack. */
+export const modpacksInstalled = () => playCall<InstalledPack[]>("modpacks_installed");
+/** Cambia de versión el modpack de un perfil, en segundo plano: ver `modpacksStatus`. */
+export const modpacksUpdate = (profileId: string, versionId: string, versionName: string) =>
+  playCall<PackStatus>("modpacks_update", { profileId, versionId, versionName });
 /** Empieza a instalar en segundo plano: ver `modpacksStatus`. */
 export const modpacksInstall = (
   source: AddonSource,
   packId: string,
   versionId: string,
+  versionName: string,
   title: string,
   iconUrl: string | null,
-) => playCall<PackStatus>("modpacks_install", { source, packId, versionId, title, iconUrl });
+) => playCall<PackStatus>("modpacks_install", { source, packId, versionId, versionName, title, iconUrl });
 export const modpacksStatus = () => playCall<PackStatus>("modpacks_status");
 export const modpacksCancel = () => playCall<PackStatus>("modpacks_cancel");
 /** Archivos que le faltan a un perfil de modpack (descarga bloqueada en CurseForge). */

@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kero_legacy::wpf::{played_text, to_wpf_bytes, WpfConfig, WpfError, WpfProfiles};
@@ -16,14 +17,20 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 struct Temp(PathBuf);
+/// En macOS el reloj va en microsegundos: dos pruebas en paralelo podían recibir la misma
+/// carpeta y una borraba los archivos de la otra. El contador la hace única.
+static NEXT: AtomicUsize = AtomicUsize::new(0);
 impl Temp {
     fn copy_of(name: &str) -> Self {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d =
-            std::env::temp_dir().join(format!("kero-wpf-{name}-{}-{nanos}", std::process::id()));
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let d = std::env::temp_dir().join(format!(
+            "kero-wpf-{name}-{}-{nanos}-{n}",
+            std::process::id()
+        ));
         fs::create_dir_all(&d).unwrap();
         for e in fs::read_dir(fixture(name)).unwrap() {
             let e = e.unwrap();

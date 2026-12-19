@@ -1,19 +1,27 @@
 //! Modpacks: buscar en Modrinth o CurseForge, ver versiones e instalar en segundo plano creando su
 //! perfil (ver `kero_modpacks`). El avance se consulta con `modpacks_status`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kero_addons::curseforge::{self, CurseHttp};
 use kero_addons::{Api, ModrinthHttp};
 use kero_minecraft::{HttpFetcher, McError, McErrorCode};
 use kero_modpacks::manual::{self, Collected};
-use kero_modpacks::{InstallRequest, Manual, Pack, PackSession, PackStatus, PackVersion, Source};
+use kero_modpacks::details::PackDetails;
+use kero_modpacks::{
+    InstallRequest, InstalledPack, Manual, Pack, PackSession, PackStatus, PackVersion, Source, UpdateRequest,
+};
 use tauri::{Manager, Runtime, State};
 
 use crate::Library;
 
 #[derive(Default)]
 pub struct Modpacks(pub PackSession);
+
+/// Enlaces de la última ficha abierta. La ventana pide abrir uno por su número; nunca manda una
+/// dirección.
+#[derive(Default)]
+pub struct ModpackLinks(Mutex<Vec<String>>);
 
 fn api(src: Source) -> Result<Box<dyn Api>, McError> {
     match src {
@@ -56,6 +64,72 @@ pub async fn modpacks_versions(
     blocking(move || kero_modpacks::versions(api.as_ref(), source, &pack_id)).await
 }
 
+/// Descripción completa (con formato, sin HTML) y galería de un modpack.
+#[tauri::command]
+pub async fn modpacks_details(
+    links: State<'_, ModpackLinks>,
+    source: Source,
+    pack_id: String,
+) -> Result<PackDetails, McError> {
+    let api = api(source)?;
+    let d = blocking(move || kero_modpacks::details::details(api.as_ref(), source, &pack_id)).await?;
+    *links.0.lock().unwrap() = d.links.clone();
+    Ok(d)
+}
+
+/// Abre en el navegador un enlace de la última ficha abierta, por su número.
+#[tauri::command]
+pub fn modpacks_open_link(links: State<'_, ModpackLinks>, index: usize) -> Result<(), McError> {
+    let url = links
+        .0
+        .lock()
+        .unwrap()
+        .get(index)
+        .cloned()
+        .filter(|u| kero_modpacks::details::link_ok(u))
+        .ok_or_else(|| McError::new(McErrorCode::NotPlayable, "Ese enlace ya no está disponible."))?;
+    crate::personal::open_url(&url)
+}
+
+fn library<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<std::path::PathBuf, McError> {
+    app.state::<Library>().0.lock().unwrap().clone().ok_or_else(|| {
+        McError::new(
+            McErrorCode::ProfileNotFound,
+            "Elige primero la carpeta .TecniLauncher en Jugar.",
+        )
+    })
+}
+
+/// Perfiles creados desde un modpack que se pueden cambiar de versión.
+#[tauri::command]
+pub async fn modpacks_installed<R: Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<InstalledPack>, McError> {
+    let Ok(folder) = library(&app) else { return Ok(vec![]) };
+    blocking(move || Ok(kero_modpacks::installed(&folder))).await
+}
+
+/// Cambia de versión el modpack de un perfil, en segundo plano (ver `modpacks_status`). Se
+/// conservan mundos, opciones y los mods que añadió el usuario.
+#[tauri::command]
+pub fn modpacks_update<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    profile_id: String,
+    version_id: String,
+    version_name: String,
+) -> Result<PackStatus, McError> {
+    let folder = library(&app)?;
+    // La fuente sale del perfil, no de la interfaz.
+    let origin = kero_modpacks::origin_of(&folder, &profile_id)?;
+    let api = api(origin.source)?;
+    let in_use = app.state::<crate::Play>().0.status().busy_profile() == Some(profile_id.as_str());
+    app.state::<Modpacks>().0.start_update(
+        folder,
+        UpdateRequest { profile_id, version_id, version_name },
+        api,
+        Arc::new(HttpFetcher::new()),
+        in_use,
+    )
+}
+
 /// Empieza a instalar. Crea `Instances/<Nombre>` y su perfil al terminar.
 #[tauri::command]
 pub fn modpacks_install<R: Runtime>(
@@ -63,21 +137,11 @@ pub fn modpacks_install<R: Runtime>(
     source: Source,
     pack_id: String,
     version_id: String,
+    version_name: String,
     title: String,
     icon_url: Option<String>,
 ) -> Result<PackStatus, McError> {
-    let folder = app
-        .state::<Library>()
-        .0
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or_else(|| {
-            McError::new(
-                McErrorCode::ProfileNotFound,
-                "Elige primero la carpeta .TecniLauncher en Jugar.",
-            )
-        })?;
+    let folder = library(&app)?;
     let api = api(source)?;
     app.state::<Modpacks>().0.start(
         folder,
@@ -85,6 +149,7 @@ pub fn modpacks_install<R: Runtime>(
             source,
             pack_id,
             version_id,
+            version_name,
             title,
             icon_url: icon_url.filter(|u| u.starts_with("https://")),
             memory_mb: Some(crate::options::default_memory(&app.state::<crate::Prefs>())),

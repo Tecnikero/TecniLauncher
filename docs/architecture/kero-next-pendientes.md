@@ -2,6 +2,28 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## Modpacks: ficha completa y cambiar de versión (2026-12-18, rama `kero-next/modpacks-mejoras`)
+
+- **Ficha completa, como en la página** (lo pidió el usuario: en el WPF se veía la descripción
+  entera y en Next solo el resumen): descripción larga con títulos, negritas, cursivas, código,
+  listas, citas, imágenes y enlaces, y la galería (clic: en grande). Modrinth (Markdown) y
+  CurseForge (HTML) se pasan en Rust a bloques con formato (`kero-modpacks/src/details.rs`); la
+  ventana no dibuja HTML. Los scripts, estilos y marcos se quitan. Los enlaces van por número y los
+  abre Rust en el navegador (solo `http`/`https`). La CSP de imágenes pasa a `'self' https:` para
+  ver las imágenes de la descripción (están en imgur, GitHub…); las imágenes no ejecutan código.
+- **Cambiar de versión un modpack instalado** («Tus modpacks» arriba de la búsqueda, o «Lo tienes en…»
+  dentro de la ficha). El perfil guarda su origen en `.kero-modpack.json` (modpack, versión y archivos
+  con sha1). Se baja todo antes de tocar nada; lo que ya está con el mismo sha1 se copia en vez de
+  bajarse. Se conservan `saves/`, `options.txt`, `servers.dat`, los mods añadidos y los desactivados;
+  un archivo del modpack que el usuario cambió no se borra. La configuración del modpack sí se
+  reemplaza. Si algo falla, todo vuelve a como estaba. No se puede jugar, borrar ni renombrar el
+  perfil mientras cambia. Pide dos clics. Código: `kero-modpacks/src/update.rs`.
+- Probado con pruebas automáticas (Modrinth, ida y vuelta entre versiones, fallo a medias). **Falta**:
+  probarlo en la app con un modpack real de cada sitio, y Linux y macOS.
+- Los perfiles de modpack creados antes de esta versión no guardan su origen: no se pueden cambiar de
+  versión (hay que instalarlos de nuevo).
+- Sigue pendiente lo que no convence de la **descarga** de modpacks (falta que el usuario diga qué).
+
 ## Después de la 0.1.5 (2026-12-18)
 
 - **Amigos gasta menos Supabase** (hoy ~225 llamadas al día a `social`). Con la ventana oculta o
@@ -174,8 +196,7 @@ cada archivo, cosa que el WPF no hace) y crear el perfil. Si falla o se cancela,
 - Instalados de verdad (sin abrir el juego): Fabulously Optimized (Modrinth, 38 mods) y dos de
   CurseForge: 396246 (38 mods) y 542763 (135 mods, 1 a mano). Falta jugar con ellos.
 - Lo que tampoco está en Modrinth se completa como en el WPF: abrir páginas y «Listo» (ver arriba).
-- No se muestra la descripción completa del modpack (Markdown/HTML) ni su galería.
-- Actualizar un modpack ya instalado a otra versión.
+- Descripción completa, galería y cambiar de versión: hechos (ver arriba, 2026-12-18).
 - Modpacks con Forge antiguo o versiones viejas: mismos límites que Jugar.
 
 ## Ajustes

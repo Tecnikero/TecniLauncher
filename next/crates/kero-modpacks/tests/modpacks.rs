@@ -83,6 +83,7 @@ fn run(
         source: src,
         pack_id: pack.into(),
         version_id: ver.into(),
+        version_name: "1.0".into(),
         title: "Mi Pack: Pro".into(),
         icon_url: None,
     };
@@ -284,6 +285,7 @@ fn real_pack() {
         source: src,
         pack_id: id.into(),
         version_id: v.id.clone(),
+        version_name: v.name.clone(),
         title: "Real".into(),
         icon_url: None,
     };
@@ -309,4 +311,195 @@ fn real_pack() {
         assert!(m.url.as_deref().map_or(true, kero_modpacks::manual::page_ok), "{:?}", m.url);
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+// --- Cambiar de versión -------------------------------------------------------------------------
+
+/// Modpack de Modrinth con dos versiones: V1 (sodium + viejo) y V2 (sodium + nuevo, otro loader).
+fn two_versions() -> (FakeApi, FakeMojang) {
+    let idx = |mc: &str, fabric: &str, files: Value| {
+        json!({"formatVersion": 1, "game": "minecraft", "name": "P", "versionId": "1",
+            "dependencies": {"minecraft": mc, "fabric-loader": fabric}, "files": files})
+    };
+    let file = |path: &str, body: &[u8]| {
+        json!({"path": path, "hashes": {"sha1": sha1_hex(body)},
+            "downloads": [format!("https://cdn.modrinth.com/data/X/{}", path.replace('/', "_"))]})
+    };
+    let v1 = zip_of(&[
+        (
+            "modrinth.index.json",
+            idx("1.21.1", "0.16.5", json!([file("mods/sodium.jar", b"sodium"), file("mods/viejo.jar", b"viejo"), file("mods/tocado.jar", b"tocado")]))
+                .to_string()
+                .as_bytes(),
+        ),
+        ("overrides/config/a.txt", b"cfg1"),
+        ("overrides/options.txt", b"opt1"),
+    ]);
+    let v2 = zip_of(&[
+        (
+            "modrinth.index.json",
+            idx("1.21.4", "0.16.9", json!([file("mods/sodium.jar", b"sodium"), file("mods/nuevo.jar", b"nuevo")]))
+                .to_string()
+                .as_bytes(),
+        ),
+        ("overrides/config/a.txt", b"cfg2"),
+        ("overrides/options.txt", b"opt2"),
+        ("overrides/saves/Demo/level.dat", b"pack"),
+    ]);
+    let api = FakeApi::default();
+    let fake = FakeMojang::default();
+    for (v, pack) in [("V1", v1), ("V2", v2)] {
+        let url = format!("https://cdn.modrinth.com/data/P/{v}.mrpack");
+        api.on(
+            &format!("https://api.modrinth.com/v2/version/{v}"),
+            json!({"files": [{"primary": true, "url": &url, "hashes": {"sha1": sha1_hex(&pack)}}]}),
+        );
+        fake.put(&url, pack);
+    }
+    for (p, b) in [
+        ("mods_sodium.jar", &b"sodium"[..]),
+        ("mods_viejo.jar", b"viejo"),
+        ("mods_tocado.jar", b"tocado"),
+        ("mods_nuevo.jar", b"nuevo"),
+    ] {
+        fake.put(&format!("https://cdn.modrinth.com/data/X/{p}"), b.to_vec());
+    }
+    (api, fake)
+}
+
+fn upd(api: &FakeApi, fake: &FakeMojang, dir: &std::path::Path, id: &str, ver: &str) -> Result<(String, String, Vec<Manual>), McError> {
+    update(
+        dir,
+        &UpdateRequest { profile_id: id.into(), version_id: ver.into(), version_name: format!("{ver} nombre") },
+        api,
+        fake,
+        &Cancel::new(),
+        &Mutex::new(PackStatus::Idle),
+    )
+}
+
+#[test]
+fn update_keeps_the_players_things_and_swaps_the_pack() {
+    let (api, fake) = two_versions();
+    let dir = tmp("update");
+    let (id, name, _) = run(&api, &fake, &dir, Source::Modrinth, "P", "V1").unwrap();
+    let inst = dir.join("Instances").join(&name);
+    let listed = installed(&dir);
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].pack_id.as_str(), listed[0].version_id.as_str()), ("P", "V1"));
+    assert_eq!(listed[0].version_name, "1.0");
+
+    // Lo del jugador: opciones, un mundo, un mod suyo, un mod del pack que cambió.
+    std::fs::write(inst.join("options.txt"), b"mias").unwrap();
+    std::fs::create_dir_all(inst.join("saves/Mundo")).unwrap();
+    std::fs::write(inst.join("saves/Mundo/level.dat"), b"mundo").unwrap();
+    std::fs::write(inst.join("mods/mio.jar"), b"mio").unwrap();
+    std::fs::write(inst.join("mods/tocado.jar"), b"cambiado por el usuario").unwrap();
+
+    let before = fake.calls().len();
+    let (id2, name2, manual) = upd(&api, &fake, &dir, &id, "V2").unwrap();
+    assert_eq!((id2.as_str(), name2.as_str()), (id.as_str(), name.as_str()));
+    assert!(manual.is_empty());
+    let after: Vec<String> = fake.calls()[before..].to_vec();
+    assert!(!after.iter().any(|u| u.ends_with("mods_sodium.jar")), "lo que ya estaba no se baja: {after:?}");
+
+    assert_eq!(std::fs::read(inst.join("mods/sodium.jar")).unwrap(), b"sodium");
+    assert_eq!(std::fs::read(inst.join("mods/nuevo.jar")).unwrap(), b"nuevo");
+    assert!(!inst.join("mods/viejo.jar").exists(), "el mod que el pack ya no trae se quita");
+    assert!(inst.join("mods/tocado.jar").exists(), "un archivo cambiado por el usuario no se borra");
+    assert_eq!(std::fs::read(inst.join("mods/mio.jar")).unwrap(), b"mio");
+    assert_eq!(std::fs::read(inst.join("options.txt")).unwrap(), b"mias");
+    assert_eq!(std::fs::read(inst.join("saves/Mundo/level.dat")).unwrap(), b"mundo");
+    assert_eq!(std::fs::read(inst.join("saves/Demo/level.dat")).unwrap(), b"pack", "mundo nuevo del pack: sí");
+    assert_eq!(std::fs::read(inst.join("config/a.txt")).unwrap(), b"cfg2");
+
+    let store = kero_legacy::store::load_wpf(&dir).unwrap();
+    let p = store.state.profiles.iter().find(|p| p.id == id).unwrap();
+    assert_eq!(p.minecraft_version, "1.21.4");
+    assert_eq!(p.loader_version.as_deref(), Some("0.16.9"));
+    let o = origin_of(&dir, &id).unwrap();
+    assert_eq!((o.version_id.as_str(), o.version_name.as_str()), ("V2", "V2 nombre"));
+    assert!(!std::fs::read_dir(&inst)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with(".kero-update")
+            || e.file_name().to_string_lossy().starts_with(".kero-backup")));
+
+    // Y de vuelta a la V1: el mod desactivado por el usuario sigue desactivado.
+    std::fs::rename(inst.join("mods/sodium.jar"), inst.join("mods/sodium.jar.disabled")).unwrap();
+    upd(&api, &fake, &dir, &id, "V1").unwrap();
+    assert!(!inst.join("mods/sodium.jar").exists());
+    assert!(inst.join("mods/sodium.jar.disabled").exists());
+    assert!(!inst.join("mods/nuevo.jar").exists());
+    assert_eq!(std::fs::read(inst.join("mods/viejo.jar")).unwrap(), b"viejo");
+}
+
+#[test]
+fn failed_update_leaves_the_profile_as_it_was() {
+    let (api, fake) = two_versions();
+    let dir = tmp("update-fail");
+    let (id, name, _) = run(&api, &fake, &dir, Source::Modrinth, "P", "V1").unwrap();
+    let inst = dir.join("Instances").join(&name);
+    // El mod nuevo llega corrupto: no se cambia nada.
+    fake.put("https://cdn.modrinth.com/data/X/mods_nuevo.jar", b"roto".to_vec());
+    let e = upd(&api, &fake, &dir, &id, "V2").unwrap_err();
+    assert_eq!(e.code, McErrorCode::DownloadCorrupt);
+    assert_eq!(std::fs::read(inst.join("mods/viejo.jar")).unwrap(), b"viejo");
+    assert!(!inst.join("mods/nuevo.jar").exists());
+    assert_eq!(std::fs::read(inst.join("config/a.txt")).unwrap(), b"cfg1");
+    assert_eq!(origin_of(&dir, &id).unwrap().version_id, "V1");
+    let store = kero_legacy::store::load_wpf(&dir).unwrap();
+    assert_eq!(store.state.profiles.iter().find(|p| p.id == id).unwrap().minecraft_version, "1.21.1");
+    assert!(!std::fs::read_dir(&inst)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with(".kero-update")));
+
+    // Un perfil sin origen (creado antes, o a mano) no se puede cambiar de versión.
+    std::fs::remove_file(inst.join(ORIGIN_FILE)).unwrap();
+    assert_eq!(upd(&api, &fake, &dir, &id, "V2").unwrap_err().code, McErrorCode::Rejected);
+    assert!(installed(&dir).is_empty());
+}
+
+#[test]
+fn modpack_details_are_plain_text_and_safe_images() {
+    let api = FakeApi::default();
+    api.on(
+        "https://api.modrinth.com/v2/project/P",
+        json!({"body": "# Hola\n<script>x</script>Texto **fuerte**", "gallery": [
+            {"url": "https://cdn.modrinth.com/data/P/images/b.png", "title": "B", "featured": false, "ordering": 1},
+            {"url": "https://i.imgur.com/x.png", "title": "Fuera", "featured": false, "ordering": 0},
+            {"url": "https://cdn.modrinth.com/data/P/images/a.png", "title": "A", "featured": true, "ordering": 5}
+        ]}),
+    );
+    let d = kero_modpacks::details::details(&api, Source::Modrinth, "P").unwrap();
+    assert_eq!(d.blocks.len(), 2);
+    assert_eq!(d.blocks[1].plain(), "Texto fuerte");
+    assert!(d.blocks[1].spans.iter().any(|s| s.bold && s.text == "fuerte"));
+    assert_eq!(d.gallery.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["A", "B"]);
+
+    let cf = "https://api.curseforge.com/v1";
+    api.on(&format!("{cf}/mods/9/description"), json!({"data": "<p>Hola <b>mundo</b></p>"}));
+    api.on(
+        &format!("{cf}/mods/9"),
+        json!({"data": {"screenshots": [{"title": "S", "url": "https://media.forgecdn.net/attachments/1/s.png",
+            "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/1/s.png"}]}}),
+    );
+    let d = kero_modpacks::details::details(&api, Source::Curseforge, "9").unwrap();
+    assert_eq!(d.blocks[0].plain(), "Hola mundo");
+    assert_eq!(d.gallery[0].thumb, "https://media.forgecdn.net/attachments/thumbnails/1/s.png");
+}
+
+#[test]
+#[ignore = "usa internet"]
+fn real_details() {
+    // Fabulously Optimized en Modrinth: descripción con botones, imágenes, títulos y enlaces.
+    let api = kero_addons::ModrinthHttp::new();
+    let d = kero_modpacks::details::details(&api, Source::Modrinth, "1KVo5zza").unwrap();
+    assert!(d.blocks.len() > 10, "{:?}", d.blocks);
+    assert!(d.blocks.iter().any(|b| b.spans.iter().any(|s| s.img.is_some())));
+    assert!(!d.links.is_empty());
+    for b in d.blocks.iter().take(20) {
+        println!("{:?} {}: {}", b.kind, b.level, b.plain());
+    }
 }
