@@ -209,6 +209,8 @@ export const modpacksVersions = (source: AddonSource, packId: string) =>
 /** Descripción completa (en bloques de texto) y galería. */
 export const modpacksDetails = (source: AddonSource, packId: string) =>
   playCall<PackDetails>("modpacks_details", { source, packId });
+/** Abre en el navegador el enlace `index` de la última ficha abierta. */
+export const modpacksOpenLink = (index: number) => playCall<void>("modpacks_open_link", { index });
 /** Perfiles creados desde un modpack. */
 export const modpacksInstalled = () => playCall<InstalledPack[]>("modpacks_installed");
 /** Cambia de versión el modpack de un perfil, en segundo plano: ver `modpacksStatus`. */

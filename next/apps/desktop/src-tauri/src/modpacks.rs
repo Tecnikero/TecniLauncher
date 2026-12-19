@@ -1,7 +1,7 @@
 //! Modpacks: buscar en Modrinth o CurseForge, ver versiones e instalar en segundo plano creando su
 //! perfil (ver `kero_modpacks`). El avance se consulta con `modpacks_status`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kero_addons::curseforge::{self, CurseHttp};
 use kero_addons::{Api, ModrinthHttp};
@@ -17,6 +17,11 @@ use crate::Library;
 
 #[derive(Default)]
 pub struct Modpacks(pub PackSession);
+
+/// Enlaces de la última ficha abierta. La ventana pide abrir uno por su número; nunca manda una
+/// dirección.
+#[derive(Default)]
+pub struct ModpackLinks(Mutex<Vec<String>>);
 
 fn api(src: Source) -> Result<Box<dyn Api>, McError> {
     match src {
@@ -59,11 +64,31 @@ pub async fn modpacks_versions(
     blocking(move || kero_modpacks::versions(api.as_ref(), source, &pack_id)).await
 }
 
-/// Descripción completa (como texto) y galería de un modpack.
+/// Descripción completa (con formato, sin HTML) y galería de un modpack.
 #[tauri::command]
-pub async fn modpacks_details(source: Source, pack_id: String) -> Result<PackDetails, McError> {
+pub async fn modpacks_details(
+    links: State<'_, ModpackLinks>,
+    source: Source,
+    pack_id: String,
+) -> Result<PackDetails, McError> {
     let api = api(source)?;
-    blocking(move || kero_modpacks::details::details(api.as_ref(), source, &pack_id)).await
+    let d = blocking(move || kero_modpacks::details::details(api.as_ref(), source, &pack_id)).await?;
+    *links.0.lock().unwrap() = d.links.clone();
+    Ok(d)
+}
+
+/// Abre en el navegador un enlace de la última ficha abierta, por su número.
+#[tauri::command]
+pub fn modpacks_open_link(links: State<'_, ModpackLinks>, index: usize) -> Result<(), McError> {
+    let url = links
+        .0
+        .lock()
+        .unwrap()
+        .get(index)
+        .cloned()
+        .filter(|u| kero_modpacks::details::link_ok(u))
+        .ok_or_else(|| McError::new(McErrorCode::NotPlayable, "Ese enlace ya no está disponible."))?;
+    crate::personal::open_url(&url)
 }
 
 fn library<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<std::path::PathBuf, McError> {

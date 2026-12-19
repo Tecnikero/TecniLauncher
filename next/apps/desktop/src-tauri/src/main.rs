@@ -621,6 +621,7 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
         .manage(Play::default())
         .manage(clients::Clients::default())
         .manage(modpacks::Modpacks::default())
+        .manage(modpacks::ModpackLinks::default())
         .manage(share::ShareImport::default())
         .invoke_handler(tauri::generate_handler![
             startup_library,
@@ -688,6 +689,7 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             modpacks::modpacks_details,
             modpacks::modpacks_installed,
             modpacks::modpacks_update,
+            modpacks::modpacks_open_link,
             options::options_get,
             options::options_set,
             options::options_cache_size,

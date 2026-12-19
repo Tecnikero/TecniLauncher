@@ -156,6 +156,7 @@ const core: Record<string, [string, string]> = {
   "No se pudo guardar el perfil del modpack: {}": ["Couldn't save the modpack's profile: {}", "Não foi possível salvar o perfil do modpack: {}"],
   "Este perfil no guarda de qué modpack viene: no se puede cambiar de versión. Instálalo de nuevo desde Modpacks.": ["This profile doesn't record which modpack it came from, so its version can't be changed. Install it again from Modpacks.", "Este perfil não guarda de qual modpack veio, então não dá para mudar a versão. Instale de novo pela seção Modpacks."],
   "Este perfil se está cambiando de versión. Espera a que termine.": ["This profile's version is being changed. Wait for it to finish.", "A versão deste perfil está sendo mudada. Espere terminar."],
+  "Ese enlace ya no está disponible.": ["That link is no longer available.", "Esse link não está mais disponível."],
   "No se pudo copiar": ["Couldn't copy", "Não foi possível copiar"],
   "No se pudo guardar el origen del modpack": ["Couldn't save where the modpack came from", "Não foi possível salvar a origem do modpack"],
   "No se pudo quitar un archivo de la versión anterior": ["Couldn't remove a file from the previous version", "Não foi possível remover um arquivo da versão anterior"],

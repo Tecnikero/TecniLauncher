@@ -4,10 +4,13 @@ Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza
 
 ## Modpacks: ficha completa y cambiar de versión (2026-12-18, rama `kero-next/modpacks-mejoras`)
 
-- **Ficha completa**: al abrir un modpack se ve su descripción larga y su galería. Modrinth
-  (Markdown) y CurseForge (HTML) se pasan a texto en Rust (`kero-modpacks/src/details.rs`): títulos,
-  párrafos y listas, sin HTML, imágenes, scripts ni enlaces. La galería solo trae imágenes de
-  `cdn.modrinth.com` y `media.forgecdn.net` (las que deja la ventana). Clic en una imagen: en grande.
+- **Ficha completa, como en la página** (lo pidió el usuario: en el WPF se veía la descripción
+  entera y en Next solo el resumen): descripción larga con títulos, negritas, cursivas, código,
+  listas, citas, imágenes y enlaces, y la galería (clic: en grande). Modrinth (Markdown) y
+  CurseForge (HTML) se pasan en Rust a bloques con formato (`kero-modpacks/src/details.rs`); la
+  ventana no dibuja HTML. Los scripts, estilos y marcos se quitan. Los enlaces van por número y los
+  abre Rust en el navegador (solo `http`/`https`). La CSP de imágenes pasa a `'self' https:` para
+  ver las imágenes de la descripción (están en imgur, GitHub…); las imágenes no ejecutan código.
 - **Cambiar de versión un modpack instalado** («Tus modpacks» arriba de la búsqueda, o «Lo tienes en…»
   dentro de la ficha). El perfil guarda su origen en `.kero-modpack.json` (modpack, versión y archivos
   con sha1). Se baja todo antes de tocar nada; lo que ya está con el mismo sha1 se copia en vez de

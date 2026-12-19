@@ -375,9 +375,21 @@ export interface PackVersion {
 }
 
 /** Ficha completa de un modpack, ya pasada a texto (sin HTML). */
+export interface PackSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  /** Número del enlace (se abre con `modpacksOpenLink`). */
+  link?: number;
+  /** Imagen; `text` es su texto alternativo. */
+  img?: string;
+}
+
 export interface PackDetails {
-  blocks: { kind: "h" | "p" | "li"; text: string }[];
+  blocks: { kind: "h" | "p" | "li" | "quote"; level: number; spans: PackSpan[] }[];
   gallery: { url: string; thumb: string; title: string }[];
+  links: string[];
 }
 
 /** Perfil creado desde un modpack (se puede cambiar de versión). */

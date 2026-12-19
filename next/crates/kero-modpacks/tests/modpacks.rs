@@ -474,7 +474,8 @@ fn modpack_details_are_plain_text_and_safe_images() {
     );
     let d = kero_modpacks::details::details(&api, Source::Modrinth, "P").unwrap();
     assert_eq!(d.blocks.len(), 2);
-    assert_eq!(d.blocks[1].text, "Texto fuerte");
+    assert_eq!(d.blocks[1].plain(), "Texto fuerte");
+    assert!(d.blocks[1].spans.iter().any(|s| s.bold && s.text == "fuerte"));
     assert_eq!(d.gallery.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["A", "B"]);
 
     let cf = "https://api.curseforge.com/v1";
@@ -485,6 +486,20 @@ fn modpack_details_are_plain_text_and_safe_images() {
             "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/1/s.png"}]}}),
     );
     let d = kero_modpacks::details::details(&api, Source::Curseforge, "9").unwrap();
-    assert_eq!(d.blocks[0].text, "Hola mundo");
+    assert_eq!(d.blocks[0].plain(), "Hola mundo");
     assert_eq!(d.gallery[0].thumb, "https://media.forgecdn.net/attachments/thumbnails/1/s.png");
+}
+
+#[test]
+#[ignore = "usa internet"]
+fn real_details() {
+    // Fabulously Optimized en Modrinth: descripción con botones, imágenes, títulos y enlaces.
+    let api = kero_addons::ModrinthHttp::new();
+    let d = kero_modpacks::details::details(&api, Source::Modrinth, "1KVo5zza").unwrap();
+    assert!(d.blocks.len() > 10, "{:?}", d.blocks);
+    assert!(d.blocks.iter().any(|b| b.spans.iter().any(|s| s.img.is_some())));
+    assert!(!d.links.is_empty());
+    for b in d.blocks.iter().take(20) {
+        println!("{:?} {}: {}", b.kind, b.level, b.plain());
+    }
 }

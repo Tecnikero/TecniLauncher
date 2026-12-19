@@ -70,6 +70,7 @@ const commands = [
   "modpacks_details",
   "modpacks_installed",
   "modpacks_update",
+  "modpacks_open_link",
   "options_get",
   "options_set",
   "options_cache_size",

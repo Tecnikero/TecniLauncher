@@ -12,6 +12,7 @@
     modpacksDetails,
     modpacksInstall,
     modpacksInstalled,
+    modpacksOpenLink,
     modpacksUpdate,
     modpacksSearch,
     modpacksStatus,
@@ -20,7 +21,7 @@
   import Icon from "../components/Icon.svelte";
   import MissingFiles from "../components/MissingFiles.svelte";
   import { toPlayError } from "../lib/play";
-  import type { AddonSource, InstalledPack, Pack, PackDetails, PackStatus, PackVersion } from "../lib/types";
+  import type { AddonSource, InstalledPack, Pack, PackDetails, PackSpan, PackStatus, PackVersion } from "../lib/types";
 
   let { visible, onInstalled }: { visible: boolean; onInstalled: () => void } = $props();
 
@@ -178,9 +179,27 @@
     return s.updating ? t("Cambiando los archivos del perfil…") : t("Creando el perfil…");
   }
 
+  function openLink(i: number) {
+    modpacksOpenLink(i).catch((e) => toast.error(toPlayError(e).message));
+  }
+
   const fmt = (n: number) =>
     n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : `${n}`;
 </script>
+
+{#snippet piece(sp: PackSpan)}
+  {#if sp.img}
+    {#if sp.link !== undefined}
+      <button class="imglink" title={details?.links[sp.link]} onclick={() => openLink(sp.link!)}><img src={sp.img} alt={sp.text} loading="lazy" referrerpolicy="no-referrer" /></button>
+    {:else}
+      <img src={sp.img} alt={sp.text} loading="lazy" referrerpolicy="no-referrer" />
+    {/if}
+  {:else if sp.link !== undefined}
+    <button class="lnk" class:b={sp.bold} class:i={sp.italic} class:code={sp.code} title={details?.links[sp.link]} onclick={() => openLink(sp.link!)}>{sp.text}</button>
+  {:else}
+    <span class:b={sp.bold} class:i={sp.italic} class:code={sp.code}>{sp.text}</span>
+  {/if}
+{/snippet}
 
 <div class="page">
   <header class="page-header">
@@ -227,7 +246,7 @@
           {#if open.author}<div class="d">{t("por {author} · {n} descargas", { author: open.author, n: fmt(open.downloads) })}</div>{/if}
         </div>
       </div>
-      {#if open.description}<p>{open.description}</p>{/if}
+      {#if open.description && !details?.blocks.length}<p>{open.description}</p>{/if}
       {#if versions.length && owned.length}
         <div class="owned">
           {#each owned as m (m.profileId)}
@@ -279,7 +298,15 @@
       {#if details?.blocks.length}
         <div class="about-long">
           {#each details.blocks as b, i (i)}
-            {#if b.kind === "h"}<h3>{b.text}</h3>{:else if b.kind === "li"}<p class="li">• {b.text}</p>{:else}<p>{b.text}</p>{/if}
+            {#if b.kind === "h"}
+              <h3 class="h{Math.min(Math.max(b.level, 1), 4)}">{#each b.spans as sp, j (j)}{@render piece(sp)}{/each}</h3>
+            {:else if b.kind === "li"}
+              <p class="li">• {#each b.spans as sp, j (j)}{@render piece(sp)}{/each}</p>
+            {:else if b.kind === "quote"}
+              <blockquote>{#each b.spans as sp, j (j)}{@render piece(sp)}{/each}</blockquote>
+            {:else}
+              <p>{#each b.spans as sp, j (j)}{@render piece(sp)}{/each}</p>
+            {/if}
           {/each}
         </div>
       {:else if !details && !detailsFailed}
@@ -488,23 +515,80 @@
   }
   .about-long {
     width: 100%;
-    max-height: 420px;
-    overflow-y: auto;
+    max-width: 820px;
     color: var(--text-dim);
     font-size: 13.5px;
-    line-height: 1.5;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  /* Saltos de línea forzados (`<br>`) dentro del texto. */
+  .about-long span {
+    white-space: pre-line;
   }
   .about-long h3 {
-    margin: 14px 0 6px;
-    font-size: 15px;
+    margin: 16px 0 6px;
     color: var(--text);
   }
+  .about-long h3.h1 {
+    font-size: 20px;
+  }
+  .about-long h3.h2 {
+    font-size: 17px;
+  }
+  .about-long h3.h3,
+  .about-long h3.h4 {
+    font-size: 15px;
+  }
   .about-long p {
-    margin: 0 0 8px;
+    margin: 0 0 9px;
   }
   .about-long .li {
     padding-left: 12px;
     margin-bottom: 4px;
+  }
+  .about-long blockquote {
+    margin: 0 0 9px;
+    padding: 4px 12px;
+    border-left: 3px solid var(--bg-card-alt);
+  }
+  .about-long img {
+    max-width: 100%;
+    height: auto;
+    vertical-align: middle;
+    border-radius: 4px;
+  }
+  .about-long .b {
+    font-weight: 700;
+    color: var(--text);
+  }
+  .about-long .i {
+    font-style: italic;
+  }
+  .about-long .code {
+    font-family: ui-monospace, monospace;
+    font-size: 12.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--bg-card-alt);
+  }
+  .about-long .lnk {
+    all: unset;
+    color: var(--col-modpacks);
+    cursor: pointer;
+    white-space: pre-line;
+  }
+  .about-long .lnk:hover,
+  .about-long .lnk:focus-visible {
+    text-decoration: underline;
+  }
+  .about-long .imglink {
+    all: unset;
+    cursor: pointer;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .about-long .imglink:focus-visible {
+    outline: 2px solid var(--col-modpacks);
   }
   .zoom {
     position: fixed;

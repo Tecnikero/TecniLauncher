@@ -69,6 +69,7 @@
     "allow-modpacks-details",
     "allow-modpacks-installed",
     "allow-modpacks-update",
+    "allow-modpacks-open-link",
     "allow-options-get",
     "allow-options-set",
     "allow-options-cache-size",
