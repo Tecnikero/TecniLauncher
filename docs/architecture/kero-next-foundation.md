@@ -44,7 +44,7 @@
 
 ### 2.1 Proyectos  [Verificado]
 
-Solución: `TecniLauncher.slnx`
+Solución: `TecniLauncher.slnx` (desde diciembre de 2026, solo en la rama `legacy/wpf`)
 
 | Proyecto | Destino | Rol |
 |---|---|---|

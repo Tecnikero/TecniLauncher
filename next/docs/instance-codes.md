@@ -19,7 +19,7 @@ el asistente nunca pide un código y «Usar código» nunca lee la carpeta del W
 
 ## Cómo funciona hoy en el WPF
 
-Código leído (sin modificar): `TecniLauncher/Services/ShareService.cs` y
+Código leído (sin modificar, rama `legacy/wpf`): `TecniLauncher/Services/ShareService.cs` y
 `TecniLauncher/MainWindow.xaml.cs` (`BtnGenerarCodigo_Click`, importación por código).
 
 ### Compartir

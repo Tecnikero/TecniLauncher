@@ -2,7 +2,7 @@
 
 ## Cómo funciona
 
-El WPF ya sabe actualizarse solo (`TecniLauncher/Services/UpdateService.cs`). Lee
+El WPF ya sabe actualizarse solo (`TecniLauncher/Services/UpdateService.cs`, en la rama `legacy/wpf`). Lee
 `TecniLauncher-Data/LauncherUpdate/versionV2.json`, baja `TecniLauncherUpdate.zip` y comprueba su
 sha256 y su firma ECDSA (la clave de siempre). Después copia el contenido encima de su carpeta
 (`%APPDATA%\TecniLauncher`) y abre `TecniLauncher.exe`. **No hace falta tocar el código del WPF.**
@@ -64,10 +64,10 @@ se pasó se queda con Next.
 
 - `legacy/wpf`: el WPF tal como está en `master` hoy (1.6.3). Creada en local el 2026-12-20, sin
   subir. Ahí se arreglaría algo urgente del WPF.
-- `master`: pasará a ser Next. Plan: commit del trabajo pendiente, unir la rama de Next
-  (`kero-next/…`) en `master` y quitar de `master` las carpetas del WPF (`TecniLauncher/`,
-  `TecniLauncher.Analytics*`, `TecniLauncher.slnx`). Next sigue en `next/`: mover todo a la raíz
-  obligaría a cambiar los workflows y las rutas, y no aporta nada. Pendiente del OK del dueño.
+- `master`: Next. El 2026-12-20 (en local, sin subir) se unió la rama de Next en `master` y se
+  quitaron las carpetas del WPF (`TecniLauncher/`, `TecniLauncher.Analytics*`,
+  `TecniLauncher.slnx`). Next sigue en `next/`: mover todo a la raíz obligaría a cambiar los
+  workflows y las rutas, y no aporta nada.
 
 ## Sin probar
 

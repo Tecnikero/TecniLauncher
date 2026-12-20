@@ -8,6 +8,13 @@
 
 > **Antes TecniLauncher.** Desde la versión 1.6.0 el launcher se llama **KeroLauncher** ("Kero", de Tecnikero). Es el mismo proyecto, con la misma historia: tus perfiles, mods y actualizaciones siguen igual. TecniLauncher es nuestro pasado y no lo olvidamos; KeroLauncher es lo que viene.
 
+> **Rehecho desde cero.** Desde diciembre de 2026 KeroLauncher es la versión nueva (antes llamada
+> «KeroLauncher Next»), hecha en Rust y Tauri: más rápida, más ligera y disponible en **Windows y
+> Linux** (macOS, experimental). Usa la misma carpeta `.TecniLauncher`, así que perfiles, mods y
+> mundos siguen ahí. El código está en [`next/`](next/). El launcher anterior (WPF, solo Windows)
+> vive en la rama [`legacy/wpf`](https://github.com/Tecnikero/TecniLauncher/tree/legacy/wpf) y ya
+> no recibe novedades: al actualizarse, instala la versión nueva.
+
 KeroLauncher es un launcher de escritorio desarrollado por **TecniStudio**, diseñado para simplificar la instalación de Minecraft, la administración de perfiles y modpacks, y la personalización del juego desde una sola aplicación.
 
 Integra herramientas para gestionar mods mediante Modrinth y CurseForge, configurar distintas instancias, administrar clientes de TecniStudio y compartir configuraciones de juego.
@@ -74,7 +81,8 @@ KeroLauncher incorpora distintas modalidades de acceso, según el servicio y la 
 ## Descarga e instalación
 
 1. Visita la [página oficial de KeroLauncher](https://tecnistudio.online/launcher).
-2. Descarga la versión disponible para tu sistema.
+2. Descarga la versión para tu sistema: Windows (`-setup.exe`), Linux (AppImage, `.deb` o `.rpm`)
+   o macOS (experimental).
 3. Ejecuta el instalador o sigue las instrucciones proporcionadas con el archivo descargado.
 4. Abre KeroLauncher y configura tu cuenta o perfil.
 5. Crea una instancia o instala un modpack compatible y espera a que finalicen las descargas antes de iniciar el juego.
@@ -109,13 +117,13 @@ Al informar de un problema, incluye la versión del launcher, los pasos para rep
 
 El proyecto nació como **TecniLauncher**, por TecniStudio. Con el tiempo, el nombre se confundía con otros launchers conocidos (Google llegaba a corregir "TecniLauncher" por otro nombre), así que en la 1.6.0 pasó a llamarse **KeroLauncher**, por el nick de su creador, Tecnikero. Su sección de clientes, TecniClient, pasó a llamarse **KeroClient**.
 
-Por compatibilidad, algunos nombres internos siguen siendo los de siempre: el repositorio, el ejecutable `TecniLauncher.exe`, la carpeta de datos `.TecniLauncher` y el catálogo `tecniclients.json` de KeroClient. Así ninguna instalación existente pierde sus perfiles ni sus actualizaciones.
+Por compatibilidad, algunos nombres internos siguen siendo los de siempre: el repositorio, la carpeta de datos `.TecniLauncher` y el catálogo `tecniclients.json` de KeroClient. Así ninguna instalación existente pierde sus perfiles ni sus actualizaciones.
 
 ## Tecnologías e implementación
 
-KeroLauncher cuenta con componentes para la gestión de perfiles, autenticación, comunicación HTTP, noticias, caché y actualizaciones.
-
-La implementación y los requisitos concretos pueden consultarse en los archivos del repositorio.
+KeroLauncher está hecho en **Rust** (núcleo, en `next/crates`) y **Tauri 2 + Svelte** (la app, en
+`next/apps/desktop`). Cómo compilarlo y probarlo: [`next/README.md`](next/README.md). Notas de
+arquitectura: [`docs/architecture`](docs/architecture).
 
 ## Licencia
 
