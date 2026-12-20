@@ -2,6 +2,23 @@
 
 Lista viva de lo que se dejó fuera a propósito o falta comprobar. Se actualiza en cada paso.
 
+## Para la próxima versión (2026-12-20, sin publicar)
+
+- Modpacks: descripción completa y galería, como en la web (Modrinth y CurseForge). Rust convierte el
+  HTML o Markdown en bloques seguros (`kero-modpacks/src/describe.rs`); la interfaz no usa HTML. Los
+  enlaces solo `https://` y se abren en el navegador. Las imágenes, solo `https://` (la CSP pasó a
+  `img-src 'self' https:`). Probado con Fabulously Optimized y RLCraft en la app aislada.
+- Barra de título propia en Windows (D11): minimizar, maximizar/restaurar y cerrar (cerrar pregunta
+  igual que la X nativa si hay un juego o una descarga). Probado en la app aislada: maximizar,
+  restaurar, minimizar, cerrar y los bordes para cambiar el tamaño. Falta probar arrastrar con el
+  ratón y pegar a los bordes de la pantalla. Linux y macOS siguen con la barra nativa.
+- Next se llama solo **«KeroLauncher»** (ventana, instalador, menú Inicio). El identificador no
+  cambia. El instalador quita la instalación vieja «KeroLauncher Next» sin borrar datos. Paso de los
+  usuarios del WPF preparado: `kero-next-paso-wpf.md`.
+- Next pasa a ser **oficial en Windows y Linux**; **macOS queda experimental** (etiqueta en la app y
+  en el Release). Los Release sin sufijo ya no salen como pre-release; las betas (`-beta.N`) sí.
+- Los demás arreglos están marcados «Hecho (sin publicar)» en su sección.
+
 ## Después de la 0.1.5 (2026-12-18)
 
 - **Amigos gasta menos Supabase** (hoy ~225 llamadas al día a `social`). Con la ventana oculta o
@@ -88,7 +105,9 @@ propias. «Traer de un perfil» las copia de uno ya configurado (solo lee).
 - En Linux y macOS las teclas se muestran con las letras del teclado americano (se guardan bien).
 - No entra: pantalla completa (ya está en Launcher), paquetes de recursos, último servidor, gráficos,
   KeroClient y opciones de mods (Sodium, shaders).
-- Después: botón **«Aplicar mis opciones»** para perfiles que ya existen o modpacks, con copia previa.
+- Hecho (sin publicar): **«Aplicar mis opciones»** en Ajustes › Minecraft para un perfil 1.21+ que ya
+  existe. Cambia solo las opciones elegidas, deja `options.txt.copia-kero` y no deja hacerlo con el
+  juego abierto. Probado en la app aislada; falta verlo dentro del juego.
 - Teclas traídas de un perfil anterior a la 1.13: se ignoran (usaba números).
 
 ## Arreglos después de la 0.1.4 (2026-12-13, en la 0.1.5)
@@ -110,7 +129,7 @@ propias. «Traer de un perfil» las copia de uno ya configurado (solo lee).
 
 ## 0.1.4 (2026-12-12)
 
-- Si falla el pase de juego, Next no avisa: se nota al no poder entrar a un mundo TecniStudio.
+- Hecho (sin publicar): si falla el pase de juego, la barra de Jugar lo avisa (prueba con datos falsos).
 - Falta probar: Microsoft en Linux y Mac, y entrar a un mundo más de 1 hora después de abrir el juego.
 
 ## Jugar
@@ -143,7 +162,8 @@ Hecho: versiones antiguas (natives en jar y `minecraftArguments`) y Forge antigu
 
 - KeroPvP 1.8.9: ya debería funcionar (Forge antiguo hecho). Falta probarlo en la app.
 - Las partidas de KeroClient no guardan tiempo de juego ni «último jugado» (igual que el WPF).
-- La lista se cachea solo mientras la app está abierta. El WPF la refresca cada 10 min.
+- Hecho (sin publicar): la lista se vuelve a pedir si tiene más de 10 min, como el WPF. Sin internet
+  se usa la anterior. Sin prueba de tiempo real.
 
 ## Complementos
 
@@ -175,7 +195,8 @@ cada archivo, cosa que el WPF no hace) y crear el perfil. Si falla o se cancela,
   CurseForge: 396246 (38 mods) y 542763 (135 mods, 1 a mano). Falta jugar con ellos.
 - Lo que tampoco está en Modrinth se completa como en el WPF: abrir páginas y «Listo» (ver arriba).
 - No se muestra la descripción completa del modpack (Markdown/HTML) ni su galería.
-- Actualizar un modpack ya instalado a otra versión.
+- Actualizar un modpack ya instalado a otra versión. Primer paso hecho (sin publicar): al instalar se
+  guarda `.kero-modpack.json` (fuente, pack, versión y archivos). Los instalados antes no lo tienen.
 - Modpacks con Forge antiguo o versiones viejas: mismos límites que Jugar.
 
 ## Ajustes
@@ -192,8 +213,7 @@ minimizar el launcher al jugar (en las preferencias de Next) y limpiar caché.
   Personalización (visor 3D de TecniStudio).
 - «Ocultar el launcher» del WPF no se guardaba. En Next sí se guarda, pero en las preferencias
   de Next, no en `config.json`.
-- «Última versión aunque sea beta» solo se aplica al mod elegido. Sus dependencias siguen
-  usando la última versión estable.
+- Hecho (sin publicar): «Última versión aunque sea beta» también vale para las dependencias.
 - Limpiar caché no borra `Update.zip` ni la carpeta temporal del WPF. No se muestra una
   ventana de confirmación con el detalle: se pide un segundo clic.
 - RAM predeterminada (preferencias de Next, 4 GB si no se elige): se usa al crear perfiles,
@@ -243,7 +263,7 @@ consentimiento. Se recuerda en `onboarding.json` de la carpeta de configuración
 
 ## Documentación
 
-- Revisar `play-vanilla.md` y los README: faltan loaders, cuentas y KeroClient.
+- Hecho (sin publicar): `play-vanilla.md` y los README tienen una nota con el estado actual.
 
 ## Limpieza que debe hacer el usuario
 

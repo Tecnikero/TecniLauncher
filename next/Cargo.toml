@@ -18,7 +18,8 @@ members = [
 ]
 # La app de escritorio tiene su propio workspace: compilarla necesita WebView2/WebKitGTK/WKWebView,
 # y así `cargo test --workspace` aquí sigue sin requisitos de sistema.
-exclude = ["apps/desktop/src-tauri"]
+# El puente del WPF (`tools/kero-puente`) también va aparte: solo Windows y con su icono.
+exclude = ["apps/desktop/src-tauri", "tools/kero-puente"]
 
 [workspace.package]
 version = "0.1.0"

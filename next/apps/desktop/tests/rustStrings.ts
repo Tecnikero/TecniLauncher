@@ -11,7 +11,7 @@ const next = fileURLToPath(new URL("../../../", import.meta.url));
 const SKIP_FILES =
   /(tests|testing|report)\.rs$|src-tauri[\\/]src[\\/]close\.rs$|[\\/]bin[\\/]|kero-discord|kero-legacy[\\/]src[\\/](config|lib|profiles|read)\.rs$/;
 const SKIP = new Set([
-  "error al iniciar KeroLauncher Next",
+  "error al iniciar KeroLauncher",
   "fallo de prueba en {}",
   "validate exige versión al crear",
   // Título del selector de carpetas: sale antes de saber el idioma.

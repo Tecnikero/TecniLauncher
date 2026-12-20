@@ -14,6 +14,7 @@
   } from "../lib/api";
   import Icon from "../components/Icon.svelte";
   import MissingFiles from "../components/MissingFiles.svelte";
+  import PackDescription from "../components/PackDescription.svelte";
   import { toPlayError } from "../lib/play";
   import type { AddonSource, Pack, PackStatus, PackVersion } from "../lib/types";
 
@@ -175,6 +176,7 @@
       {:else if !error}
         <p class="d">{t("Cargando versiones…")}</p>
       {/if}
+      {#key open.id}<PackDescription {source} packId={open.id} />{/key}
     </div>
   {:else}
     <form class="find" onsubmit={(e) => { e.preventDefault(); void search(false); }}>

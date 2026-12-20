@@ -12,9 +12,12 @@ use tauri::{Manager, Runtime};
 use crate::accounts::{Accounts, Active};
 use crate::{play_config, Library, Play};
 
-/// Última lista descargada (Jugar usa esta, no la vuelve a bajar).
+/// Última lista descargada (Jugar usa esta, no la vuelve a bajar) y cuándo se bajó.
 #[derive(Default)]
-pub struct Clients(pub Mutex<Vec<Client>>);
+pub struct Clients(pub Mutex<Vec<Client>>, pub Mutex<Option<std::time::Instant>>);
+
+/// Como el WPF: la lista se vuelve a pedir si tiene más de 10 minutos.
+const LIST_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(600);
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -115,14 +118,23 @@ pub async fn client_list<R: Runtime>(
 ) -> Result<ClientsView, McError> {
     folder(&app)?;
     let cached = app.state::<Clients>().0.lock().unwrap().clone();
-    let list = if refresh || cached.is_empty() {
-        let list = tauri::async_runtime::spawn_blocking(|| {
+    let old = app.state::<Clients>().1.lock().unwrap().is_none_or(|t| t.elapsed() > LIST_MAX_AGE);
+    let list = if refresh || cached.is_empty() || old {
+        let got = tauri::async_runtime::spawn_blocking(|| {
             kero_client::fetch_list(&HttpFetcher::new(), &Cancel::new())
         })
         .await
-        .map_err(|_| McError::new(McErrorCode::Io, "No se pudo leer la lista."))??;
-        *app.state::<Clients>().0.lock().unwrap() = list.clone();
-        list
+        .map_err(|_| McError::new(McErrorCode::Io, "No se pudo leer la lista."))?;
+        match got {
+            Ok(list) => {
+                *app.state::<Clients>().0.lock().unwrap() = list.clone();
+                *app.state::<Clients>().1.lock().unwrap() = Some(std::time::Instant::now());
+                list
+            }
+            // Sin internet, la lista vieja sigue sirviendo para jugar a lo ya instalado.
+            Err(_) if !cached.is_empty() && !refresh => cached,
+            Err(e) => return Err(e),
+        }
     } else {
         cached
     };

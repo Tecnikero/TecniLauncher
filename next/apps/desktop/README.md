@@ -5,8 +5,18 @@ Interfaz de Next: **Tauri 2 + Svelte 5 + TypeScript**. Next **usa en el sitio** 
 `Instances/<Nombre>/` y `Global/`. No hay importación ni copia. Sigue el diseño aprobado en
 `next/docs/ui-design-proposal.md` (decisiones D1–D14) y las maquetas de `next/design/`.
 
-- **Barra lateral:** Jugar y Ajustes activos. Complementos, ModPacks, KeroClient y Amigos se ven
-  pero están deshabilitados y explicados. Por debajo de 1000 px solo muestra iconos.
+> **Estado (0.1.7, diciembre de 2026).** Lo de abajo describe la primera entrega y se conserva como
+> referencia. Hoy la app también tiene: loaders (Fabric, Quilt, Forge 1.13–1.20.6 probado, NeoForge),
+> cuentas Microsoft y TecniStudio, Complementos (Modrinth y CurseForge), Modpacks (con archivos
+> bloqueados que se bajan a mano, descripción completa y galería), KeroClient, Amigos con mundos
+> P2P, barra de título propia en Windows (`TitleBar.svelte`, `src-tauri/src/window.rs` y
+> `tauri.windows.conf.json`), Ajustes › Minecraft («Aplicar mis opciones» a perfiles que ya existen), Discord y
+> actualización automática firmada. La lista exacta de comandos está en
+> `tests/permissions.test.ts` (la prueba exige que coincida con `build.rs` y
+> `capabilities/main.json`). Lo pendiente: `docs/architecture/kero-next-pendientes.md`.
+
+- **Barra lateral:** Jugar, Complementos, Modpacks, KeroClient, Amigos y Ajustes. Por debajo de
+  1000 px solo muestra iconos.
 - **Jugar:** elegir la carpeta `.TecniLauncher` (se recuerda entre aperturas, ver abajo), buscar y
   seleccionar perfiles (teclado: Ctrl+F, flechas, Inicio/Fin, Esc) y ver el detalle del perfil
   (versión, loader, tiempo jugado, memoria, carpeta). El último perfil jugado (`UltimoPerfil` de
@@ -45,8 +55,8 @@ Deshabilitado y explicado: eliminar perfiles, usar código, compartir, mods, abr
 e instalaciones. «Usar código» y «Compartir» (códigos de instancia) están planificados en
 `next/docs/instance-codes.md`. No hay datos ficticios ni noticias en la app.
 
-Ventana: mínimo 800 × 520 (D14); si no cabe, el contenido se desplaza. Barra de título nativa por
-ahora; la barra propia de Windows (D11) llega en otra entrega.
+Ventana: mínimo 800 × 520 (D14); si no cabe, el contenido se desplaza. Barra de título propia en
+Windows (D11); nativa en Linux y macOS.
 
 Identificador de la app: `online.tecnistudio.kerolauncher.next`.
 
@@ -72,7 +82,8 @@ webview del sistema (WebKitGTK en Linux).
 
 ## Seguridad
 
-- **Nueve comandos:** `startup_library`, `choose_library_folder`, `reload_library`,
+- **Solo comandos propios** (la lista, en `tests/permissions.test.ts`). En la primera entrega eran
+  nueve: `startup_library`, `choose_library_folder`, `reload_library`,
   `profile_create`, `profile_update`, `play_start`, `play_cancel`, `play_status` y
   `account_set_offline_name`. `build.rs` los declara con `AppManifest::commands` y
   `capabilities/main.json` los concede solo a la ventana `main`. No se conceden permisos de `core`,

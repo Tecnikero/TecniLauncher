@@ -1,0 +1,22 @@
+# Workspace propio: no entra en `cargo test --workspace` de next/ (MSRV 1.75 y sin Windows).
+[workspace]
+
+[package]
+name = "kero-puente"
+description = "Puente del KeroLauncher WPF a KeroLauncher Next: sustituye a TecniLauncher.exe en la última actualización del WPF, instala Next y lo abre."
+version = "1.7.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "kero-puente"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

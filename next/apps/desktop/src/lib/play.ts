@@ -107,6 +107,8 @@ export function statusView(s: PlayStatus, profileId: string): StatusView | null 
       if (!s.started) return v("info", t("Abriendo Minecraft…"));
       const who = t("Jugando como {v1}", { v1: s.playerName });
       if (s.recordError) return v("warn", who, t("No se pudo guardar el tiempo de juego."));
+      if (s.noPass)
+        return v("warn", who, t("TecniStudio no respondió: puedes jugar, pero no entrar a mundos de amigos ni servidores. Cierra y vuelve a abrir el juego más tarde."));
       if (s.skinsError) return v("warn", who, t("Juegas sin skins ni capas de TecniStudio: el servidor de skins no respondió."));
       return v("ok", who);
     }

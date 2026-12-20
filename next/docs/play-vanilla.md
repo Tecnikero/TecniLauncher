@@ -1,5 +1,13 @@
 # Jugar: Minecraft Vanilla con cuenta offline (fase 3A)
 
+> **Estado (0.1.7).** Este documento describe la fase 3A y sigue valiendo para la base (Global/,
+> Java de Mojang, arranque confirmado, último jugado y tiempo). Desde entonces Jugar también hace:
+> loaders Fabric, Quilt, Forge (1.13 a 1.20.6 abiertos en Windows; el instalador de la 1.13.x usa
+> el Java 16 de Mojang) y NeoForge; versiones antiguas, snapshots y betas; cuentas Microsoft y
+> TecniStudio (skins con authlib-injector y pase de juego de 24 h: si TecniStudio no lo da, se
+> juega igual y la barra lo avisa); cerrar el juego desde Next; opciones de Ajustes › Minecraft.
+> Lo pendiente: `docs/architecture/kero-next-pendientes.md`.
+
 Primera entrega de Jugar en KeroLauncher Next. Instala y abre **Minecraft Vanilla** para los
 perfiles de la carpeta `.TecniLauncher` (los del WPF, usados en el sitio), con una **cuenta
 offline**. Versión probada en juego: **1.21.1** (Windows).

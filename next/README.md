@@ -17,20 +17,24 @@ cuando Next se publique. Detalles: [`docs/storage-and-import.md`](docs/storage-a
 | `kero-storage` | Modelo en memoria de perfiles y ajustes, bloqueo de la carpeta y comprobación de rutas. Su `state.json` propio ya no se usa en la app. |
 | `kero-view` | Vista de solo lectura para la interfaz: perfiles de la carpeta `.TecniLauncher`. |
 | `kero-prefs` | Preferencias locales de la app (solo la carpeta `.TecniLauncher` elegida en Jugar), fuera de los datos del launcher. |
-| `kero-minecraft` | Minecraft Vanilla: metadatos de Mojang, descarga verificada (SHA-1 y tamaño) en `Global/`, Java de Mojang, línea de arranque offline y seguimiento del proceso. Ver `docs/play-vanilla.md`. |
-| `kero-play` | Qué perfiles se pueden jugar (Vanilla con carpeta válida) y la sesión de instalación y partida que consulta la app. Guarda último jugado y tiempo de juego en los archivos del WPF. |
+| `kero-minecraft` | Minecraft: metadatos de Mojang, descarga verificada (SHA-1 y tamaño) en `Global/`, Java de Mojang, loaders (Fabric, Quilt, Forge y NeoForge), línea de arranque (offline, Microsoft o TecniStudio con authlib-injector) y seguimiento del proceso. Ver `docs/play-vanilla.md`. |
+| `kero-play` | Qué perfiles se pueden jugar y la sesión de instalación y partida que consulta la app. Guarda último jugado y tiempo de juego en los archivos del WPF. Opciones del juego de Ajustes › Minecraft (`game_options`). |
+| `kero-auth` | Cuentas Microsoft y TecniStudio (Supabase), skins y pase de juego de 24 h. |
+| `kero-addons` | Complementos: mods, texturas y shaders de Modrinth y CurseForge, con dependencias y actualizaciones. |
+| `kero-modpacks` | Modpacks de Modrinth (`.mrpack`) y CurseForge: instalación, archivos bloqueados que se bajan a mano (`manual`) y descripción completa con galería (`describe`). |
+| `kero-client` | KeroClient: lista oficial de clientes PvP y de eventos, y su instalación. |
+| `kero-discord` | Discord Rich Presence como el WPF. |
+| `kero-analytics` | Estadísticas voluntarias (desactivadas por defecto), con el contrato del WPF. |
 | `kero-profiles` | Crear y editar perfiles en `perfiles.json`: validación en Rust (campos, nombres repetidos y nombres que Windows no admite), revisión base, bloqueo y verificación. Versión y loader no cambian al editar; renombrar mueve la carpeta, como el WPF. |
 
 ## App de escritorio
 
-`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (Vanilla con cuenta offline), crear y editar
-perfiles y Ajustes › Cuenta, todo sobre la carpeta `.TecniLauncher` elegida. Detalles, seguridad y
-comandos: [`apps/desktop/README.md`](apps/desktop/README.md).
-
-**Interfaz provisional:** es una herramienta técnica para probar el núcleo, no el diseño final. La
-versión final tomará como referencia el KeroLauncher WPF actual y conservará su identidad visual;
-antes de ampliar o rediseñar pantallas se revisará la interfaz actual y se aprobará una propuesta
-visual.
+`apps/desktop`: Tauri 2 + Svelte 5 + TypeScript. Jugar (Vanilla y loaders, cuenta offline,
+Microsoft o TecniStudio), perfiles, Complementos, Modpacks, KeroClient, Amigos (mundos P2P) y
+Ajustes, todo sobre la carpeta `.TecniLauncher` elegida. Se publica con actualización automática
+firmada (canales Stable y Beta). Detalles, seguridad y comandos:
+[`apps/desktop/README.md`](apps/desktop/README.md). Lo que falta:
+[`docs/architecture/kero-next-pendientes.md`](../docs/architecture/kero-next-pendientes.md).
 
 ## Inspeccionar los datos del WPF (solo lectura)
 

@@ -63,7 +63,7 @@ jobs:
             args: ""
             updater: true
           # Sin actualización firmada hasta tener cuenta de Apple (ver arriba).
-          - name: macOS (Intel y Apple Silicon)
+          - name: macOS experimental (Intel y Apple Silicon)
             os: macos-latest
             args: "--target universal-apple-darwin"
             updater: false
@@ -140,14 +140,15 @@ jobs:
         with:
           projectPath: next/apps/desktop
           tagName: ${{ env.TAG }}
-          releaseName: "KeroLauncher Next ${{ env.TAG }}"
+          releaseName: "KeroLauncher ${{ env.TAG }}"
           releaseBody: |
-            Beta de KeroLauncher Next.
+            KeroLauncher (Next): versión oficial para Windows y Linux. En macOS es experimental.
             - Windows: `-setup.exe` (recomendado) o `.msi`.
             - Linux: `.AppImage`, `.deb` o `.rpm`.
-            - macOS: `.dmg` (sin firmar: clic derecho › Abrir la primera vez).
+            - macOS (experimental): `.dmg` (sin firmar: clic derecho › Abrir la primera vez).
           releaseDraft: true
-          prerelease: true
+          # Solo las betas (`next-v0.2.0-beta.1`) salen como pre-release; las demás son oficiales.
+          prerelease: ${{ contains(env.TAG, '-') }}
           # Los canales los arma kero-next-canales.yml, no el `latest.json` de tauri-action.
           includeUpdaterJson: false
           args: ${{ matrix.args }} ${{ steps.updater.outputs.args }}

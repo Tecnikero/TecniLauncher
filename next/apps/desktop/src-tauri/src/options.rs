@@ -142,6 +142,46 @@ pub fn game_options_from_profile(
         })
 }
 
+/// «Aplicar mis opciones» a un perfil que ya existe. Guarda antes una copia de su `options.txt`
+/// (`options.txt.copia-kero`). Devuelve cuántas cambiaron.
+#[tauri::command]
+pub fn game_options_apply(
+    library: State<'_, Library>,
+    prefs: State<'_, Prefs>,
+    play: State<'_, Play>,
+    id: String,
+) -> Result<usize, McError> {
+    // Minecraft reescribe options.txt al cerrarse: con el juego abierto se perdería el cambio.
+    if matches!(
+        play.0.status(),
+        kero_play::PlayStatus::Running { .. } | kero_play::PlayStatus::Preparing { .. }
+    ) {
+        return Err(McError::new(
+            McErrorCode::NotPlayable,
+            "Cierra el juego antes de aplicar las opciones.",
+        ));
+    }
+    let store = kero_legacy::store::load_wpf(&folder(&library)?).map_err(io)?;
+    let profile = store.state.profiles.iter().find(|p| p.id == id).ok_or_else(|| {
+        McError::new(McErrorCode::ProfileNotFound, "El perfil ya no existe.")
+    })?;
+    if !game_options::supported(&profile.minecraft_version) {
+        return Err(McError::new(
+            McErrorCode::NotPlayable,
+            "Solo se pueden aplicar a perfiles de Minecraft 1.21 o más nuevo.",
+        ));
+    }
+    let dir = std::path::Path::new(&profile.game_dir.path);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(McError::new(
+            McErrorCode::NotPlayable,
+            "La carpeta de este perfil no existe en este equipo.",
+        ));
+    }
+    game_options::apply(dir, &profile.minecraft_version, &game_options(&prefs))
+        .map_err(|e| McError::io("No se pudieron guardar las opciones del perfil", &e))
+}
+
 fn view(folder: &std::path::Path, prefs: &Prefs) -> Result<OptionsView, McError> {
     let s = kero_legacy::store::load_wpf(folder)
         .map_err(io)?

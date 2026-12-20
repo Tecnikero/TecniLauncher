@@ -29,7 +29,7 @@ pub use error::{McError, McErrorCode};
 pub use install::{install, Installed, Layout, Progress, Stage};
 pub use launch::{
     build as build_launch, validate_player_name, GameWindow, LaunchOptions, LaunchSpec,
-    OnlineAccount,
+    OnlineAccount, NO_GAME_PASS,
 };
 pub use net::{Cancel, Fetcher, HttpFetcher};
 pub use platform::Platform;

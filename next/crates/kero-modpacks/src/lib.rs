@@ -263,6 +263,7 @@ pub struct Manual {
     pub sha1: String,
 }
 
+pub mod describe;
 pub mod manual;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -431,6 +432,27 @@ struct Recipe {
     overrides: Vec<String>,
 }
 
+/// Qué modpack y qué versión hay en la carpeta, y los archivos que trajo. Sirve para poder
+/// actualizarlo más adelante (quitar lo que la versión nueva ya no trae).
+pub const ORIGIN_FILE: &str = ".kero-modpack.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackOrigin {
+    pub source: Source,
+    pub pack_id: String,
+    pub version_id: String,
+    pub minecraft: String,
+    /// Rutas relativas (con `/`) de los archivos descargados.
+    pub files: Vec<String>,
+}
+
+/// Lo anotado por [`install`] en la carpeta del perfil. `None` si es anterior a la 0.1.8.
+pub fn origin(game_dir: &Path) -> Option<PackOrigin> {
+    let bytes = fs::read(game_dir.join(ORIGIN_FILE)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// Instala y devuelve (id del perfil, nombre, archivos a mano).
 pub fn install(
     data_folder: &Path,
@@ -506,6 +528,21 @@ pub fn install(
         let dest = instances.join(&name);
         // Lo que falta queda anotado en la carpeta: se puede completar después (ver `manual`).
         manual::save(&staging, &manual)?;
+        let record = PackOrigin {
+            source: req.source,
+            pack_id: req.pack_id.clone(),
+            version_id: req.version_id.clone(),
+            minecraft: recipe.minecraft.clone(),
+            files: recipe
+                .files
+                .iter()
+                .map(|f| f.path.to_string_lossy().replace('\\', "/"))
+                .collect(),
+        };
+        // Solo para actualizar después: si falla, el modpack funciona igual.
+        if let Ok(json) = serde_json::to_vec_pretty(&record) {
+            let _ = fs::write(staging.join(ORIGIN_FILE), json);
+        }
         fs::rename(&staging, &dest)
             .map_err(|e| McError::io("No se pudo mover la carpeta del modpack", &e))?;
         let profile = StoredProfile {

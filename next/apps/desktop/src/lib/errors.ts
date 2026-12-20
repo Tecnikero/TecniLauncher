@@ -14,7 +14,7 @@ const TITLES: Record<ErrorCode, string> = {
 
 const HINTS: Partial<Record<ErrorCode, string>> = {
   store_corrupt: "No se cambió nada. Hay una copia .bak junto al archivo en Data/.",
-  store_newer_schema: "No se cambió nada. Actualiza KeroLauncher Next.",
+  store_newer_schema: "No se cambió nada. Actualiza KeroLauncher.",
   store_unexpected_link: "El archivo de datos es un enlace y por seguridad no se sigue.",
   prefs_unreadable: "No se cambió nada. Vuelve a abrir Next.",
 };

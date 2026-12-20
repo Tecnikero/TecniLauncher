@@ -185,7 +185,7 @@ mod tests {
         // Mismo nombre pero otro contenido: no se copia.
         fs::write(down.join("dos.jar"), b"otro").unwrap();
         fs::write(down.join("nota.txt"), b"mod uno").unwrap();
-        let r = collect(&game, &[down.clone()]).unwrap();
+        let r = collect(&game, std::slice::from_ref(&down)).unwrap();
         assert_eq!(r.found.len(), 2);
         assert_eq!(fs::read(game.join("mods/uno.jar")).unwrap(), b"mod uno");
         assert_eq!(fs::read(game.join("resourcepacks/pack.zip")).unwrap(), b"pack");
@@ -197,7 +197,7 @@ mod tests {
 
         // Con el que falta, se completa y la lista desaparece.
         fs::write(down.join("dos-bueno.jar"), b"mod dos").unwrap();
-        let r = collect(&game, &[down.clone()]).unwrap();
+        let r = collect(&game, std::slice::from_ref(&down)).unwrap();
         assert_eq!(r.found, ["dos.jar"]);
         assert!(r.missing.is_empty());
         assert!(!game.join(PENDING_FILE).exists());

@@ -538,6 +538,24 @@ pub fn install(
     version_id: Option<&str>,
     cancel: &Cancel,
 ) -> Result<InstallReport, McError> {
+    install_with(api, src, fetcher, game_dir, t, project_id, version_id, false, cancel)
+}
+
+/// Como [`install`]; con `prefer_latest` (Ajustes › «Última versión aunque sea beta») el mod y sus
+/// dependencias usan la última versión aunque sea beta, no la última estable.
+#[allow(clippy::too_many_arguments)]
+pub fn install_with(
+    api: &dyn Api,
+    src: Source,
+    fetcher: &dyn Fetcher,
+    game_dir: &Path,
+    t: &Target,
+    project_id: &str,
+    version_id: Option<&str>,
+    prefer_latest: bool,
+    cancel: &Cancel,
+) -> Result<InstallReport, McError> {
+    let pick = |l: &[Version]| if prefer_latest { l.first().cloned() } else { choose(l).cloned() };
     let loader = t.mod_loader()?;
     let base = match version_id {
         Some(id) => version_by_id(api, src, project_id, id)?,
@@ -549,7 +567,7 @@ pub fn install(
                     "El autor no permite descargarlo desde launchers: bájalo a mano desde CurseForge.",
                 ));
             }
-            choose(&list).cloned()
+            pick(&list)
         }
     }
     .ok_or_else(|| {
@@ -593,7 +611,7 @@ pub fn install(
                 if chosen.is_none() {
                     if let Ok((l, b)) = versions_b(api, src, t, &pid) {
                         blocked = b;
-                        chosen = choose(&l).cloned();
+                        chosen = pick(&l);
                     }
                 }
                 match chosen {

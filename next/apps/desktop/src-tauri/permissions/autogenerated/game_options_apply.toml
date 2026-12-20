@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-game-options-apply"
+description = "Enables the game_options_apply command without any pre-configured scope."
+commands.allow = ["game_options_apply"]
+
+[[permission]]
+identifier = "deny-game-options-apply"
+description = "Denies the game_options_apply command without any pre-configured scope."
+commands.deny = ["game_options_apply"]

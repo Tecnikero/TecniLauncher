@@ -36,6 +36,7 @@ import type {
   PackStatus,
   ManualFile,
   CollectedFiles,
+  PackDetails,
   PackVersion,
   ClientsView,
   DeviceCode,
@@ -214,6 +215,10 @@ export const modpacksInstall = (
 ) => playCall<PackStatus>("modpacks_install", { source, packId, versionId, title, iconUrl });
 export const modpacksStatus = () => playCall<PackStatus>("modpacks_status");
 export const modpacksCancel = () => playCall<PackStatus>("modpacks_cancel");
+/** Descripción completa (bloques seguros, nunca HTML) y galería. */
+export const modpacksDetails = (source: AddonSource, packId: string) =>
+  playCall<PackDetails>("modpacks_details", { source, packId });
+export const modpacksOpenLink = (url: string) => playCall<void>("modpacks_open_link", { url });
 /** Archivos que le faltan a un perfil de modpack (descarga bloqueada en CurseForge). */
 export const modpacksMissing = (profileId: string) => playCall<ManualFile[]>("modpacks_missing", { profileId });
 export const modpacksOpenPage = (profileId: string, sha1: string) => playCall<void>("modpacks_open_page", { profileId, sha1 });
@@ -230,6 +235,8 @@ export const optionsClearCache = () => playCall<number>("options_clear_cache");
 export const gameOptionsGet = () => playCall<GameOptions>("game_options_get");
 export const gameOptionsSet = (options: GameOptions) => playCall<GameOptions>("game_options_set", { options });
 /** Las que tiene ahora un perfil. Solo lee. */
+/** «Aplicar mis opciones» a un perfil que ya existe (con copia previa). Devuelve cuántas cambiaron. */
+export const gameOptionsApply = (id: string) => playCall<number>("game_options_apply", { id });
 export const gameOptionsFromProfile = (id: string) => playCall<GameOptions>("game_options_from_profile", { id });
 /** Al abrirse el juego: oculta o minimiza la ventana; Rust la vuelve a mostrar al terminar. */
 /** Consola de depuración: texto nuevo del registro del juego desde `offset`. */
@@ -242,6 +249,17 @@ export const statsSet = (enabled: boolean) => playCall<StatsView>("stats_set", {
 /** Skin de la cuenta activa (o la pública del nombre offline). */
 export const skinInfo = (offlineName: string | null) => playCall<SkinView>("skin_info", { offlineName });
 /** Abre en el navegador uno de los enlaces fijos de la app. */
+/** Ventana (barra propia en Windows, ver `src-tauri/src/window.rs`). */
+export interface WindowState {
+  custom: boolean;
+  maximized: boolean;
+  os: "windows" | "linux" | "macos" | string;
+}
+export const windowState = () => invoke<WindowState>("window_state");
+export const windowMinimize = () => invoke<void>("window_minimize");
+export const windowToggleMaximize = () => invoke<boolean>("window_toggle_maximize");
+export const windowClose = () => invoke<void>("window_close");
+export const windowStartDrag = () => invoke<void>("window_start_drag");
 export const openLink = (link: "skinTecnistudio" | "skinMinecraft" | "privacy" | "discord" | "github") =>
   playCall<null>("open_link", { link });
 

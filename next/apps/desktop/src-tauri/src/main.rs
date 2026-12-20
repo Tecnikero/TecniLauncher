@@ -36,6 +36,7 @@ mod tray;
 mod share;
 mod update;
 mod stats;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -675,6 +676,13 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             modpacks::modpacks_status,
             modpacks::modpacks_cancel,
             modpacks::modpacks_missing,
+            window::window_state,
+            window::window_minimize,
+            window::window_toggle_maximize,
+            window::window_close,
+            window::window_start_drag,
+            modpacks::modpacks_details,
+            modpacks::modpacks_open_link,
             modpacks::modpacks_open_page,
             modpacks::modpacks_collect,
             options::options_get,
@@ -684,6 +692,7 @@ fn builder<R: Runtime>(base: tauri::Builder<R>) -> tauri::Builder<R> {
             options::game_options_get,
             options::game_options_set,
             options::game_options_from_profile,
+            options::game_options_apply,
             options::console_read,
             stats::stats_status,
             stats::stats_set,
@@ -728,7 +737,7 @@ fn main() {
             }
         })
         .run(context())
-        .expect("error al iniciar KeroLauncher Next");
+        .expect("error al iniciar KeroLauncher");
 }
 
 #[cfg(test)]

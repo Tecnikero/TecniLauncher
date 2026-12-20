@@ -142,6 +142,9 @@ fn mrpack_installs_files_overrides_and_profile() {
     assert_eq!(options, b"opt", "las opciones del modpack mandan sobre las de Ajustes");
     assert_eq!(manual.len(), 1);
     assert!(inst.join("mods/gh.jar").exists(), "GitHub sí se baja");
+    let origin = kero_modpacks::origin(&inst).expect("queda anotado de qué modpack es");
+    assert_eq!((origin.source, origin.pack_id.as_str(), origin.version_id.as_str()), (Source::Modrinth, "P", "V1"));
+    assert!(origin.files.contains(&"mods/sodium.jar".to_owned()), "{:?}", origin.files);
     assert_eq!(manual[0].name, "otro.jar");
     assert_eq!(manual[0].url.as_deref(), Some("https://otro.example/otro.jar"));
     let store = kero_legacy::store::load_wpf(&dir).unwrap();
@@ -309,4 +312,25 @@ fn real_pack() {
         assert!(m.url.as_deref().map_or(true, kero_modpacks::manual::page_ok), "{:?}", m.url);
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Descripción y galería de verdad: Fabulously Optimized (Modrinth) y RLCraft (CurseForge, necesita
+/// compilar con la clave).
+#[test]
+#[ignore = "usa internet"]
+fn real_details() {
+    use kero_modpacks::describe::{details, Block};
+    let mr = kero_addons::ModrinthHttp::new();
+    let cf = kero_addons::curseforge::CurseHttp::new(kero_addons::curseforge::API_KEY);
+    let mut cases: Vec<(Source, &dyn Api, &str)> = vec![(Source::Modrinth, &mr, "1KVo5zza")];
+    if let Some(cf) = cf.as_ref() {
+        cases.push((Source::Curseforge, cf, "285109"));
+    }
+    for (src, api, id) in cases {
+        let d = details(api, src, id).unwrap();
+        let images = d.body.iter().filter(|b| matches!(b, Block::Image { .. })).count();
+        println!("{src:?} {id}: {} bloques, {images} imágenes, galería {}", d.body.len(), d.gallery.len());
+        println!("  {:?}", d.body.iter().take(4).collect::<Vec<_>>());
+        assert!(d.body.len() > 3);
+    }
 }

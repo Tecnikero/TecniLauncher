@@ -192,7 +192,7 @@ fn recovery_for(code: ProfileErrorCode) -> Vec<String> {
         ]),
         ProfileErrorCode::Locked => s(&[
             "No se ha guardado nada.",
-            "Cierra otras ventanas de KeroLauncher Next.",
+            "Cierra otras ventanas de KeroLauncher.",
         ]),
         ProfileErrorCode::WriteFailed => s(&[
             "perfiles.json y config.json no han cambiado; tus perfiles siguen como estaban.",

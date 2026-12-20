@@ -18,6 +18,10 @@ pub const DEFAULT_MEMORY_MB: u32 = 2048;
 /// Valor de `--accessToken` en offline: no es un token y no da acceso a nada.
 pub const OFFLINE_ACCESS_TOKEN: &str = "offline";
 
+/// Token que se da a Minecraft cuando TecniStudio no entregó el pase de juego: se puede jugar,
+/// pero no entrar a mundos de otros.
+pub const NO_GAME_PASS: &str = "0";
+
 /// Cuenta con inicio de sesión (Microsoft o TecniStudio). `None` = offline.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OnlineAccount {

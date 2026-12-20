@@ -143,6 +143,8 @@ pub enum PlayStatus {
         record_error: Option<String>,
         /// No se pudieron preparar las skins de la cuenta: se juega sin ellas.
         skins_error: Option<String>,
+        /// TecniStudio no dio el pase de juego: se juega, pero no se puede entrar a mundos.
+        no_pass: bool,
     },
     #[serde(rename_all = "camelCase")]
     Exited {
@@ -582,6 +584,9 @@ impl Job {
             started: false,
             record_error: None,
             skins_error,
+            no_pass: self.account.as_ref().is_some_and(|a| {
+                a.skins_api.is_some() && a.access_token == kero_minecraft::NO_GAME_PASS
+            }),
         };
 
         let mut started = false;

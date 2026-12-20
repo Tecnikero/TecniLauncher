@@ -163,23 +163,16 @@ pub async fn addons_install<R: Runtime>(
         .is_some_and(|s| s.prefer_latest_version);
     blocking(move || {
         let t = c.target(kind);
-        let latest = if version_id.is_some() {
-            version_id
-        } else if prefer_latest {
-            kero_addons::versions(api.as_ref(), source, &t, &project_id)
-                .ok()
-                .and_then(|l| l.first().map(|v| v.version_id.clone()))
-        } else {
-            None
-        };
-        kero_addons::install(
+        // El mod y sus dependencias siguen el mismo ajuste.
+        kero_addons::install_with(
             api.as_ref(),
             source,
             &HttpFetcher::new(),
             &c.game_dir,
             &t,
             &project_id,
-            latest.as_deref(),
+            version_id.as_deref(),
+            prefer_latest,
             &Cancel::new(),
         )
     })

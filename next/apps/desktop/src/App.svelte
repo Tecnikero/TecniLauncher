@@ -3,10 +3,11 @@
   import { i18n, setLang, t } from "./lib/i18n";
   import logo from "./assets/kero-logo.png";
   import Icon from "./components/Icon.svelte";
+  import TitleBar from "./components/TitleBar.svelte";
   import { accounts, activeAccount, loadAccounts } from "./lib/accounts.svelte";
   import Addons from "./views/Addons.svelte";
   import Modpacks from "./views/Modpacks.svelte";
-  import { openLink, optionsGet, reloadLibrary, updateCheck, updateInstall, onboardingGet, onboardingDone, statsSet, type UpdateInfo } from "./lib/api";
+  import { openLink, windowState, type WindowState, optionsGet, reloadLibrary, updateCheck, updateInstall, onboardingGet, onboardingDone, statsSet, type UpdateInfo } from "./lib/api";
   import KeroClient from "./views/KeroClient.svelte";
   import Play from "./views/Play.svelte";
   import Settings from "./views/Settings.svelte";
@@ -19,6 +20,10 @@
     return activeAccount(accounts.view);
   });
   void loadAccounts();
+
+  /** Barra propia (Windows) y sistema: en macOS Next es experimental. */
+  let win = $state<WindowState | null>(null);
+  void windowState().then((w) => (win = w)).catch(() => {});
 
   type Section = "play" | "client" | "addons" | "modpacks" | "friends" | "settings";
 
@@ -116,13 +121,17 @@
 </script>
 
 {#key lang}
-<div class="shell">
+{#if win?.custom}<TitleBar />{/if}
+<div class="shell" class:framed={win?.custom}>
   <aside class="sidebar">
     <div class="brand">
       <img src={logo} alt="" width="36" height="36" />
       <div class="brand-text">
         <div class="word">{t("Kero")}<b>{t("Launcher")}</b></div>
-        <div class="sub">{t("Next · by TecniStudio")}</div>
+        <div class="sub">
+          {t("by TecniStudio")}
+          {#if win?.os === "macos"}<span class="exp" title={t("En Mac todavía se está probando: puede fallar.")}>{t("Experimental")}</span>{/if}
+        </div>
       </div>
     </div>
 
@@ -266,7 +275,7 @@
   <div class="u-overlay" role="presentation">
     <div class="u-modal" role="dialog" aria-modal="true" aria-label={t("Bienvenida")}>
       <div class="w-brand">{t("Kero")}<b>{t("Launcher")}</b> <span class="faint">Next</span></div>
-      <h2>{t("Bienvenido a KeroLauncher Next")}</h2>
+      <h2>{t("Bienvenido a KeroLauncher")}</h2>
       <p class="faint">{t("El mismo KeroLauncher, más rápido y ligero. Con tus perfiles, mods y mundos.")}</p>
       <h3>{t("NOVEDADES")}</h3>
       <ul>
@@ -326,6 +335,20 @@
     display: grid;
     grid-template-columns: 236px 1fr;
     height: 100%;
+  }
+  /* Debajo de la barra propia (32 px + borde). */
+  .shell.framed {
+    height: calc(100% - 33px);
+  }
+  .exp {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    background: rgba(245, 165, 36, 0.18);
+    color: #f5a524;
   }
 
   .sidebar {

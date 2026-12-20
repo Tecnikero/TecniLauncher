@@ -17,6 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 sha2 = "0.10"
+# Descripción de Modrinth (Markdown) a HTML, que luego se convierte en bloques seguros (`describe`).
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

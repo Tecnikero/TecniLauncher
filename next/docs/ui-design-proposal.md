@@ -276,7 +276,7 @@ Ajustes y acceso a la vista previa de importación; ventana mínima 800 × 520 c
 
 | Tema | Estado |
 |---|---|
-| Barra de título propia en Windows (D11) | Sin hacer. La app usa la barra nativa en todos los sistemas. |
+| Barra de título propia en Windows (D11) | Hecha (2026-12-20, sin publicar): `tauri.windows.conf.json` quita el marco y `TitleBar.svelte` dibuja minimizar, maximizar/restaurar y cerrar. Se arrastra, doble clic maximiza y los bordes cambian el tamaño. Linux y macOS siguen con la nativa. |
 | Persistencia del último perfil jugado | Hecho. `state.json` (esquema 2) guarda `last_played` solo cuando Minecraft arranca de verdad; al abrir Jugar va arriba y seleccionado. Reglas en `play-vanilla.md`. |
 | Validación adicional del escalado (D14) | Parcial. Probado en un equipo Windows a unos 125–150 % reales y a 150 % simulado. Falta comprobar otros equipos, escalados y sistemas. |
 | Detección de `.TecniLauncher` al arrancar (D12) | Sin hacer. El asistente existe (abajo), pero el origen se elige siempre a mano. |

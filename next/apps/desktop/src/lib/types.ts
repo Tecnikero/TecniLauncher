@@ -239,6 +239,7 @@ export type PlayStatus =
       recordError: string | null;
       /** Se juega sin las skins de TecniStudio: no se pudieron preparar. */
       skinsError?: string | null;
+      noPass?: boolean;
     }
   | {
       state: "exited";
@@ -379,6 +380,26 @@ export interface ManualFile {
   url: string | null;
   folder: string;
   sha1: string;
+}
+
+export type DescInline =
+  | { kind: "text"; text: string; bold: boolean; italic: boolean }
+  | { kind: "code"; text: string }
+  | { kind: "link"; text: string; url: string }
+  | { kind: "break" };
+
+export type DescBlock =
+  | { kind: "heading"; level: number; inlines: DescInline[] }
+  | { kind: "paragraph"; inlines: DescInline[] }
+  | { kind: "quote"; inlines: DescInline[] }
+  | { kind: "list"; ordered: boolean; items: DescInline[][] }
+  | { kind: "code"; text: string }
+  | { kind: "image"; url: string; alt: string; link: string | null }
+  | { kind: "rule" };
+
+export interface PackDetails {
+  body: DescBlock[];
+  gallery: { url: string; thumb: string; title: string }[];
 }
 
 export interface CollectedFiles {

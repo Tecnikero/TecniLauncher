@@ -385,3 +385,26 @@ fn updating_never_leaves_the_mod_twice_nor_removes_it() {
     assert!(replace_old(&dir, Kind::Mod, "no-esta.jar", &r).is_err());
     assert!(!mods.join("a-2.jar").exists());
 }
+
+#[test]
+fn prefer_latest_also_picks_beta_dependencies() {
+    let api = FakeApi::default();
+    let fake = FakeMojang::default();
+    let (a, b1, b2) = (b"mod-a".to_vec(), b"lib-b1".to_vec(), b"lib-b2".to_vec());
+    api.on(&format!("{API}/project/A/version"), json!([
+        ver("A", "a1", "a-1.jar", &a, "release", json!([{"project_id": "B", "dependency_type": "required"}]))
+    ]));
+    api.on(&format!("{API}/project/B/version"), json!([
+        ver("B", "b2", "b-2.jar", &b2, "beta", json!([])),
+        ver("B", "b1", "b-1.jar", &b1, "release", json!([]))
+    ]));
+    fake.put("https://cdn.modrinth.com/data/A/a-1.jar", a);
+    fake.put("https://cdn.modrinth.com/data/B/b-1.jar", b1);
+    fake.put("https://cdn.modrinth.com/data/B/b-2.jar", b2);
+    for (latest, dep) in [(false, "b-1.jar"), (true, "b-2.jar")] {
+        let dir = tmp(if latest { "beta-deps" } else { "stable-deps" });
+        let r = kero_addons::install_with(&api, Source::Modrinth, &fake, &dir, &MOD, "A", None, latest, &Cancel::new())
+            .unwrap();
+        assert_eq!(r.installed, vec!["a-1.jar", dep]);
+    }
+}

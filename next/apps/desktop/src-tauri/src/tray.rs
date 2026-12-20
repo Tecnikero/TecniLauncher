@@ -35,7 +35,7 @@ fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Tray<R>> {
     let show = MenuItem::with_id(app, SHOW, show_text(""), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show])?;
     let mut b = TrayIconBuilder::with_id("main")
-        .tooltip("KeroLauncher Next")
+        .tooltip("KeroLauncher")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| {

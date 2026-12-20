@@ -17,7 +17,7 @@ use kero_minecraft::OnlineAccount;
 use serde::{Deserialize, Serialize};
 
 /// Lo que recibe Minecraft si no se pudo pedir el pase de juego.
-const NO_PASS: &str = "0";
+const NO_PASS: &str = kero_minecraft::NO_GAME_PASS;
 const SERVICE: &str = "online.tecnistudio.kerolauncher.next";
 pub const ACTIVE_FILE: &str = "accounts.json";
 

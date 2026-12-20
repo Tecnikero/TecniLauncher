@@ -99,7 +99,7 @@ pub fn requested<R: Runtime>(window: &tauri::Window<R>) -> bool {
     let handle = app.clone();
     app.dialog()
         .message(text)
-        .title("KeroLauncher Next")
+        .title("KeroLauncher")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(close.into(), back.into()))
         .parent(window)

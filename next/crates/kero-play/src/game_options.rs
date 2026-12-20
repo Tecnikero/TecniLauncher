@@ -1,8 +1,9 @@
 //! Ajustes › Minecraft: opciones del juego con las que empieza cada perfil nuevo (1.21 en adelante).
 //!
 //! Se guardan tal como van en `options.txt` (`clave:valor`) y solo las que el usuario cambió. Al
-//! crear un perfil se escribe un `options.txt` corto; Minecraft completa el resto al abrirse. Nunca
-//! se toca un `options.txt` que ya existe.
+//! crear un perfil se escribe un `options.txt` corto; Minecraft completa el resto al abrirse. Un
+//! `options.txt` que ya existe solo se cambia con «Aplicar mis opciones» ([`apply`]), que antes
+//! guarda una copia.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -143,6 +144,89 @@ pub fn write_new(game_dir: &Path, minecraft: &str, options: &GameOptions) -> io:
     Ok(true)
 }
 
+/// Copia que deja [`apply`] del `options.txt` anterior (la última; se pisa en cada uso).
+pub const BACKUP: &str = "options.txt.copia-kero";
+
+/// «Aplicar mis opciones» a un perfil que ya existe (1.21 en adelante): cambia o añade solo las
+/// opciones elegidas y deja el resto del archivo igual. Antes copia el archivo a [`BACKUP`].
+/// Devuelve cuántas opciones cambiaron. Si el perfil aún no tiene `options.txt`, lo crea (aunque el
+/// modpack traiga las suyas: el usuario lo pidió).
+pub fn apply(game_dir: &Path, minecraft: &str, options: &GameOptions) -> io::Result<usize> {
+    if !supported(minecraft) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "solo Minecraft 1.21 o más nuevo"));
+    }
+    let chosen: Vec<(&String, &String)> = options.iter().filter(|(k, v)| valid(k, v)).collect();
+    if chosen.is_empty() {
+        return Ok(0);
+    }
+    let path = game_dir.join(FILE);
+    let old = match fs::File::open(&path) {
+        Ok(f) => {
+            if f.metadata()?.len() > MAX_BYTES {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "options.txt demasiado grande"));
+            }
+            let mut text = String::new();
+            f.take(MAX_BYTES).read_to_string(&mut text)?;
+            Some(text)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let mut changed = 0;
+    let body = match &old {
+        None => {
+            changed = chosen.len();
+            let mut b = format!("version:{FORMAT}\n");
+            for (k, v) in &chosen {
+                b.push_str(&format!("{k}:{v}\n"));
+            }
+            b
+        }
+        Some(text) => {
+            let mut done = std::collections::BTreeSet::new();
+            let mut b = String::with_capacity(text.len() + 256);
+            for line in text.lines() {
+                let key = line.split_once(':').map(|(k, _)| k.trim());
+                match key.and_then(|k| options.get_key_value(k)).filter(|(k, v)| valid(k, v)) {
+                    Some((k, v)) if done.insert(k.as_str()) => {
+                        if line.split_once(':').map(|(_, old)| old) != Some(v.as_str()) {
+                            changed += 1;
+                        }
+                        b.push_str(&format!("{k}:{v}\n"));
+                    }
+                    // Repetida: Minecraft usa la última; se quita para que gane la elegida.
+                    Some(_) => {}
+                    None => {
+                        b.push_str(line);
+                        b.push('\n');
+                    }
+                }
+            }
+            for (k, v) in &chosen {
+                if !done.contains(k.as_str()) {
+                    b.push_str(&format!("{k}:{v}\n"));
+                    changed += 1;
+                }
+            }
+            b
+        }
+    };
+    if changed == 0 {
+        return Ok(0);
+    }
+    fs::create_dir_all(game_dir)?;
+    if let Some(text) = &old {
+        fs::write(game_dir.join(BACKUP), text)?;
+    }
+    let tmp = game_dir.join("options.txt.kero-tmp");
+    fs::write(&tmp, body)?;
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +269,31 @@ mod tests {
         ] {
             assert!(!valid(k, v), "{k}:{v}");
         }
+    }
+
+    #[test]
+    fn apply_changes_only_the_chosen_ones_and_keeps_a_copy() {
+        let d = tmp("apply");
+        let old = "version:4189\nfov:0.0\nlastServer:mi.server\nresourcePacks:[\"vanilla\",\"file/x.zip\"]\nfov:0.2\nlang:en_us\n";
+        fs::write(d.join(FILE), old).unwrap();
+        let o = opts(&[("fov", "0.5"), ("lang", "en_us"), ("toggleSprint", "true"), ("guiScale", "mal")]);
+        assert_eq!(apply(&d, "1.21.4", &o).unwrap(), 2);
+        let new = fs::read_to_string(d.join(FILE)).unwrap();
+        assert_eq!(
+            new,
+            "version:4189\nfov:0.5\nlastServer:mi.server\nresourcePacks:[\"vanilla\",\"file/x.zip\"]\nlang:en_us\ntoggleSprint:true\n"
+        );
+        assert_eq!(fs::read_to_string(d.join(BACKUP)).unwrap(), old);
+        // Otra vez: nada cambia, la copia sigue siendo la de antes.
+        assert_eq!(apply(&d, "1.21.4", &o).unwrap(), 0);
+        assert_eq!(fs::read_to_string(d.join(BACKUP)).unwrap(), old);
+        // Versión vieja: no se toca.
+        assert!(apply(&d, "1.20.1", &o).is_err());
+        // Sin options.txt: se crea.
+        let e = tmp("apply-new");
+        assert_eq!(apply(&e, "26.1", &o).unwrap(), 3);
+        assert!(fs::read_to_string(e.join(FILE)).unwrap().starts_with("version:3953\n"));
+        assert!(!e.join(BACKUP).exists());
     }
 
     #[test]

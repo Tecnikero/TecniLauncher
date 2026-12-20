@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kero_addons::curseforge::{self, CurseHttp};
 use kero_addons::{Api, ModrinthHttp};
 use kero_minecraft::{HttpFetcher, McError, McErrorCode};
+use kero_modpacks::describe::PackDetails;
 use kero_modpacks::manual::{self, Collected};
 use kero_modpacks::{InstallRequest, Manual, Pack, PackSession, PackStatus, PackVersion, Source};
 use tauri::{Manager, Runtime, State};
@@ -93,6 +94,22 @@ pub fn modpacks_install<R: Runtime>(
         api,
         Arc::new(HttpFetcher::new()),
     )
+}
+
+/// Descripción completa (en bloques seguros, ver `kero_modpacks::describe`) y galería.
+#[tauri::command]
+pub async fn modpacks_details(source: Source, pack_id: String) -> Result<PackDetails, McError> {
+    let api = api(source)?;
+    blocking(move || kero_modpacks::describe::details(api.as_ref(), source, &pack_id)).await
+}
+
+/// Abre en el navegador un enlace de la descripción. Solo `https://`.
+#[tauri::command]
+pub fn modpacks_open_link(url: String) -> Result<(), McError> {
+    if !kero_modpacks::describe::link_ok(&url) {
+        return Err(McError::new(McErrorCode::NotPlayable, "Ese enlace no se puede abrir."));
+    }
+    crate::personal::open_url(&url)
 }
 
 #[tauri::command]

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Ajustes › Minecraft: con qué opciones empieza cada perfil nuevo (1.21 en adelante).
   import { onMount } from "svelte";
-  import { gameOptionsFromProfile, gameOptionsGet, gameOptionsSet, reloadLibrary } from "../lib/api";
+  import { gameOptionsApply, gameOptionsFromProfile, gameOptionsGet, gameOptionsSet, reloadLibrary } from "../lib/api";
   import {
     BINDINGS,
     CONTROL_CHOICES,
@@ -33,6 +33,11 @@
   let copying = $state(false);
   let confirmCopy = $state(false);
   let confirmReset = $state(false);
+  let target = $state("");
+  let applying = $state(false);
+  let confirmApply = $state(false);
+  /** Solo perfiles 1.21 o más nuevos (lo mismo que comprueba Rust). */
+  const modern = $derived(profiles.filter((p) => /^(1\.21(\D|$)|[2-9]\d\.|\d\dw\d\d)/.test(p.minecraftVersion)));
   /** Valor de la barra que se está moviendo: se guarda al soltarla. */
   let dragging = $state<{ key: string; n: number } | null>(null);
   /** Acción que espera una tecla. */
@@ -88,6 +93,26 @@
       error = toPlayError(e).message;
     } finally {
       copying = false;
+    }
+  }
+
+  async function applyTo() {
+    if (!target || !chosen) return;
+    if (!confirmApply) {
+      confirmApply = true;
+      return;
+    }
+    confirmApply = false;
+    applying = true;
+    try {
+      await queue;
+      const n = await gameOptionsApply(target);
+      error = null;
+      toast.ok(n ? t("Opciones aplicadas: {n}. Se guardó una copia de las anteriores.", { n }) : t("Ese perfil ya tenía tus opciones."));
+    } catch (e) {
+      error = toPlayError(e).message;
+    } finally {
+      applying = false;
     }
   }
 
@@ -231,7 +256,7 @@
 {/snippet}
 
 <p class="intro">
-  {t("Con esto empieza cada perfil que crees desde ahora, de Minecraft 1.21 en adelante. Los perfiles que ya tienes no cambian.")}
+  {t("Con esto empieza cada perfil que crees desde ahora, de Minecraft 1.21 en adelante. Los perfiles que ya tienes solo cambian con «Aplicar mis opciones».")}
 </p>
 {#if error}<p class="err" role="alert">{error}</p>{/if}
 {#if !options && !error}<p class="d">{t("Cargando…")}</p>{/if}
@@ -251,6 +276,19 @@
         </select>
         <button class="secondary" class:danger={confirmCopy} disabled={!source || copying} onclick={copyFrom}>
           {confirmCopy ? t("¿Cambiar las de ahora?") : t("Traer")}
+        </button>
+      </div>
+      <div class="row">
+        <div class="txt">
+          <label class="t" for="mc-target">{t("Aplicar mis opciones")}</label>
+          <div class="d">{t("Pone tus opciones en un perfil que ya existe (1.21 o más nuevo). Lo demás de ese perfil no cambia y se guarda una copia antes.")}</div>
+        </div>
+        <select id="mc-target" bind:value={target} onchange={() => (confirmApply = false)}>
+          <option value="">{t("Elige un perfil")}</option>
+          {#each modern as p (p.id)}<option value={p.id}>{p.name} ({p.minecraftVersion})</option>{/each}
+        </select>
+        <button class="secondary" class:danger={confirmApply} disabled={!target || !chosen || applying} onclick={applyTo}>
+          {confirmApply ? t("¿Seguro? Pulsa otra vez") : t("Aplicar")}
         </button>
       </div>
       <div class="row">
