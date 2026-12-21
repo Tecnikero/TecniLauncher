@@ -62,17 +62,25 @@ se pasó se queda con Next.
 
 ## Ramas
 
-- `legacy/wpf`: el WPF tal como está en `master` hoy (1.6.3). Creada en local el 2026-12-20, sin
-  subir. Ahí se arreglaría algo urgente del WPF.
-- `master`: Next. El 2026-12-20 (en local, sin subir) se unió la rama de Next en `master` y se
-  quitaron las carpetas del WPF (`TecniLauncher/`, `TecniLauncher.Analytics*`,
-  `TecniLauncher.slnx`). Next sigue en `next/`: mover todo a la raíz obligaría a cambiar los
-  workflows y las rutas, y no aporta nada.
+- `legacy/wpf`: el WPF 1.6.3, tal como estaba en `master`. Subida el 2026-12-20. Ahí se arreglaría
+  algo urgente del WPF.
+- `master`: Next. El 2026-12-20 se unió la rama de Next, se quitaron las carpetas del WPF
+  (`TecniLauncher/`, `TecniLauncher.Analytics*`, `TecniLauncher.slnx`) y se subió. Next sigue en
+  `next/`: mover todo a la raíz obligaría a cambiar los workflows y las rutas, y no aporta nada.
 
-## Sin probar
+## Estado (2026-12-21)
 
-- El puente de verdad: la instalación pasiva desde el WPF 1.6.3 y la apertura de Next. Solo hay
-  pruebas de su lógica (rutas y lectura del registro) y del script que arma el zip.
-- El icono del exe en los accesos directos.
-- El gancho del instalador en un PC con «KeroLauncher Next» 0.1.7 instalado (actualizar desde la
-  app y con el instalador a mano).
+- Next 0.1.8 publicada; `stable.json` y `beta.json` la ofrecen.
+- Puente 1.7.0 publicado en `TecniLauncher-Data`. Descargado y comprobado: el sha256 coincide, la
+  firma es válida con la clave pública del WPF y el instalador de dentro es el del Release 0.1.8.
+- En el PC del dueño, la carpeta del WPF ya tiene el puente publicado, y KeroLauncher 0.1.8 está
+  instalado sin que quede la carpeta «KeroLauncher Next».
+
+## Sin confirmar
+
+- El gancho del instalador que quita «KeroLauncher Next». En el PC del dueño la carpeta vieja ya no
+  está, pero sigue la clave `HKCU\Software\TecniStudio\KeroLauncher Next`, que el gancho debería
+  borrar: puede que la instalación vieja se quitara a mano antes. La clave sola no molesta (el puente
+  solo abre un exe que exista).
+- El puente en un Windows sin Next, visto de principio a fin.
+- El reemplazo del paquete `kero-launcher-next` por el nuevo en Linux (`.deb` y `.rpm`).
