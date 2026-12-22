@@ -274,7 +274,7 @@
 {#if welcome}
   <div class="u-overlay" role="presentation">
     <div class="u-modal" role="dialog" aria-modal="true" aria-label={t("Bienvenida")}>
-      <div class="w-brand">{t("Kero")}<b>{t("Launcher")}</b> <span class="faint">Next</span></div>
+      <div class="w-brand">{t("Kero")}<b>{t("Launcher")}</b></div>
       <h2>{t("Bienvenido a KeroLauncher")}</h2>
       <p class="faint">{t("El mismo KeroLauncher, más rápido y ligero. Con tus perfiles, mods y mundos.")}</p>
       <h3>{t("NOVEDADES")}</h3>
@@ -336,9 +336,9 @@
     grid-template-columns: 236px 1fr;
     height: 100%;
   }
-  /* Debajo de la barra propia (32 px + borde). */
+  /* Debajo de la barra propia (37 px, borde incluido). */
   .shell.framed {
-    height: calc(100% - 33px);
+    height: calc(100% - 37px);
   }
   .exp {
     display: inline-block;
