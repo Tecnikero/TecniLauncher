@@ -146,3 +146,65 @@ fn ram_is_saved_per_client() {
     save_ram(&dir, "tecnipvp", 40.0).unwrap();
     assert_eq!(load_ram(&dir).get("tecnipvp"), Some(&16.0));
 }
+
+fn with_files(version: &str, files: &[(&str, &str, &[u8])]) -> Client {
+    let mut c = client(version, "");
+    c.archivos = files
+        .iter()
+        .map(|(n, url, b)| ModFile { nombre: (*n).into(), url: (*url).into(), sha256: sha(b), tamano: b.len() as u64 })
+        .collect();
+    c
+}
+
+const SODIUM: &str = "https://cdn.modrinth.com/data/AANobbMI/versions/x/sodium.jar";
+const KERO1: &str = "https://pub-1f134b235eba49c2a2a60d16a2f41550.r2.dev/keropvp-1.jar";
+const KERO2: &str = "https://pub-1f134b235eba49c2a2a60d16a2f41550.r2.dev/keropvp-2.jar";
+
+#[test]
+fn loose_files_only_download_what_changed() {
+    let dir = tmp("files");
+    let fake = FakeMojang::default();
+    fake.put(SODIUM, b"sodium".to_vec());
+    fake.put(KERO1, b"uno".to_vec());
+    fake.put(KERO2, b"dos".to_vec());
+    let go = |c: &Client| ensure_installed(&dir, c, &fake, &Cancel::new(), &|_| {});
+    let last = std::sync::Mutex::new((0, 0, 0));
+    let v1 = with_files("v1", &[("sodium.jar", SODIUM, b"sodium"), ("keropvp-1.jar", KERO1, b"uno")]);
+    assert!(ensure_installed(&dir, &v1, &fake, &Cancel::new(), &|p| {
+        *last.lock().unwrap() = (p.files_done, p.files_total, p.bytes_done)
+    })
+    .unwrap());
+    assert_eq!(*last.lock().unwrap(), (2, 2, 9));
+    let mods = dir.join("Instances/tecnipvp/mods");
+    assert_eq!(std::fs::read(mods.join("sodium.jar")).unwrap(), b"sodium");
+    assert!(!go(&v1).unwrap(), "misma versión: nada");
+    // Solo cambia KeroPvP: Sodium no se vuelve a bajar y el jar viejo desaparece.
+    let v2 = with_files("v2", &[("sodium.jar", SODIUM, b"sodium"), ("keropvp-2.jar", KERO2, b"dos")]);
+    assert!(go(&v2).unwrap());
+    assert_eq!(fake.calls().iter().filter(|u| u.as_str() == SODIUM).count(), 1);
+    assert!(mods.join("sodium.jar").exists() && mods.join("keropvp-2.jar").exists());
+    assert!(!mods.join("keropvp-1.jar").exists());
+    assert_eq!(installed_version(&dir, "tecnipvp"), "v2");
+    // Un mod que no coincide: se queda todo como estaba.
+    let e = go(&with_files("v3", &[("sodium.jar", SODIUM, b"otro")])).unwrap_err();
+    assert_eq!(e.code, McErrorCode::DownloadCorrupt);
+    assert!(mods.join("keropvp-2.jar").exists());
+    assert!(!dir.join("Instances/tecnipvp/mods.new").exists());
+    assert_eq!(installed_version(&dir, "tecnipvp"), "v2");
+}
+
+#[test]
+fn loose_files_with_bad_names_or_hosts_are_rejected() {
+    let dir = tmp("files-bad");
+    let fake = FakeMojang::default();
+    let code = |c: &Client| ensure_installed(&dir, c, &fake, &Cancel::new(), &|_| {}).unwrap_err().code;
+    for n in ["../x.jar", "a/b.jar", "a\\b.jar", "C:x.jar", ".x.jar", "x.exe", ""] {
+        assert_eq!(code(&with_files("v1", &[(n, SODIUM, b"x")])), McErrorCode::Rejected, "{n}");
+    }
+    assert_eq!(code(&with_files("v1", &[("a.jar", SODIUM, b"x"), ("A.jar", KERO1, b"x")])), McErrorCode::Rejected);
+    assert_eq!(code(&with_files("v1", &[("a.jar", "https://evil.example/a.jar", b"x")])), McErrorCode::Rejected);
+    let mut no_hash = with_files("v1", &[("a.jar", SODIUM, b"x")]);
+    no_hash.archivos[0].sha256.clear();
+    assert_eq!(code(&no_hash), McErrorCode::Rejected);
+    assert!(fake.calls().is_empty(), "no se descargó nada");
+}

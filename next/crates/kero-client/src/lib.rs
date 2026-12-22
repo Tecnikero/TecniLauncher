@@ -4,15 +4,17 @@
 //! - La lista sale de [`LIST_URL`]. Se descartan los clientes con un id que no sirve de carpeta.
 //! - Un cliente con `Permitidos` solo lo ven esos nicks, y solo con cuenta verificada (Microsoft o
 //!   TecniStudio), salvo `PermitirOffline` ([`Client::visible_to`]).
-//! - Se instala en `<.TecniLauncher>/Instances/<id>`: el zip (solo de hosts permitidos y con su
-//!   sha256 obligatorio) se extrae en `mods.new`, que sustituye a `mods`; después se escribe
-//!   `version.txt`. Si algo falla, `mods` queda como estaba.
+//! - Se instala en `<.TecniLauncher>/Instances/<id>`: los mods sueltos ([`Client::archivos`]) o, si
+//!   no hay, el zip. Solo de hosts permitidos y con su sha256 obligatorio. Van a `mods.new`, que
+//!   sustituye a `mods`; después se escribe `version.txt`. Si algo falla, `mods` queda como estaba.
 //! - La RAM elegida por cliente se guarda en `Data/tecniclient_ram.json` (GB), como el WPF.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 use kero_minecraft::{Cancel, Fetcher, McError, McErrorCode, Progress, Stage};
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,9 @@ const RAM_FILE: &str = "tecniclient_ram.json";
 const PVP_FILE: &str = "tecniclient_pvp.txt";
 const MAX_LIST: u64 = 2 * 1024 * 1024;
 const MAX_ZIP: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_FILE: u64 = 256 * 1024 * 1024;
+const MAX_FILES: usize = 300;
+const PARALLEL: usize = 6;
 
 /// Un cliente de la lista oficial (los nombres de campo son los del JSON del WPF).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +59,22 @@ pub struct Client {
     pub modpack_url: String,
     #[serde(default)]
     pub sha256: String,
+    /// Mods sueltos, cada uno de su sitio (Modrinth, CurseForge o R2). Si hay, no se usa el zip:
+    /// `ModpackUrl` y `Sha256` quedan para el WPF y Next 0.1.8 y anteriores. Los genera
+    /// `next/tools/keroclient/armar.mjs`.
+    #[serde(default)]
+    pub archivos: Vec<ModFile>,
+}
+
+/// Un mod de la lista de un cliente.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ModFile {
+    pub nombre: String,
+    pub url: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub tamano: u64,
 }
 
 fn default_icon() -> String {
@@ -194,56 +215,59 @@ pub fn ensure_installed(
     if installed_version(data_folder, &client.id) == client.version.trim() {
         return Ok(false);
     }
-    let expected = client.sha256.trim().to_ascii_lowercase();
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if client.archivos.is_empty() {
+        let expected = sha256_ok(&client.sha256)?;
+        kero_minecraft::net::check_url(&client.modpack_url)?;
+        replace_mods(&dir, client, |new| {
+            let zip = dir.join("modpack_temp.zip");
+            let got = download_zip(&client.modpack_url, &zip, fetcher, cancel, on_progress).and_then(|got| {
+                if got != expected {
+                    return Err(McError::new(
+                        McErrorCode::DownloadCorrupt,
+                        "El paquete descargado no coincide con el hash publicado. Instalación bloqueada.",
+                    ));
+                }
+                cancel.check()?;
+                extract(&zip, new)
+            });
+            let _ = fs::remove_file(&zip);
+            got?;
+            cancel.check()
+        })?;
+    } else {
+        let files = check_files(&client.archivos)?;
+        replace_mods(&dir, client, |new| {
+            download_files(&files, &dir.join("mods"), new, fetcher, cancel, on_progress)
+        })?;
+    }
+    Ok(true)
+}
+
+/// El sha256 en minúsculas, o error si falta o no lo es.
+fn sha256_ok(s: &str) -> Result<String, McError> {
+    let s = s.trim().to_ascii_lowercase();
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(McError::new(
             McErrorCode::Rejected,
             "El cliente no tiene hash de verificación publicado. Instalación bloqueada.",
         ));
     }
-    kero_minecraft::net::check_url(&client.modpack_url)?;
-    fs::create_dir_all(&dir).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
+    Ok(s)
+}
 
-    let progress = |done: u64| {
-        on_progress(&Progress {
-            stage: Stage::Downloading,
-            files_done: 0,
-            files_total: 1,
-            bytes_done: done,
-            bytes_total: 0,
-            current: Some(kero_minecraft::net::short(&client.modpack_url).to_owned()),
-        })
-    };
-    progress(0);
-    let zip_path = dir.join("modpack_temp.zip");
+/// Llena `mods.new` con `fill`, lo pone en lugar de `mods` y escribe `version.txt`. Si algo falla,
+/// `mods` queda como estaba.
+fn replace_mods(
+    dir: &Path,
+    client: &Client,
+    fill: impl FnOnce(&Path) -> Result<(), McError>,
+) -> Result<(), McError> {
+    fs::create_dir_all(dir).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
     let mods = dir.join("mods");
     let mods_new = dir.join("mods.new");
     let mods_old = dir.join("mods.old");
-    let result = (|| {
-        let _ = fs::remove_dir_all(&mods_new);
-        let file =
-            fs::File::create(&zip_path).map_err(|e| McError::io("No se pudo crear el zip", &e))?;
-        let mut sink = HashingWriter {
-            inner: io::BufWriter::new(file),
-            hash: Sha256::new(),
-            done: 0,
-            report: &progress,
-        };
-        fetcher.fetch(&client.modpack_url, MAX_ZIP, &mut sink, cancel)?;
-        sink.inner
-            .flush()
-            .map_err(|e| McError::io("No se pudo guardar el zip", &e))?;
-        let got = hex(&sink.hash.finalize());
-        drop(sink.inner);
-        if got != expected {
-            return Err(McError::new(
-                McErrorCode::DownloadCorrupt,
-                "El paquete descargado no coincide con el hash publicado. Instalación bloqueada.",
-            ));
-        }
-        cancel.check()?;
-        extract(&zip_path, &mods_new)?;
-        cancel.check()?;
+    let _ = fs::remove_dir_all(&mods_new);
+    let result = fill(&mods_new).and_then(|()| {
         let _ = fs::remove_dir_all(&mods_old);
         if mods.exists() {
             fs::rename(&mods, &mods_old)
@@ -258,12 +282,147 @@ pub fn ensure_installed(
         let _ = fs::remove_dir_all(&mods_old);
         fs::write(dir.join("version.txt"), client.version.trim())
             .map_err(|e| McError::io("No se pudo guardar la versión", &e))
-    })();
-    let _ = fs::remove_file(&zip_path);
+    });
     if result.is_err() {
         let _ = fs::remove_dir_all(&mods_new);
     }
-    result.map(|_| true)
+    result
+}
+
+/// Descarga el zip y devuelve su sha256.
+fn download_zip(
+    url: &str,
+    out: &Path,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+    on_progress: &dyn Fn(&Progress),
+) -> Result<String, McError> {
+    let progress = |done: u64| {
+        on_progress(&Progress {
+            stage: Stage::Downloading,
+            files_done: 0,
+            files_total: 1,
+            bytes_done: done,
+            bytes_total: 0,
+            current: Some(kero_minecraft::net::short(url).to_owned()),
+        })
+    };
+    progress(0);
+    let file = fs::File::create(out).map_err(|e| McError::io("No se pudo crear el zip", &e))?;
+    let mut sink = HashingWriter {
+        inner: io::BufWriter::new(file),
+        hash: Sha256::new(),
+        done: 0,
+        report: &progress,
+    };
+    fetcher.fetch(url, MAX_ZIP, &mut sink, cancel)?;
+    sink.inner
+        .flush()
+        .map_err(|e| McError::io("No se pudo guardar el zip", &e))?;
+    Ok(hex(&sink.hash.finalize()))
+}
+
+/// Revisa la lista antes de descargar nada: nombres que no salen de `mods`, sin repetir, hash y
+/// servidor permitido.
+fn check_files(files: &[ModFile]) -> Result<Vec<ModFile>, McError> {
+    let bad = |m: String| McError::new(McErrorCode::Rejected, m);
+    if files.len() > MAX_FILES {
+        return Err(bad("El cliente tiene demasiados archivos.".into()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    files
+        .iter()
+        .map(|f| {
+            let n = f.nombre.as_str();
+            let ok = n.len() <= 200
+                && n.to_ascii_lowercase().ends_with(".jar")
+                && !n.starts_with('.')
+                && !n.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c));
+            if !ok || !seen.insert(n.to_ascii_lowercase()) {
+                return Err(bad(format!("Nombre de archivo no permitido en el cliente: {n}")));
+            }
+            kero_minecraft::net::check_url(&f.url)?;
+            Ok(ModFile { sha256: sha256_ok(&f.sha256)?, ..f.clone() })
+        })
+        .collect()
+}
+
+/// Deja en `new` todos los archivos: los que ya estén en `old` con el mismo hash se copian y el
+/// resto se descarga (varios a la vez).
+fn download_files(
+    files: &[ModFile],
+    old: &Path,
+    new: &Path,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+    on_progress: &dyn Fn(&Progress),
+) -> Result<(), McError> {
+    fs::create_dir_all(new).map_err(|e| McError::io("No se pudo crear la carpeta", &e))?;
+    let bytes_total = files.iter().map(|f| f.tamano).sum();
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|s| {
+        for _ in 0..PARALLEL.min(files.len()) {
+            let (tx, next) = (tx.clone(), &next);
+            s.spawn(move || {
+                while let Some(f) = files.get(next.fetch_add(1, Ordering::SeqCst)) {
+                    let r = cancel.check().and_then(|()| get_file(f, old, new, fetcher, cancel));
+                    let stop = r.is_err();
+                    if tx.send((f, r)).is_err() || stop {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        // El aviso de progreso se da desde este hilo.
+        let mut p = Progress {
+            stage: Stage::Downloading,
+            files_done: 0,
+            files_total: files.len(),
+            bytes_done: 0,
+            bytes_total,
+            current: None,
+        };
+        on_progress(&p);
+        for (f, r) in rx {
+            if let Err(e) = r {
+                // Que los demás hilos no empiecen otro archivo.
+                next.store(files.len(), Ordering::SeqCst);
+                return Err(e);
+            }
+            p.files_done += 1;
+            p.bytes_done += f.tamano;
+            p.current = Some(f.nombre.clone());
+            on_progress(&p);
+        }
+        cancel.check()
+    })
+}
+
+fn get_file(
+    f: &ModFile,
+    old: &Path,
+    new: &Path,
+    fetcher: &dyn Fetcher,
+    cancel: &Cancel,
+) -> Result<(), McError> {
+    let have = fs::read(old.join(&f.nombre)).ok().filter(|b| hex(&Sha256::digest(b)) == f.sha256);
+    let bytes = match have {
+        Some(b) => b,
+        None => {
+            let mut b = Vec::new();
+            fetcher.fetch(&f.url, MAX_FILE, &mut b, cancel)?;
+            if hex(&Sha256::digest(&b)) != f.sha256 {
+                return Err(McError::new(
+                    McErrorCode::DownloadCorrupt,
+                    format!("{} no coincide con el hash publicado. Instalación bloqueada.", f.nombre),
+                ));
+            }
+            b
+        }
+    };
+    fs::write(new.join(&f.nombre), bytes).map_err(|e| McError::io("No se pudo guardar el mod", &e))
 }
 
 struct HashingWriter<'a, W: Write> {
