@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kero_legacy::wpf::{played_text, to_wpf_bytes, WpfConfig, WpfError, WpfProfiles};
 use serde_json::{json, Value};
@@ -18,12 +18,11 @@ fn fixture(name: &str) -> PathBuf {
 struct Temp(PathBuf);
 impl Temp {
     fn copy_of(name: &str) -> Self {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let d =
-            std::env::temp_dir().join(format!("kero-wpf-{name}-{}-{nanos}", std::process::id()));
+        // Contador y no la hora: en macOS dos pruebas a la vez podían sacar la misma.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("kero-wpf-{name}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         for e in fs::read_dir(fixture(name)).unwrap() {
             let e = e.unwrap();
