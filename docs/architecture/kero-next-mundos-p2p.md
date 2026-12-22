@@ -141,6 +141,35 @@ su propio túnel local: no es una IP pública y solo sirve con Next abierto y la
   bloquea), usa la dirección numérica de siempre.
 - `_` pasa a `-` y todo va en minúsculas.
 
+## 6d. Menos retraso (2026-12-22, sin publicar)
+
+**Causa.** El control de congestión de fábrica de QUIC (Cubic) toma cada paquete perdido como un
+atasco y frena un 30 %. En WiFi se pierden paquetes sueltos sin atasco: la velocidad cae por debajo
+de lo que manda Minecraft y el mundo se va acumulando en la cola.
+
+**Arreglo** (`src-tauri/src/p2p_control.rs`): Cubic con tres cambios. Una pérdida suelta no frena; si el
+ping sube 60 ms sobre el mínimo, frena antes de perder paquetes; con más de un 10 % de pérdida, frena
+como siempre. BBR3 (el de la librería) se probó y va peor con el tráfico a ráfagas del juego.
+
+Retraso de cada tick con un servidor simulado (60 KB por tick la mitad del tiempo), en ms (p50 / p99):
+
+| Red simulada | Antes | Ahora |
+|---|---|---|
+| Directa, sin pérdidas | 20 / 46 | 22 / 46 |
+| WiFi con 1 % de pérdida | 2380 / 4260 | 44 / 147 |
+| WiFi con 3 % de pérdida | 9444 / 12493 | 55 / 171 |
+| Relay (180 ms) con 1 % | no llegó a jugar en 20 s | 139 / 444 |
+| Subida justa (8 Mbps) | 292 / 842 | 121 / 400 |
+| Router con poca cola (8 Mbps) | 123 / 258 | 140 / 250 |
+| Subida que no alcanza (3 Mbps) | 3613 / 6625 | 3641 / 6653 |
+
+- Frena quien **envía**: lo que más se nota (el mundo) mejora cuando el **anfitrión** tiene la versión
+  nueva. Es compatible con invitados de versiones anteriores.
+- Si la subida del anfitrión no alcanza, solo ayuda bajar la distancia de renderizado y simulación.
+- Amigos muestra ahora la ruta real (directa o por servidor intermedio) y el ping; antes ponía
+  siempre `direct`.
+- Son mediciones con red simulada en un PC. Falta probar con dos casas reales.
+
 ## 7. Futuro: relay de respaldo
 
 Hecho en 0.1.3: relays públicos de n0. Siguiente paso: `iroh-relay` propio (MIT/Apache) en un

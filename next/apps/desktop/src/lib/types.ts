@@ -509,21 +509,25 @@ export interface WorldLan {
   loader: string;
   profile: string;
 }
+/** Por dónde van los datos y el ping (ms) con la otra persona. */
+export interface WorldRoute {
+  path: "direct" | "relay" | "unknown";
+  ping: number | null;
+}
 export interface WorldHost {
   port: number;
   /** Texto de la invitación (`kero-world:1;…`): vale solo mientras el mundo está abierto. */
   invite: string;
   addrs: string[];
-  guests: { id: string; name: string }[];
+  guests: ({ id: string; name: string } & WorldRoute)[];
 }
-export interface WorldJoin {
+export interface WorldJoin extends WorldRoute {
   /** `127.0.0.1:<puerto>` para Minecraft. */
   address: string;
   /** La misma, para mostrarla (sin `:25565`). */
   shownAddress: string;
   version: string;
   loader: string;
-  path: string;
   /** Cuenta del anfitrión: microsoft | tecnistudio | offline; vacío si no se sabe. */
   hostAccount: string;
   /** Tu cuenta en uso ahora. */

@@ -2934,6 +2934,7 @@ dependencies = [
  "kero-storage",
  "kero-view",
  "keyring",
+ "noq-proto",
  "p256",
  "semver",
  "serde",

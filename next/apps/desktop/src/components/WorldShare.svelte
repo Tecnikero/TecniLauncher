@@ -8,7 +8,7 @@
   import { reloadLibrary, worldJoin, worldJoinStop, worldJoinView, worldPlay } from "../lib/api";
   import { canJoinWorld, parseWorldInvite } from "../lib/invite";
   import { toPlayError } from "../lib/play";
-  import type { LibraryProfile, WorldJoin } from "../lib/types";
+  import type { LibraryProfile, WorldJoin, WorldRoute } from "../lib/types";
   import { worlds, kickGuest, refreshWorlds, stopSharing } from "../lib/worlds.svelte";
   import Icon from "./Icon.svelte";
 
@@ -44,6 +44,14 @@
     });
   }
   const warning = $derived(accountWarning(joined));
+
+  /** «Directa · 35 ms». */
+  function routeText(r: WorldRoute): string {
+    if (r.path === "unknown") return "";
+    const how = r.path === "relay" ? t("Por servidor intermedio") : t("Conexión directa");
+    return r.ping === null ? how : `${how} · ${r.ping} ms`;
+  }
+  const anyRelay = $derived(joined ? joined.path === "relay" : (worlds.host?.guests.some((g) => g.path === "relay") ?? false));
 
   async function tick() {
     await refreshWorlds();
@@ -165,6 +173,7 @@
           <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
         </div>
         <p class="d small">{t("Usa los mismos mods que tu amigo.")} <code>{joined.shownAddress}</code></p>
+        <p class="d small">{routeText(joined)}</p>
       {:else}
         <p class="d">{t("No tienes un perfil de Minecraft {v}. Créalo en Jugar.").replace("{v}", joined.version)}</p>
         <button class="ghost" disabled={busy} onclick={leave}>{t("Salir")}</button>
@@ -175,6 +184,7 @@
       {#each host.guests as g (g.id)}
         <div class="line">
           <span class="name">{g.name}</span>
+          <span class="d small">{routeText(g)}</span>
           <span class="sp"></span>
           <button class="danger" disabled={busy} onclick={() => run(() => kickGuest(g.id))}>{t("Expulsar")}</button>
         </div>
@@ -184,6 +194,9 @@
       {#if whoCanJoin}<p class="d small">{whoCanJoin}</p>{/if}
       <button class="ghost" disabled={busy} onclick={() => run(stopSharing)}>{t("Dejar de compartir")}</button>
     </div>
+  {/if}
+  {#if anyRelay}
+    <p class="d small">{t("La conexión directa no fue posible y el servidor intermedio añade retraso. Suele arreglarse activando UPnP en el router de quien comparte el mundo.")}</p>
   {/if}
 </section>
 {/if}

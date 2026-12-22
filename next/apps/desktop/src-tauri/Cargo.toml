@@ -44,6 +44,8 @@ sha2 = "0.10"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 base64 = "0.22"
 iroh = "1.7"
+# El QUIC de iroh (misma versión): solo para el control de congestión del túnel (p2p_control.rs).
+noq-proto = { version = "1.7", default-features = false }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "sync", "time"] }
 tauri-plugin-updater = "2"
 semver = "1"

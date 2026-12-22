@@ -31,6 +31,7 @@ mod personal;
 mod friends;
 mod notify;
 mod p2p;
+mod p2p_control;
 mod sysmem;
 mod tray;
 mod share;

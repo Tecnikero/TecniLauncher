@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iroh::endpoint::{presets, Connection, RelayMode};
+use iroh::endpoint::{presets, Connection, QuicTransportConfig, RelayMode};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
@@ -243,14 +243,29 @@ async fn pipe(tcp: TcpStream, mut send: iroh::endpoint::SendStream, mut recv: ir
     tokio::join!(up, down);
 }
 
+/// QUIC de iroh con el control de congestión del juego (ver `p2p_control`).
+fn quic() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .congestion_controller_factory(Arc::new(crate::p2p_control::WorldControl::default()))
+        .build()
+}
+
 async fn endpoint(host: bool) -> Result<Endpoint, String> {
     // Minimal: sin el servicio de direcciones de n0. Relays: los de n0 (respaldo).
     let mode = if USE_RELAY { RelayMode::Default } else { RelayMode::Disabled };
-    let mut b = Endpoint::builder(presets::Minimal).relay_mode(mode);
+    let mut b = Endpoint::builder(presets::Minimal).relay_mode(mode).transport_config(quic());
     if host {
         b = b.alpns(vec![ALPN.to_vec()]);
     }
     b.bind().await.map_err(|e| err(format!("No se pudo abrir la conexión P2P: {e}")))
+}
+
+/// Por dónde van los datos ahora (`direct`, `relay` o `unknown`) y el ping en ms.
+fn route(conn: &Connection) -> (&'static str, Option<u32>) {
+    let paths = conn.paths();
+    let Some(p) = paths.iter().find(|p| p.is_selected()) else { return ("unknown", None) };
+    let ping = u32::try_from(p.rtt().as_millis()).ok();
+    (if p.is_relay() { "relay" } else { "direct" }, ping)
 }
 
 /// Espera a tener relay (si se usan) y devuelve su código.
@@ -332,6 +347,9 @@ impl LanScan {
 pub struct GuestView {
     pub id: String,
     pub name: String,
+    /// `direct`, `relay` o `unknown` (ver [`route`]).
+    pub path: String,
+    pub ping: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -410,7 +428,10 @@ impl Host {
             addrs: self.invite.addrs.iter().map(|a| a.to_string()).collect(),
             guests: guests
                 .iter()
-                .map(|(id, g)| GuestView { id: id.to_string(), name: g.name.clone() })
+                .map(|(id, g)| {
+                    let (path, ping) = route(&g.conn);
+                    GuestView { id: id.to_string(), name: g.name.clone(), path: path.into(), ping }
+                })
                 .collect(),
         }
     }
@@ -570,8 +591,9 @@ pub struct JoinView {
     pub shown_address: String,
     pub version: String,
     pub loader: String,
-    /// `direct` si la ruta es directa; `unknown` si aún no se sabe.
+    /// `direct`, `relay` o `unknown` (ver [`route`]).
     pub path: String,
+    pub ping: Option<u32>,
     /// Cuenta del anfitrión (vacío si no se sabe).
     pub host_account: String,
     /// Tu cuenta en uso ahora.
@@ -640,7 +662,8 @@ impl Join {
                 shown_address: short_address(&local.to_string()),
                 version: invite.version.clone(),
                 loader: invite.loader.clone(),
-                path: "direct".into(),
+                path: "unknown".into(),
+                ping: None,
                 host_account: invite.account.clone(),
                 my_account: String::new(),
             },
@@ -661,7 +684,8 @@ impl Join {
         if self.conn.close_reason().is_some() {
             return None;
         }
-        Some(self.view.clone())
+        let (path, ping) = route(&self.conn);
+        Some(JoinView { path: path.into(), ping, ..self.view.clone() })
     }
 
     /// Motivo de cierre para la interfaz, si se cerró.
@@ -1066,6 +1090,9 @@ mod tests {
         let b = Join::start(&invite, "Steve").await.unwrap();
         let va = a.view().unwrap();
         assert!(va.address.starts_with("127.0.0.1:"));
+        assert_eq!(va.path, "direct");
+        assert!(va.ping.is_some_and(|ms| ms < 1000));
+        assert!(host.view().guests.iter().all(|g| g.path == "direct" && g.ping.is_some()));
         assert_eq!(roundtrip(&va.address, b"hola mundo").await, b"HOLA MUNDO");
         assert_eq!(roundtrip(&va.address, b"otra").await, b"OTRA");
         assert_eq!(roundtrip(&b.view().unwrap().address, b"steve").await, b"STEVE");
@@ -1122,6 +1149,7 @@ mod tests {
         let alpn = vec![ALPN.to_vec()];
         let host_ep = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Default)
+            .transport_config(quic())
             .alpns(alpn)
             .bind()
             .await
@@ -1147,7 +1175,10 @@ mod tests {
                 }
             }
         });
-        let guest = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Default).bind().await.unwrap();
+        let guest = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Default)
+            .transport_config(quic())
+            .bind().await.unwrap();
         let addr = EndpointAddr::from_parts(host_ep.id(), [TransportAddr::Relay(relay_url(&relay).unwrap())]);
         let conn = tokio::time::timeout(CONNECT_TIMEOUT, guest.connect(addr, ALPN))
             .await
@@ -1165,7 +1196,7 @@ mod tests {
         let mut out = vec![0u8; 12];
         r.read_exact(&mut out).await.unwrap();
         assert_eq!(&out, b"POR EL RELAY");
-        println!("relay usado: {relay}");
+        println!("relay usado: {relay}; ruta: {:?}", route(&conn));
         guest.close().await;
         host_ep.close().await;
     }
