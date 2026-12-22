@@ -208,3 +208,21 @@ fn loose_files_with_bad_names_or_hosts_are_rejected() {
     assert_eq!(code(&no_hash), McErrorCode::Rejected);
     assert!(fake.calls().is_empty(), "no se descargó nada");
 }
+
+#[test]
+fn the_old_zip_with_the_same_version_is_replaced_by_the_list() {
+    let dir = tmp("zip-then-files");
+    let fake = FakeMojang::default();
+    let z = make_zip(&[("keropvp-1.jar", b"uno"), ("sodium.jar", b"sodium")]);
+    fake.put(ZIP_URL, z.clone());
+    fake.put(KERO2, b"dos".to_vec());
+    let go = |c: &Client| ensure_installed(&dir, c, &fake, &Cancel::new(), &|_| {}).unwrap();
+    // Un launcher viejo ignora la lista: instala el zip con el número de versión nuevo.
+    go(&client("v2", &sha(&z)));
+    let v2 = with_files("v2", &[("sodium.jar", SODIUM, b"sodium"), ("keropvp-2.jar", KERO2, b"dos")]);
+    assert!(go(&v2));
+    let mods = dir.join("Instances/tecnipvp/mods");
+    assert!(mods.join("keropvp-2.jar").exists() && !mods.join("keropvp-1.jar").exists());
+    assert!(!fake.calls().iter().any(|u| u == SODIUM), "lo que ya estaba no se baja");
+    assert!(!go(&v2));
+}

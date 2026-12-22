@@ -28,7 +28,7 @@
       "modrinth:reeses-sodium-options@mc26.1.2-2.1.0+fabric",
       "modrinth:sodium-extra@mc26.1.1-0.8.7+fabric",
       "modrinth:sodium@mc26.1.1-0.8.9-fabric",
-      "r2:tecniclient-mc26.1-1.0.3.jar",
+      "r2:tecniclient-mc26.1-1.0.4.jar",
       "modrinth:yacl@3.9.4+26.1-fabric"
     ]
   },
@@ -55,7 +55,7 @@
       "modrinth:foamfix@0.6.3a",
       "modrinth:fps-reducer@1.8.9-1.10.3",
       "r2:OptiFine_1.8.9_HD_U_M5.jar",
-      "r2:tecniclient-mc1.8.9-1.0.3.jar"
+      "r2:tecniclient-mc1.8.9-1.0.4.jar"
     ]
   },
   {
@@ -83,7 +83,7 @@
       "modrinth:fabric-api@0.28.5+1.15",
       "modrinth:fast-ip-ping@v1.0.12-mc1.15.2-fabric",
       "r2:lithium-mc1.15.2-fabric-0.4.6-mod.jar",
-      "r2:tecniclient-mc1.15.2-1.0.3.jar"
+      "r2:tecniclient-mc1.15.2-1.0.4.jar"
     ]
   },
   {
@@ -110,7 +110,7 @@
       "modrinth:iris@1.10.9+26.1-fabric",
       "modrinth:sodium-extra@mc26.1.1-0.8.7+fabric",
       "modrinth:sodium@mc26.1.1-0.8.9-fabric",
-      "r2:tecniclient-mc26.1.1-1.0.3.jar"
+      "r2:tecniclient-mc26.1.1-1.0.4.jar"
     ]
   },
   {
@@ -141,7 +141,7 @@
       "modrinth:reeses-sodium-options@mc26.1.2-2.2.4+fabric",
       "modrinth:sodium-extra@mc26.1.2-0.9.5+fabric",
       "modrinth:sodium@mc26.1.2-0.9.2-fabric",
-      "r2:tecniclient-mc26.1.2-1.0.3.jar"
+      "r2:tecniclient-mc26.1.2-1.0.4.jar"
     ]
   },
   {
@@ -172,7 +172,7 @@
       "modrinth:reeses-sodium-options@mc26.2-2.2.4+fabric",
       "modrinth:sodium-extra@mc26.2-0.9.5+fabric",
       "modrinth:sodium@mc26.2-0.9.2-fabric",
-      "r2:tecniclient-mc26.2-1.0.3.jar"
+      "r2:tecniclient-mc26.2-1.0.4.jar"
     ]
   },
   {
@@ -202,7 +202,7 @@
       "modrinth:reeses-sodium-options@mc26.3-2.2.5+fabric",
       "modrinth:sodium-extra@mc26.3-0.9.5+fabric",
       "modrinth:sodium@mc26.3-0.9.2-fabric",
-      "r2:tecniclient-mc26.3-1.0.3.jar"
+      "r2:tecniclient-mc26.3-1.0.4.jar"
     ]
   },
   {
@@ -229,7 +229,7 @@
       "modrinth:immediatelyfast@1.18.0+26.4-fabric",
       "modrinth:sodium-extra@mc26.4-0.9.9+fabric",
       "modrinth:sodium@mc26.4-0.9.4-fabric",
-      "r2:tecniclient-mc26.4-1.0.3.jar"
+      "r2:tecniclient-mc26.4-1.0.4.jar"
     ]
   },
   {
@@ -254,7 +254,7 @@
     "Archivos": [
       "modrinth:essential@1.5.2.1",
       "modrinth:fabric-api@0.168.0+26.3",
-      "r2:senselock-1.0.0.jar",
+      "curseforge:1850273@10025756",
       "modrinth:sodium@mc26.3-0.9.3-fabric",
       "modrinth:simple-voice-chat@fabric-2.6.27+26.3"
     ]

@@ -31,6 +31,9 @@ const MAX_ZIP: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_FILE: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 300;
 const PARALLEL: usize = 6;
+/// Versión instalada desde la lista de mods. Un launcher viejo escribe la misma versión en
+/// `version.txt` con los mods del zip: sin esta marca se darían por buenos.
+const FILES_MARK: &str = "version-archivos.txt";
 
 /// Un cliente de la lista oficial (los nombres de campo son los del JSON del WPF).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,7 +215,12 @@ pub fn ensure_installed(
     on_progress: &dyn Fn(&Progress),
 ) -> Result<bool, McError> {
     let dir = instance_dir(data_folder, &client.id)?;
-    if installed_version(data_folder, &client.id) == client.version.trim() {
+    let from_list = |d: &Path| {
+        fs::read_to_string(d.join(FILES_MARK)).map_or(false, |s| s.trim() == client.version.trim())
+    };
+    if installed_version(data_folder, &client.id) == client.version.trim()
+        && (client.archivos.is_empty() || from_list(&dir))
+    {
         return Ok(false);
     }
     if client.archivos.is_empty() {
@@ -239,6 +247,8 @@ pub fn ensure_installed(
         replace_mods(&dir, client, |new| {
             download_files(&files, &dir.join("mods"), new, fetcher, cancel, on_progress)
         })?;
+        fs::write(dir.join(FILES_MARK), client.version.trim())
+            .map_err(|e| McError::io("No se pudo guardar la versión", &e))?;
     }
     Ok(true)
 }
