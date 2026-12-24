@@ -207,6 +207,8 @@ const core: Record<string, [string, string]> = {
   "Servidor no permitido: {}": ["Server not allowed: {}", "Servidor não permitido: {}"],
   "Redirección sin destino.": ["Redirect without a destination.", "Redirecionamento sem destino."],
   "El archivo de versión no es válido.": ["The version file is not valid.", "O arquivo de versão não é válido."],
+  "La versión del canal no es válida.": ["The channel version is not valid.", "A versão do canal não é válida."],
+  "La comprobación de actualizaciones terminó de forma inesperada.": ["The update check ended unexpectedly.", "A verificação de atualizações terminou inesperadamente."],
   "El instalador descargado no coincide con su hash. No se instala.": ["The downloaded installer doesn't match its hash. It's not installed.", "O instalador baixado não corresponde ao hash. Não será instalado."],
   "Clave no válida.": ["Invalid key.", "Chave inválida."],
   "La firma no es válida.": ["The signature is not valid.", "A assinatura não é válida."],

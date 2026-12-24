@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { watchUpdates } from "./lib/updateWatch";
   import { i18n, setLang, t } from "./lib/i18n";
   import logo from "./assets/kero-logo.png";
   import Icon from "./components/Icon.svelte";
@@ -71,17 +72,15 @@
   });
   let play = $state<ReturnType<typeof Play> | null>(null);
 
-  // Actualización de Next: se mira al abrir; el botón solo sale si hay versión nueva.
+  // Avisa de cualquier actualización; si falla la consulta, vuelve a intentarlo.
   let update = $state<UpdateInfo | null>(null);
   let updateOpen = $state(false);
   let updating = $state(false);
   let updateError = $state<string | null>(null);
-  void updateCheck()
-    .then((u) => {
-      update = u;
-      if (u?.critical) updateOpen = true;
-    })
-    .catch(() => {});
+  onMount(() => watchUpdates(updateCheck, (u) => {
+    update = u;
+    updateOpen = true;
+  }));
   // Al abrir: primero la bienvenida y luego, si toca, el consentimiento de estadísticas.
   let welcome = $state(false);
   let consent = $state(false);

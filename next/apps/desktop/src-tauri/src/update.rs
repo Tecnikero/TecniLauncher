@@ -235,9 +235,15 @@ fn newest(
                 continue;
             }
         };
+        let Ok(parsed) = serde_json::from_value::<ChannelFile>(raw.clone()) else {
+            last_err = Some(net("El archivo de versión no es válido."));
+            continue;
+        };
+        let Some(v) = semver(&parsed.version) else {
+            last_err = Some(net("La versión del canal no es válida."));
+            continue;
+        };
         answered = true;
-        let Ok(parsed) = serde_json::from_value::<ChannelFile>(raw.clone()) else { continue };
-        let Some(v) = semver(&parsed.version) else { continue };
         if v > current && best.as_ref().is_none_or(|b| v > b.3) {
             best = Some((channel, raw, parsed, v));
         }
@@ -254,20 +260,23 @@ fn beta_wanted<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
         .is_some_and(|p| p.beta_updates)
 }
 
-fn legacy_check(current: &str) -> Option<UpdateInfo> {
-    let r = remote().ok()?;
-    newer(&r.version_mas_reciente, current).then(|| UpdateInfo {
+fn legacy_check(current: &str) -> Result<Option<UpdateInfo>, McError> {
+    let r = remote()?;
+    if parse_version(&r.version_mas_reciente).is_none() {
+        return Err(net("El archivo de versión no es válido."));
+    }
+    Ok(newer(&r.version_mas_reciente, current).then(|| UpdateInfo {
         current: current.to_owned(),
         version: r.version_mas_reciente,
         critical: r.es_critica,
         notes: r.notas,
         channel: "legacy".into(),
-    })
+    }))
 }
 
-/// ¿Hay una versión más nueva? `None` si no (o si no se pudo mirar: no molesta al usuario).
+/// `None` si no hay una versión nueva; los errores llegan a la interfaz para reintentar.
 #[tauri::command]
-pub async fn update_check<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<UpdateInfo> {
+pub async fn update_check<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Option<UpdateInfo>, McError> {
     let current = env!("CARGO_PKG_VERSION").to_owned();
     let beta = beta_wanted(&app);
     let found = tauri::async_runtime::spawn_blocking(move || {
@@ -277,7 +286,7 @@ pub async fn update_check<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option
                 .map(|c| (*c, fetch_json(&format!("{CHANNELS}{c}.json"))))
                 .collect();
             if let Ok(found) = newest(files, &current) {
-                return found.map(|(channel, raw, f)| {
+                return Ok(found.map(|(channel, raw, f)| {
                     let info = UpdateInfo {
                         current: current.clone(),
                         version: f.version.clone(),
@@ -286,18 +295,19 @@ pub async fn update_check<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option
                         channel: channel.into(),
                     };
                     (info, Found::Channel { channel, raw, page: f.kero.page })
-                });
+                }));
             }
         }
         // Compilado sin la clave, o los canales no responden.
-        legacy_check(&current).map(|i| (i, Found::Legacy))
+        legacy_check(&current).map(|info| info.map(|i| (i, Found::Legacy)))
     })
     .await
-    .ok()??;
+    .map_err(|_| net("La comprobación de actualizaciones terminó de forma inesperada."))??;
+    let Some(found) = found else { return Ok(None) };
     if let Some(p) = app.try_state::<Pending>() {
         *p.0.lock().unwrap() = Some(found.1);
     }
-    Some(found.0)
+    Ok(Some(found.0))
 }
 
 /// Página de la versión en GitHub a partir del enlace del instalador de Windows
@@ -449,7 +459,7 @@ mod unit {
         // Un canal caído o roto no impide ver el otro.
         let caido = Err(McError::new(McErrorCode::Network, "x"));
         assert_eq!(pick(vec![("stable", caido), ("beta", file("0.2.0-beta.1"))], "0.1.5"), Some(("beta", "0.2.0-beta.1".into())));
-        assert_eq!(pick(vec![("stable", Ok(serde_json::json!({"x": 1}))), ("beta", file("basura"))], "0.1.5"), None);
+        assert!(newest(vec![("stable", Ok(serde_json::json!({"x": 1}))), ("beta", file("basura"))], "0.1.5").is_err());
         // Si no respondió ninguno, es un error (se mira `next.json`).
         let caido = || Err(McError::new(McErrorCode::Network, "x"));
         assert!(newest(vec![("stable", caido()), ("beta", caido())], "0.1.5").is_err());
