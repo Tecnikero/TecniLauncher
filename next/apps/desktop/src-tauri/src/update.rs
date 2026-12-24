@@ -34,6 +34,11 @@ const HOSTS: &[&str] = &[
 ];
 const MAX_SIZE: u64 = 400 * 1024 * 1024;
 
+pub(crate) fn ensure_tls_provider() {
+    // install_default conserva el proveedor existente si otra parte ya lo configuró.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 /// Carpeta de los canales en el repositorio de datos.
 const CHANNELS: &str =
     "https://raw.githubusercontent.com/Tecnikero/TecniLauncher-Data/refs/heads/main/LauncherUpdate/next/";
@@ -357,6 +362,8 @@ fn plugin_error(e: tauri_plugin_updater::Error) -> McError {
 /// puede dentro de la app, abre la página de la versión y devuelve `true`.
 #[tauri::command]
 pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<bool, McError> {
+    // Las dependencias pueden activar varios proveedores: Rustls no elige uno automáticamente.
+    ensure_tls_provider();
     let found = app.try_state::<Pending>().and_then(|p| p.0.lock().unwrap().clone());
     let Some(Found::Channel { channel, raw, page }) = found else {
         return legacy_install(app).await;
@@ -372,7 +379,7 @@ pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
     // Al terminar se cierra Next: no puede ser a media descarga ni con una partida abierta.
     crate::not_busy(&app)?;
     let endpoint = url::Url::parse(&format!("{CHANNELS}{channel}.json")).map_err(|e| net(e.to_string()))?;
-    let update = app
+    let mut update = app
         .updater_builder()
         .pubkey(UPDATER_PUBKEY.unwrap_or_default())
         .endpoints(vec![endpoint])
@@ -386,6 +393,7 @@ pub async fn update_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resu
     if !host_ok(update.download_url.as_str()) {
         return Err(net(format!("Servidor no permitido: {}", update.download_url)));
     }
+    update.timeout = Some(Duration::from_secs(300));
     let bytes = update.download(|_, _| {}, || {}).await.map_err(plugin_error)?;
     // Pudo empezar algo mientras bajaba.
     crate::not_busy(&app)?;
@@ -442,6 +450,14 @@ async fn legacy_install<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<b
 #[cfg(test)]
 mod unit {
     use super::*;
+
+    #[test]
+    fn proveedor_tls_disponible_e_inicializacion_repetible() {
+        ensure_tls_provider();
+        let first = rustls::crypto::CryptoProvider::get_default().unwrap();
+        ensure_tls_provider();
+        assert!(std::sync::Arc::ptr_eq(first, rustls::crypto::CryptoProvider::get_default().unwrap()));
+    }
 
     fn file(v: &str) -> Result<serde_json::Value, McError> {
         Ok(serde_json::json!({ "version": v, "notes": "- **Uno**\n## Título\n- `dos`", "platforms": {} }))

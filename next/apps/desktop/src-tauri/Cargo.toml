@@ -48,6 +48,7 @@ iroh = "1.7"
 noq-proto = { version = "1.7", default-features = false }
 tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "sync", "time"] }
 tauri-plugin-updater = "2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 semver = "1"
 url = "2"
 

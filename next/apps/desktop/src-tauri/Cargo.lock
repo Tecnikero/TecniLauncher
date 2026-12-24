@@ -2936,6 +2936,7 @@ dependencies = [
  "keyring",
  "noq-proto",
  "p256",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

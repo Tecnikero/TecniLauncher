@@ -710,6 +710,7 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 }
 
 fn main() {
+    update::ensure_tls_provider();
     // La instancia única va primero: la segunda copia avisa a la primera y se cierra.
     let base = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)));

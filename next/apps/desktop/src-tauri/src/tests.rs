@@ -46,6 +46,36 @@ const TEST_UPDATER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpY
 const TEST_SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeEFyMTlQMDkwYTJBOFc3K2ZnWUhSZEtnbXRUTUlCSWFJakJlQzlJQml2NWhqUGh0d3k4UjhEczJMbmJ1NXUvREJ3TUJxKzhuaDl4Y3dGMnpYSHdJMXFES2krTDhMQ3d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDM3NzczCWZpbGU6cGFxdWV0ZS5iaW4JdmVyc2lvbjowLjkuMAp0NjJ6eGFaNnR0OXZXMDdwMjhJLzVFVHFWSFlkUXRpbU5NaFpuS3RhdTI0d3RpWlZ5dXN1bFVPQXJ5QXJuNkphUUJ1QmJCZjlhbTNiV3hodEgxeWdBZz09Cg==";
 const PAQUETE: &[u8] = b"instalador de prueba de KeroLauncher Next\n";
 
+/// Diagnóstico manual: descarga y verifica sin ejecutar ni instalar el paquete.
+#[tokio::test]
+#[ignore = "requiere red y KERO_DIAGNOSTIC_MANIFEST / KERO_DIAGNOSTIC_PUBKEY"]
+async fn diagnostico_descarga_actualizacion_publicada() {
+    use tauri_plugin_updater::UpdaterExt;
+    crate::update::ensure_tls_provider();
+    let raw: Value = serde_json::from_slice(&fs::read(std::env::var("KERO_DIAGNOSTIC_MANIFEST").unwrap()).unwrap()).unwrap();
+    let key = fs::read_to_string(std::env::var("KERO_DIAGNOSTIC_PUBKEY").unwrap()).unwrap();
+    let mut ctx = context();
+    ctx.package_info_mut().version = "0.1.9".parse().unwrap();
+    let app = builder(mock_builder())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .build(ctx).unwrap();
+    let mut update = app.updater_builder().pubkey(key.trim())
+        .endpoints(vec!["https://raw.githubusercontent.com/Tecnikero/TecniLauncher-Data/refs/heads/main/LauncherUpdate/next/stable.json".parse().unwrap()]).unwrap()
+        .target("windows-x86_64-nsis").build().unwrap()
+        .restore_update(raw).unwrap().expect("versión de diagnóstico posterior a la actual");
+    update.timeout = Some(std::time::Duration::from_secs(45));
+    let start = std::time::Instant::now();
+    let mut received = 0;
+    let bytes = update.download(|size, total| {
+        let before = received / (1024 * 1024);
+        received += size;
+        if received / (1024 * 1024) != before { eprintln!("Descargados {received} bytes de {total:?}"); }
+    }, || eprintln!("Descarga terminada; verificando firma")).await;
+    eprintln!("Tiempo: {:?}", start.elapsed());
+    let bytes = bytes.expect("descarga y firma válidas");
+    eprintln!("Verificados {} bytes; NO se ejecuta el instalador", bytes.len());
+}
+
 fn canal(version: &str) -> Value {
     let p = json!({ "url": "https://github.com/Tecnikero/TecniLauncher/releases/download/x/y", "signature": TEST_SIGNATURE });
     json!({
